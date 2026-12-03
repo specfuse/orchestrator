@@ -4,9 +4,9 @@ a COMPONENT or SPECS repo, driven by shared/distribution/ownership-manifest.yaml
 
 Per-repo, ships the `orchestrator-init` + `manual`-stub entries (the orchestrator's frozen
 substrate); the manifest's one-upgrader-per-slot invariant lets it overlay the same repo as
-loop's init.sh without clobbering. In **--all** mode it also invokes the loop repo's `init.sh`
-to install the loop kit into each component (the gate cycle is proven), so `--all` deploys
-everything to every known repo.
+the loop's scaffold without clobbering. In **--all** mode it also installs the loop scaffold
+into each component through the installed suite's `specfuse init` (the gate cycle is proven),
+so `--all` deploys everything to every known repo.
 
 Overlay semantics (loop init.sh tradition): managed files are overwritten with the canonical
 copy; everything else in the target is preserved. `manual` stubs are seeded only if absent.
@@ -16,14 +16,16 @@ Re-running is an in-place upgrade. Use --dry-run to preview.
     python3 -m specfuse.orchestrator.init --target specs     /path/to/specs-repo --dry-run
     python3 -m specfuse.orchestrator.init --all --dry-run     # every known repo (loop kit + substrate)
     python3 -m specfuse.orchestrator.init --all               # deploy everything (init; refuses where already installed)
-    python3 -m specfuse.orchestrator.init --all --upgrade     # overlay an existing deploy (passes --upgrade to loop init too)
+    python3 -m specfuse.orchestrator.init --all --upgrade     # overlay an existing substrate deploy
 
 `--all` discovers component repos from `project/repos/*.md` (their `**Repo:**` slug) + the product
 specs repo, resolves each checkout under `--repos-root` (default: the orchestrator's parent), and
-for each component runs loop `init.sh` (from `--loop-root`) then the substrate install; specs gets
-the substrate only.
+for each component runs `specfuse init <checkout> --components loop --no-self-upgrade` (the loop
+scaffold ships in the `specfuse` package since loop 0.35, #118) then the substrate install; specs
+gets the substrate only.
 
-Requires pyyaml (bundled with the specfuse-orchestrator package); `gh` for label-sync; `bash` + the loop checkout for --all.
+Requires pyyaml (bundled with the specfuse-orchestrator package); `gh` for label-sync; the `specfuse`
+suite (`pipx install specfuse`) for the loop scaffold under --all.
 """
 from __future__ import annotations
 
@@ -417,24 +419,46 @@ def discover_repos(state_root: Path) -> list[tuple[str, str]]:
     return out
 
 
-def run_loop_init(loop_root: Path, checkout: Path, upgrade: bool, dry: bool) -> None:
-    """Install/upgrade the loop kit into a component checkout via the loop repo's init.sh.
-    `upgrade` is passed through as loop's `--upgrade` (loop init refuses an init over an existing
-    .specfuse/ and points at --upgrade — same contract on both sides)."""
-    init = loop_root / "init.sh"
-    if not init.is_file():
-        log(f"  loop init.sh not found at {init} — skip loop kit (set --loop-root)")
+def _specfuse_command() -> list[str] | None:
+    """Command prefix for the suite's `specfuse` CLI, which carries the loop scaffold.
+
+    Prefers the umbrella importable from this interpreter (same install as this module), then
+    a `specfuse` on PATH. None when neither is there — a standalone specfuse-orchestrator install.
+    """
+    import importlib.util
+    try:
+        if importlib.util.find_spec("specfuse.cli") is not None:
+            return [sys.executable, "-c", "import sys; from specfuse.cli import main; sys.exit(main())"]
+    except (ImportError, ValueError):
+        pass
+    exe = shutil.which("specfuse")
+    return [exe] if exe else None
+
+
+def run_loop_init(checkout: Path, dry: bool) -> None:
+    """Install or upgrade the loop scaffold in a component checkout via `specfuse init`.
+
+    Loop >= 0.35 ships its scaffold in the `specfuse` package; the loop repo's `init.sh` is only a
+    shim over `specfuse init|upgrade`, so no loop checkout is needed (#118). `specfuse init` is
+    idempotent (it upgrades an existing `.specfuse/`). `--components loop` keeps it to the loop's
+    scaffold, since this module overlays the orchestrator substrate itself, and `--no-self-upgrade`
+    keeps `init` from upgrading the installed suite as a side effect.
+    """
+    cmd = _specfuse_command()
+    if cmd is None:
+        log("  specfuse CLI not found — skip loop scaffold (install the suite: `pipx install specfuse`)")
         return
-    mode = ["--upgrade"] if upgrade else []
+    argv = [*cmd, "init", str(checkout), "--components", "loop", "--no-self-upgrade"]
     if dry:
-        log(f"  [dry] would run loop init.sh {' '.join(mode)} {checkout}".rstrip())
-        return
-    r = subprocess.run(["bash", str(init), *mode, str(checkout)], capture_output=True, text=True)
-    print((r.stdout or "").rstrip())
+        argv.append("--dry-run")
+    r = subprocess.run(argv, capture_output=True, text=True)
+    out = (r.stdout or "").rstrip()
+    if out:
+        print(out)
     if r.returncode != 0:
-        sys.stderr.write(f"  loop init.sh failed for {checkout}: {r.stderr.strip()}\n")
-    else:
-        log(f"  loop kit installed in {checkout}")
+        sys.stderr.write(f"  loop scaffold failed for {checkout}: {(r.stderr or '').strip()}\n")
+    elif not dry:
+        log(f"  loop scaffold installed in {checkout}")
 
 
 def main() -> int:
@@ -446,9 +470,10 @@ def main() -> int:
     ap.add_argument("--repos-root", default=None,
                     help="dir holding the sibling repo checkouts (default: the orchestration repo's parent)")
     ap.add_argument("--loop-root", default=None,
-                    help="path to the specfuse/loop checkout (default: <orchestration-repo-parent>/loop)")
+                    help="deprecated, ignored: the loop scaffold comes from the installed `specfuse` package (#118)")
     ap.add_argument("--upgrade", action="store_true",
-                    help="upgrade mode: overlay an existing install (default refuses if already present), and pass --upgrade to loop init.sh")
+                    help="upgrade mode: overlay an existing substrate install (default refuses if already present); "
+                         "the loop scaffold is idempotent either way")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -463,9 +488,9 @@ def main() -> int:
             sys.stderr.write(f"error: --all must run from the orchestration repo: {e}\n")
             return 2
         repos_root = Path(args.repos_root) if args.repos_root else sroot.parent
-        loop_root = Path(args.loop_root) if args.loop_root else sroot.parent / "loop"
-        log(f"orchestrator-init --all{' [dry-run]' if args.dry_run else ''}  "
-            f"(repos-root={repos_root}, loop-root={loop_root})")
+        if args.loop_root:
+            log("  note: --loop-root is ignored; the loop scaffold comes from the installed `specfuse` package")
+        log(f"orchestrator-init --all{' [dry-run]' if args.dry_run else ''}  (repos-root={repos_root})")
         for target, slug in discover_repos(sroot):
             checkout = repos_root / slug.split("/")[-1]
             log(f"\n=== {slug}  [{target}] -> {checkout} ===")
@@ -473,7 +498,7 @@ def main() -> int:
                 log(f"  SKIP — checkout not found at {checkout}")
                 continue
             if target == "component":
-                run_loop_init(loop_root, checkout, args.upgrade, args.dry_run)  # loop kit first
+                run_loop_init(checkout, args.dry_run)  # loop scaffold first
             install_into(target, checkout, doc, args.upgrade, args.dry_run)
         log("\nall done.")
         return 0
