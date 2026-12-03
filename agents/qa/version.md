@@ -1,10 +1,12 @@
 # QA agent version
 
-Current version: **1.6.3**
+Current version: **1.6.4**
 
 **Frozen as the Phase 3 baseline on 2026-04-24 (WU 3.13).** Changes during Phase 4+ require architectural justification. Source of record: [`docs/walkthroughs/phase-3/retrospective.md`](../../docs/walkthroughs/phase-3/retrospective.md) §"Phase 3 freeze declaration".
 
 ## Changelog
+
+- `1.6.4` — #124: `CLAUDE.md` §"Output artifacts" and all four skills (`qa-authoring`, `qa-execution`, `qa-regression`, `qa-curation`) name the event log `/events/<root_correlation_id>.jsonl`, replacing `<feature_correlation_id>`, `<feature>`, `<feature_of_qa_curation_task>` and `FEAT-YYYY-NNNN`; the polling note in `qa-regression` tails `/events/*.jsonl`, not only `FEAT-*`. `CLAUDE.md` defines the root: the `FEAT-…` ID, or the `INIT-YYYY-NNNN` initiative ID for anything under an initiative. **Architectural justification:** the docs named the event log after the full feature ID, but the orchestrator keeps one log per ID root (`specfuse.orchestrator.ids.ROOT_ID`; `poller`, `raise_spec_issue` and `reconcile_overrides` all append to `events/<root>.jsonl`). For an initiative feature such as `INIT-2026-0012/F14` the documented path was `events/INIT-2026-0012/F14.jsonl`, which nothing else reads or writes, so an agent's fresh-read idempotence check scanned the wrong file and could emit a duplicate event. For a `FEAT-…` ID the root is the feature ID, so every existing log path is unchanged. Wording-only: no step, event contract or schema changes. Patch-level bump.
 
 - `1.6.3` — #122: `skills/qa-execution/SKILL.md` v1.1 → v1.2 names the Model B shape of `task_correlation_id`. A QA feature dispatched under Model B (`INIT-YYYY-NNNN/FNN`, labelled `specfuse:qa-feature`) has no work units, so its `qa_execution_completed` / `qa_execution_failed` result carries the bare feature ID as `task_correlation_id` (equal to the envelope `correlation_id`). Inputs step 1 and the payload field description say so, and tell the agent not to invent a `/TNN` segment. **Architectural justification:** the two event schemas were widened in the same change (#122) because the QA agent could not record a Model B execution result at all (found in the RestoManager INIT-2026-0012 pilot, QA feature F14); without the skill naming the shape, the agent would keep emitting a fabricated task-level ID or stop. Every previously documented ID shape is unchanged. No other QA skill, the role surface, or the idempotence rule is modified. Patch-level bump.
 

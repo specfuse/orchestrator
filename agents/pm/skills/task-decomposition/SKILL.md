@@ -38,7 +38,7 @@ The skill does **not** read the target component repos' source at decomposition 
 ## Outputs
 
 - The `task_graph` array in `/features/<correlation_id>.md`'s frontmatter, populated.
-- A `task_graph_drafted` event appended to `/events/<correlation_id>.jsonl`.
+- A `task_graph_drafted` event appended to `/events/<root_correlation_id>.jsonl`.
 
 No GitHub API calls. No issue creation. No state flip on the feature (it stays in `planning`).
 
@@ -171,7 +171,7 @@ After all checks pass:
    - `source_version`: produced by `python3 -m specfuse.orchestrator._version pm` at emission time — never eye-cached from `version.md`.
    - `payload`: see shape below.
 4. Pipe the event through `specfuse validate-event`. Require exit 0 before appending.
-5. Append the event to `/events/<correlation_id>.jsonl`.
+5. Append the event to `/events/<root_correlation_id>.jsonl`.
 6. Re-read the appended event line and confirm it matches what was constructed.
 
 ### `task_graph_drafted` payload shape
@@ -186,7 +186,7 @@ After all checks pass:
 
 - `task_count` — integer, the number of tasks in the written `task_graph`.
 - `involved_repos` — the `involved_repos` array from the feature frontmatter at emission time. Duplicated into the payload so a downstream consumer reading the event log without pulling the feature file can still reason about scope.
-- `decomposition_pass` — 1 on first decomposition; incremented by 1 on each re-decomposition (spec change after planning). **This counter is not persisted in the feature frontmatter.** It is derived at emission time by counting the number of prior `task_graph_drafted` events already present in `/events/<correlation_id>.jsonl` for this feature (plus 1). On the first decomposition pass, the event log contains zero prior `task_graph_drafted` events for the feature, so `decomposition_pass` is 1. On each subsequent re-decomposition, count the existing `task_graph_drafted` events before appending the new one.
+- `decomposition_pass` — 1 on first decomposition; incremented by 1 on each re-decomposition (spec change after planning). **This counter is not persisted in the feature frontmatter.** It is derived at emission time by counting the number of prior `task_graph_drafted` events already present in `/events/<root_correlation_id>.jsonl` for this feature (plus 1). On the first decomposition pass, the event log contains zero prior `task_graph_drafted` events for the feature, so `decomposition_pass` is 1. On each subsequent re-decomposition, count the existing `task_graph_drafted` events before appending the new one.
 
 The payload is deliberately minimal. The task graph itself lives in the feature frontmatter and is not duplicated into the event — events reference state, they do not replicate it. Per-type payload schemas under `/shared/schemas/events/` are a Phase 2+ item (see WU 2.5, absorbing Finding 5); until then, this shape is documented here and must remain stable.
 

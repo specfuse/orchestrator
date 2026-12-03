@@ -41,7 +41,7 @@ The skill does **not** read the component repos' source at authoring time. The p
 ## Outputs
 
 - A test plan file at `/product/test-plans/<feature_correlation_id>.md` in the product specs repo. The file has YAML frontmatter conforming to [`test-plan.schema.json`](../../../../shared/schemas/test-plan.schema.json), optionally followed by a prose body explaining coverage choices.
-- A `test_plan_authored` event appended to `/events/<feature_correlation_id>.jsonl` in the orchestration repo. Payload shape: `{plan_path, test_count}` per [`events/test_plan_authored.schema.json`](../../../../shared/schemas/events/test_plan_authored.schema.json).
+- A `test_plan_authored` event appended to `/events/<root_correlation_id>.jsonl` in the orchestration repo. Payload shape: `{plan_path, test_count}` per [`events/test_plan_authored.schema.json`](../../../../shared/schemas/events/test_plan_authored.schema.json).
 - Standard QA-task-lifecycle events the skill is responsible for emitting on its own task: `task_started` on pickup and `task_completed` on successful completion (or `task_blocked` on escalation).
 
 No component-repo writes. No `/product/` writes outside `/product/test-plans/`. No label or state writes on any task other than the `qa_authoring` task this instance owns.
@@ -146,7 +146,7 @@ After all checks pass:
    - `source_version`: produced by `python3 -m specfuse.orchestrator._version` at emission time — never eye-cached from [`version.md`](../../version.md).
    - `payload`: `{"plan_path": "/product/test-plans/<feature_correlation_id>.md", "test_count": <length of tests array>}`.
 4. Pipe the event through `specfuse validate-event`. Require exit `0` before appending.
-5. Append the event to `/events/<feature_correlation_id>.jsonl` in the orchestration repo.
+5. Append the event to `/events/<root_correlation_id>.jsonl` in the orchestration repo.
 6. Re-read the appended line and confirm it matches what was constructed.
 7. Emit `task_completed` on the `qa_authoring` task and flip the task's label to `state:in-review` per [`../../CLAUDE.md`](../../CLAUDE.md) §"Entry transitions owned". The PR containing the plan file (in the product specs repo) is the deliverable under review — see §"Delivery convention" below for the full branch / commit / PR mechanics.
 
@@ -415,7 +415,7 @@ A plan's `test_id` does not stay confined to this skill's artifact — a downstr
 - It does **not** run the authored plan. Execution is [`../qa-execution/SKILL.md`](../qa-execution/SKILL.md) (WU 3.3).
 - It does **not** file regressions. Regression handling is [`../qa-regression/SKILL.md`](../qa-regression/SKILL.md) (WU 3.4).
 - It does **not** curate the suite. Curation is [`../qa-curation/SKILL.md`](../qa-curation/SKILL.md) (WU 3.5).
-- It does **not** write to any path other than `/product/test-plans/<feature>.md` (product specs repo) and `/events/<feature>.jsonl` (orchestration repo). Writes elsewhere belong to other roles; see [`../../CLAUDE.md`](../../CLAUDE.md) §"Output artifacts and where they go".
+- It does **not** write to any path other than `/product/test-plans/<feature>.md` (product specs repo) and `/events/<root_correlation_id>.jsonl` (orchestration repo). Writes elsewhere belong to other roles; see [`../../CLAUDE.md`](../../CLAUDE.md) §"Output artifacts and where they go".
 - It does **not** flip labels or state on any task other than its own `qa_authoring` task. See [`../../CLAUDE.md`](../../CLAUDE.md) §"Cross-task regression semantics" — the invariant applies here even though regressions are out of scope for this skill.
 - It does **not** guess. Every escalation point in the procedure is `spec_level_blocker` — the spec or scope information is insufficient, and the human (or specs agent) must resolve it before authoring continues.
 - It does **not** query the Specfuse generator or any Arazzo tooling. Phase 4 and Phase 5 introduce those integrations; v1 is a stub.

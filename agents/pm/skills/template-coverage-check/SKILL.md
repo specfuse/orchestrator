@@ -40,7 +40,7 @@ Per invocation:
 
 Per invocation, exactly one of:
 
-- **Success** — one `template_coverage_checked` event appended to `/events/<feature_correlation_id>.jsonl`, validated through `specfuse validate-event` (top-level + per-type payload schema) with exit `0`.
+- **Success** — one `template_coverage_checked` event appended to `/events/<root_correlation_id>.jsonl`, validated through `specfuse validate-event` (top-level + per-type payload schema) with exit `0`.
 - **Escalation** — one file under `/inbox/human-escalation/<feature_correlation_id>-template-coverage.md` per [`/shared/rules/escalation-protocol.md`](../../../../shared/rules/escalation-protocol.md), one `human_escalation` event appended to the event log with feature-level correlation ID, reason `spec_level_blocker`, and a payload listing every gap detected.
 
 No writes to feature frontmatter (the skill reads, never edits). No writes to component repos. No state transition on the feature.
@@ -205,7 +205,7 @@ The walk is exhaustive — every task in the demand is checked against every `re
    ```
 
 2. Pipe through `specfuse validate-event`; require exit `0` (top-level + per-type payload schema both validated).
-3. Append to `/events/<feature_correlation_id>.jsonl`. Re-read the appended line.
+3. Append to `/events/<root_correlation_id>.jsonl`. Re-read the appended line.
 4. Return success to the invoker.
 
 **If `gaps` is non-empty** (escalation path):
@@ -233,7 +233,7 @@ The walk is exhaustive — every task in the demand is checked against every `re
    ```
 
 3. Pipe through `specfuse validate-event`; require exit `0`.
-4. Append to `/events/<feature_correlation_id>.jsonl`. Re-read.
+4. Append to `/events/<root_correlation_id>.jsonl`. Re-read.
 5. Do **not** emit `template_coverage_checked`. The absence of that event on a feature that reached the coverage step is the gap signal — consumers of the event log reading "feature moved to plan_review" without a preceding `template_coverage_checked` know the check escalated.
 6. Return escalation to the invoker. The invoker does not proceed with plan-review Phase A.
 

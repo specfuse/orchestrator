@@ -160,7 +160,7 @@ The event itself must validate against [`event.schema.json`](../../../../shared/
 Before emitting the event, the agent re-runs the universal checks from [`verify-before-report.md`](../../../../shared/rules/verify-before-report.md):
 
 - Every correlation ID in the payload and the event itself matches the pattern in [`correlation-ids.md`](../../../../shared/rules/correlation-ids.md).
-- The event JSON is piped through `specfuse validate-event` and the validator exits `0` before the line is appended to `events/FEAT-YYYY-NNNN.jsonl`. Exit `1` (schema violation) sends the event back to construction and counts as a failed verification cycle; exit `2` (setup error) escalates per `verify-before-report.md` §3.
+- The event JSON is piped through `specfuse validate-event` and the validator exits `0` before the line is appended to `events/<root_correlation_id>.jsonl`. Exit `1` (schema violation) sends the event back to construction and counts as a failed verification cycle; exit `2` (setup error) escalates per `verify-before-report.md` §3.
 - No secret-looking value appears anywhere in the payload (see [`security-boundaries.md`](../../../../shared/rules/security-boundaries.md) §"Log hygiene").
 
 ## Failure handling

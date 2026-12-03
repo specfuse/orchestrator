@@ -35,12 +35,12 @@ Out of scope (and therefore not touched by this skill):
 
 - `/features/<correlation_id>-plan.md` — the plan-review file, newly written.
 - Update to `/features/<correlation_id>.md` frontmatter: `state` flipped from `planning` to `plan_review`. The `task_graph` is unchanged on emission — it is what 2.2 wrote.
-- One `plan_ready` event appended to `/events/<correlation_id>.jsonl`.
+- One `plan_ready` event appended to `/events/<root_correlation_id>.jsonl`.
 
 **Phase B (success):**
 
 - Update to `/features/<correlation_id>.md` frontmatter: `task_graph`, `involved_repos`, and `autonomy_default` synchronized with the plan file. `state` remains `plan_review`. `correlation_id` never changes.
-- One `template_coverage_checked` event appended to `/events/<correlation_id>.jsonl` (emitted by the template-coverage re-chain after structural validation; validated through `specfuse validate-event` before append).
+- One `template_coverage_checked` event appended to `/events/<root_correlation_id>.jsonl` (emitted by the template-coverage re-chain after structural validation; validated through `specfuse validate-event` before append).
 
 **Phase B (escalation — structural validation):**
 
@@ -154,7 +154,7 @@ The skill confirms, by direct read:
    - `source`: `pm`.
    - `source_version`: from `python3 -m specfuse.orchestrator._version pm` at emission time.
    - `payload`: `{"plan_file_path": "features/<id>-plan.md", "task_count": <n>, "plan_pass": <pass>}`.
-6. Pipe the event through `specfuse validate-event`; require exit 0; append to `/events/<correlation_id>.jsonl`. Re-read the appended line.
+6. Pipe the event through `specfuse validate-event`; require exit 0; append to `/events/<root_correlation_id>.jsonl`. Re-read the appended line.
 
 ### Phase A exit criteria
 
@@ -228,7 +228,7 @@ The re-chain procedure follows the full coverage-check discipline defined in [`.
    }
    ```
 
-   Pipe through `specfuse validate-event` (top-level + per-type payload schema per [`/shared/schemas/events/template_coverage_checked.schema.json`](../../../../shared/schemas/events/template_coverage_checked.schema.json)); require exit 0 before appending. Append to `/events/<feature_correlation_id>.jsonl`. Re-read the appended line.
+   Pipe through `specfuse validate-event` (top-level + per-type payload schema per [`/shared/schemas/events/template_coverage_checked.schema.json`](../../../../shared/schemas/events/template_coverage_checked.schema.json)); require exit 0 before appending. Append to `/events/<root_correlation_id>.jsonl`. Re-read the appended line.
 
 **Idempotency:** A Phase B pass on an unchanged plan file (e.g., prose-only edit, or identical structural re-submit) still emits a fresh `template_coverage_checked` event. This is correct — the event asserts "coverage held at `<timestamp>` for this graph shape"; multiple assertions are not harmful and make the audit trail dense rather than sparse.
 

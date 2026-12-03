@@ -19,10 +19,10 @@ It is the last skill in the Phase 3 QA pipeline. Its siblings (`qa-authoring`, `
 In scope:
 
 - Scanning `/product/test-plans/*.md` in the product specs repo for dedup, orphan, and consolidation candidates within a bounded scan budget (see §"Scan budget discipline").
-- Reading every affected feature's event log (`/events/<feature>.jsonl`) end-to-end to apply the open-regression protection per candidate.
+- Reading every affected feature's event log (`/events/<root_correlation_id>.jsonl`) end-to-end to apply the open-regression protection per candidate.
 - Proposing the curation changes as a single PR against the product specs repo on a branch named `qa-curation/<qa_curation_task_correlation_id>`. The PR body is a human-readable curation report; the plan file diff is the machine-readable deliverable.
 - Flipping the `qa_curation` task's label `state:in-progress → state:in-review` when the PR is opened.
-- On the PR's merge (detected externally; see §"Trigger — external invocation"), emitting `regression_suite_curated` to `/events/<feature_of_qa_curation_task>.jsonl` with the envelope `correlation_id` task-level on the `qa_curation` task and `affected_feature_correlation_ids[]` in the payload carrying the cross-feature fanout.
+- On the PR's merge (detected externally; see §"Trigger — external invocation"), emitting `regression_suite_curated` to `/events/<root_correlation_id>.jsonl` (the qa_curation task's root) with the envelope `correlation_id` task-level on the `qa_curation` task and `affected_feature_correlation_ids[]` in the payload carrying the cross-feature fanout.
 
 Out of scope (each belongs to a sibling skill, a later phase, or another role):
 
@@ -41,11 +41,11 @@ Per invocation (either mode):
 1. The `qa_curation` task's correlation ID (`FEAT-YYYY-NNNN/TNN`) from the invoker. In drafting mode, this is the task the skill picks up; in post-merge mode, this is the task whose PR just merged, passed to the skill by the merge-detection mechanism.
 2. The `/product/test-plans/*.md` corpus in the product specs repo. The skill reads plan files fresh each invocation; no caching across invocations.
 3. The `/features/FEAT-YYYY-NNNN.md` registry files in the orchestration repo for every feature whose plan is in the scan cohort (read for `## Acceptance criteria` and the task graph's `assigned_repo` mapping used to locate event logs).
-4. The `/events/FEAT-YYYY-NNNN.jsonl` event logs for every feature whose plan is in the scan cohort. Read **end-to-end, fresh per candidate**, for the open-regression protection check and the failure-pattern clustering inputs. No cached snapshots per anti-pattern #12.
+4. The `/events/<root_correlation_id>.jsonl` event logs for every feature whose plan is in the scan cohort. Read **end-to-end, fresh per candidate**, for the open-regression protection check and the failure-pattern clustering inputs. No cached snapshots per anti-pattern #12.
 5. [`test-plan.schema.json`](../../../../shared/schemas/test-plan.schema.json) — the plan file frontmatter schema the skill reads and validates the proposed diff against.
 6. [`../../CLAUDE.md`](../../CLAUDE.md), this skill, and [`/shared/rules/`](../../../../shared/rules/) — reloaded per [`/shared/rules/role-switch-hygiene.md`](../../../../shared/rules/role-switch-hygiene.md).
 
-The skill does **not** read component-repo code, does **not** open GitHub issues, and does **not** write to any path outside `/product/test-plans/*.md` (on a branch in the specs repo) and `/events/<feature>.jsonl` (in the orchestration repo).
+The skill does **not** read component-repo code, does **not** open GitHub issues, and does **not** write to any path outside `/product/test-plans/*.md` (on a branch in the specs repo) and `/events/<root_correlation_id>.jsonl` (in the orchestration repo).
 
 ## Outputs
 
@@ -62,7 +62,7 @@ Per invocation, depending on mode:
 
 ### Post-merge mode
 
-- One `regression_suite_curated` event appended to `/events/<feature_of_qa_curation_task>.jsonl`, with envelope `correlation_id` task-level on the qa_curation task and payload per [`events/regression_suite_curated.schema.json`](../../../../shared/schemas/events/regression_suite_curated.schema.json).
+- One `regression_suite_curated` event appended to `/events/<root_correlation_id>.jsonl` (the qa_curation task's root), with envelope `correlation_id` task-level on the qa_curation task and payload per [`events/regression_suite_curated.schema.json`](../../../../shared/schemas/events/regression_suite_curated.schema.json).
 - No label writes. No transitions. The merge watcher owns `in_review → done` on the qa_curation task issue.
 
 No writes to any other task, no writes to feature frontmatter, no writes to component-repo code paths, no writes to `/overrides/`, no writes to `/product/` outside `/product/test-plans/`. Every event round-trips through `specfuse validate-event` before append; every file written on the curation branch is re-read after write per [`/shared/rules/verify-before-report.md`](../../../../shared/rules/verify-before-report.md) §3.
@@ -156,7 +156,7 @@ For each candidate, before drafting its diff into the PR, run the protection che
 
 **4.2 — For each retired test_id, for each feature whose plan contains it:**
 
-1. Read `/events/<feature>.jsonl` end-to-end, fresh. No caching across candidates — even for the same feature scanned multiple times in one pass, the read is re-issued per candidate to preserve the anti-pattern #12 posture against cached event-log snapshots.
+1. Read `/events/<root_correlation_id>.jsonl` end-to-end, fresh. No caching across candidates — even for the same feature scanned multiple times in one pass, the read is re-issued per candidate to preserve the anti-pattern #12 posture against cached event-log snapshots.
 2. Collect every `qa_regression_filed` entry where `payload.test_id == <retired test_id>`. (The payload's `implementation_task_correlation_id` is irrelevant to curation — a retirement kills the test regardless of the impl task it was regressing against; `test_id` uniqueness within a feature's plan, enforced by qa-authoring, means `(feature, test_id)` is the unambiguous protection key.)
 3. For each filed entry, check for a matching `qa_regression_resolved` entry on the same feature event log where both (a) `payload.test_id` matches and (b) `payload.filed_event_ts` equals the filed entry's timestamp.
 4. The **open set** for this test_id on this feature = filed entries without a matching resolved entry.
@@ -236,7 +236,7 @@ Parse the PR body's curation report sections to recover the skill's own prior de
 
 ### Step PM.3 — Idempotence check
 
-Read `/events/<feature_of_qa_curation_task>.jsonl` end-to-end, fresh. If a `regression_suite_curated` event already exists with envelope `correlation_id == <qa_curation_task_correlation_id>` and `payload.curation_pr_url == <pr_url>`, the emission has already been performed — log "idempotent skip: regression_suite_curated already emitted at <ts>" and return. No second emission.
+Read `/events/<root_correlation_id>.jsonl` (the qa_curation task's root) end-to-end, fresh. If a `regression_suite_curated` event already exists with envelope `correlation_id == <qa_curation_task_correlation_id>` and `payload.curation_pr_url == <pr_url>`, the emission has already been performed — log "idempotent skip: regression_suite_curated already emitted at <ts>" and return. No second emission.
 
 ### Step PM.4 — Compose and validate the event
 
@@ -342,7 +342,7 @@ The Step PM.3 idempotence check is the primary guard: a `regression_suite_curate
 
 Before returning from any invocation, the skill confirms the following. **The first bullet is the grep-able Q4 invariant clause** — codified verbatim in [`../../CLAUDE.md`](../../CLAUDE.md) §"Role-specific verification" for this skill.
 
-- **No write to labels or state on any task other than the QA task itself.** Specifically: no write to labels or state on any implementation task, no write to labels or state on any other QA task, no write to labels or state on any PM-owned task. The skill's writes are confined to (a) the curation branch in the specs repo, (b) files under `/product/test-plans/*.md` on that branch, (c) event lines appended to `/events/<feature_of_qa_curation_task>.jsonl`, and (d) the `state:in-progress → state:in-review` transition on the qa_curation task's own issue (role-owned). A review of every write path in this skill confirms no `gh issue edit` or label-mutation call exists on any task-level correlation ID other than the qa_curation task this invocation owns.
+- **No write to labels or state on any task other than the QA task itself.** Specifically: no write to labels or state on any implementation task, no write to labels or state on any other QA task, no write to labels or state on any PM-owned task. The skill's writes are confined to (a) the curation branch in the specs repo, (b) files under `/product/test-plans/*.md` on that branch, (c) event lines appended to `/events/<root_correlation_id>.jsonl` (the qa_curation task's root), and (d) the `state:in-progress → state:in-review` transition on the qa_curation task's own issue (role-owned). A review of every write path in this skill confirms no `gh issue edit` or label-mutation call exists on any task-level correlation ID other than the qa_curation task this invocation owns.
 - The bounded-growth discipline held: the drafting pass scanned at most 50 plan files (recorded in `scan_summary.plans_scanned` on the emitted event). A pass that scanned more is a skill bug and fails this check.
 - Every refused candidate is recorded in `refused_candidates[]` on the emitted payload with a concrete `reason` that quotes the source evidence (filed event timestamp, impl task correlation ID for open-regression refusals; schema validation error for the schema-validation-failed branch). A refusal without a concrete reason fails this check.
 - The `regression_suite_curated` event's envelope `correlation_id` is task-level on the qa_curation task (`FEAT-YYYY-NNNN/TNN` pattern per [`/shared/rules/correlation-ids.md`](../../../../shared/rules/correlation-ids.md)). A feature-level correlation_id fails this check.
@@ -350,7 +350,7 @@ Before returning from any invocation, the skill confirms the following. **The fi
 - On every emission path: every event round-trips through `specfuse validate-event` with exit `0` (envelope + per-type payload for `regression_suite_curated`), was appended to the feature event log, and was re-read as a valid JSONL line.
 - `source_version` on the emitted event was produced by `python3 -m specfuse.orchestrator._version` at emission time, not eye-cached from `version.md`.
 - Every file modified on the curation branch is re-read after write; its post-write content matches the intended frontmatter and the test-plan schema validates it.
-- No path written is in [`/shared/rules/never-touch.md`](../../../../shared/rules/never-touch.md). Specifically: `/product/test-plans/*.md` is QA-owned per [`../../CLAUDE.md`](../../CLAUDE.md) §"Output artifacts", and `/events/<feature>.jsonl` is the feature event log.
+- No path written is in [`/shared/rules/never-touch.md`](../../../../shared/rules/never-touch.md). Specifically: `/product/test-plans/*.md` is QA-owned per [`../../CLAUDE.md`](../../CLAUDE.md) §"Output artifacts", and `/events/<root_correlation_id>.jsonl` is the feature event log.
 - The curation branch's name matches `^qa-curation/FEAT-(?:[A-Z][A-Z0-9]{1,5}-)?\d{4}-\d{4}-T\d{2}$` exactly. A malformed branch name breaks the post-merge trigger's matcher and is rejected.
 - The PR body contains the five required sections (`## Summary`, `## Accepted candidates`, `## Refused candidates`, `## Scan summary`, `## How to review`) — a missing section means the curation report is unreviewable and fails this check.
 
