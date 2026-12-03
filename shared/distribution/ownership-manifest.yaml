@@ -324,14 +324,9 @@ entries:
   # GitHub feature-pick (Track B) lands, since that is what makes loop the Model-B executor.
   # ========================================================================================
 
-  - id: loop-driver
-    category: loop-owned
-    canonical_source: { repo: loop, path: .specfuse/scripts/ }   # loop.py, _miniyaml.py, lint_plan.py
-    authority: loop-authored
-    stability: moving
-    upgrader: loop-init
-    install:
-      - { target: component, path: .specfuse/scripts/ }
+  # No `.specfuse/scripts/` slot: since loop 0.35 the driver (loop.py, lint_plan.py, ...) ships in
+  # the `specfuse` package as `specfuse.loop.*` and is never copied into a repo; the loop scaffold
+  # prunes a legacy `.specfuse/scripts/` (#116, #118).
 
   - id: loop-gate-templates
     category: loop-owned
