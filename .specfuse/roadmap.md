@@ -25,6 +25,7 @@ the canonical column order below.
 | FEAT-2026-0002 | Drivers resolve agent versions from the package (adoption feature B) | done | agent-version-from-package | [→ archive](roadmap-archive.md#feat-2026-0002) |
 | FEAT-2026-0003 | E2E-capable QA contracts: test tiers, components, stack manifest | done | — | [→ archive](roadmap-archive.md#feat-2026-0003) |
 | FEAT-2026-0004 | Structured human decisions and an interactive initiative review page | planned | — | [→ detail](#feat-2026-0004) |
+| FEAT-2026-0115 | Release check: one go/no-go for a generator update across components | planned | — | [→ detail](#feat-2026-0115) |
 
 Status: `planned` → `active` → `done` (or `abandoned`).
 
@@ -72,6 +73,17 @@ only in the RestoManager downstream at PM 1.9.2, while the package ships PM
   `in_progress`.
 - The package catches up with the downstream PM, so other adopters get
   initiative→feature planning.
+
+**Status: planned.**
+
+<a id="feat-2026-0115"></a>
+## FEAT-2026-0115 — Release check: one go/no-go for a generator update across components
+
+**Why.** A generator release or kit pin bump reaches every component repo at once. Each component can audit its own regen with loop's `/specfuse:adopt-regen`, which writes `.specfuse/regen-check/latest.json`, but nothing answers whether the project can adopt generator X and what it costs across all components. Today an operator collects those files by hand (issue #115).
+
+**Goal.** An orchestrator skill that, for a named generator version, reads every component's latest `adopt-regen` result (flagging missing, stale or incomplete ones), prints one go/no-go (blocked by any generator-owned finding, otherwise the summed adoption plan per component), and on the operator's go-ahead dispatches each component's `land` to its component agent in dependency order. Starts once `adopt-regen` lands on loop's `main`; today it exists only on loop's `feat/adopt-regen-skill` branch.
+
+**Benefits.** One project-level answer instead of collecting per-component files by hand; reads `adopt-regen`'s `schema: 1` result rather than redefining it; no per-project dashboards.
 
 **Status: planned.**
 
