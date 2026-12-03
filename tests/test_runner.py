@@ -58,3 +58,31 @@ def test_set_frontmatter_field_replaces_and_appends(tmp_path):
     # appends a key that wasn't present
     runner.set_frontmatter_field(p, "reviewed_by", "human")
     assert runner.parse_frontmatter(p)["reviewed_by"] == "human"
+
+
+# #116 — loop >= 0.35 ships loop.py as the package module specfuse.loop.loop.
+
+def test_run_loop_invokes_packaged_module_when_repo_has_no_scripts(tmp_path, monkeypatch):
+    (tmp_path / ".specfuse").mkdir()
+    (tmp_path / ".specfuse" / "VERSION").write_text("0.35.0\n")
+    monkeypatch.setattr(runner.poller, "_loop_module_available", lambda module: True)
+    calls = []
+
+    class _R:
+        returncode = 0
+
+    def fake_run(cmd, cwd=None, **kw):
+        calls.append((cmd, cwd))
+        return _R()
+
+    monkeypatch.setattr(runner.subprocess, "run", fake_run)
+    assert runner.run_loop(tmp_path, "INIT-2026-0012-F08-week", dry_run=True) == 0
+    assert calls == [([runner.sys.executable, "-m", "specfuse.loop.loop",
+                       "--feature", "INIT-2026-0012-F08-week", "--dry-run"], str(tmp_path))]
+
+
+def test_loop_missing_advice_no_longer_points_at_repo_scripts():
+    actions = runner._recommended_actions([{"id": "F08"}], {"F08": "loop_missing"}, [], False, False)
+    text = " ".join(actions)
+    assert "F08" in text
+    assert ".specfuse/scripts/loop.py" not in text and "init.sh" not in text

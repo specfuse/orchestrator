@@ -7,7 +7,7 @@
 Drives a full INIT-YYYY-NNNN initiative end-to-end:
 
   1. Poller pass: adopt all state:ready impl features into component loop folders.
-  2. Run loop.py in each component repo (sequential, one repo then the next) for
+  2. Run the loop (`specfuse.loop.loop`) in each component repo (sequential, one repo then the next) for
      every adopted feature that is not yet done.
   3. Stop on:
        - gate awaiting review (loop exit 0, human must arm next gate then re-run),
@@ -43,7 +43,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from specfuse.orchestrator import paths
+from specfuse.orchestrator import paths, poller
 from specfuse.orchestrator.cli import self_provision_if_stale
 
 try:
@@ -373,16 +373,15 @@ def _recommended_actions(impl_entries: list[dict], feature_status: dict[str, str
     for fid in not_adopted:
         actions.append(
             f"ADOPT {fid}: the poller should have adopted this feature; "
-            f"re-run `specfuse runner` to retry, or invoke "
-            f"`.specfuse/scripts/adopt_feature.py <slug> <issue#>` manually in the component repo."
+            f"re-run `specfuse runner` to retry, or run `/adopt-feature` (wraps "
+            f"`python -m specfuse.loop.adopt_feature <slug> <issue#>`) in the component repo."
         )
     # Loop missing in a repo.
     loop_missing = sorted(by_status.get("loop_missing", []))
     if loop_missing:
         actions.append(
             f"INSTALL LOOP: features {', '.join(loop_missing)} are in a component repo whose "
-            f"loop install is missing (no `.specfuse/scripts/loop.py`). Run the loop's `init.sh` "
-            f"in that repo."
+            f"loop install is missing: {poller.LOOP_MISSING_HINT}."
         )
     # In-progress (gates not all passed) — runner just needs to keep going.
     pending = sorted(by_status.get("pending", []))
@@ -473,7 +472,11 @@ def run_poller(registry: Path, repos_root: Path, dry_run: bool) -> int:
 # --------------------------------------------------------------------------- #
 
 def run_loop(repo_path: Path, feature_dir_name: str, dry_run: bool) -> int:
-    cmd = [sys.executable, ".specfuse/scripts/loop.py", "--feature", feature_dir_name]
+    loop = poller.loop_command(repo_path, "loop")
+    if loop is None:
+        print(f"[skip] {repo_path.name}: loop not installed ({poller.LOOP_MISSING_HINT})")
+        return 3
+    cmd = [*loop, "--feature", feature_dir_name]
     if dry_run:
         cmd.append("--dry-run")
     print(f"\n{'='*60}")
@@ -559,9 +562,8 @@ def main() -> int:
         feature_status: dict[str, str] = {}
         for repo_slug in involved_repos:
             main_path = repo_checkout(repos_root, repo_slug)
-            loop_script = main_path / ".specfuse" / "scripts" / "loop.py"
-            if not loop_script.is_file():
-                print(f"[skip] {repo_slug}: loop not installed (.specfuse/scripts/loop.py missing)")
+            if poller.loop_command(main_path, "loop") is None:
+                print(f"[skip] {repo_slug}: loop not installed ({poller.LOOP_MISSING_HINT})")
                 for entry in impl_by_repo.get(repo_slug, []):
                     feature_status[entry["id"]] = "loop_missing"
                 continue
