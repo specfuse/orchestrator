@@ -26,6 +26,8 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-03
+
 ### Fixed
 
 - `merge-watcher.yml` fails on the first push when the orchestration repo's default branch refuses it under a ruleset or branch protection rule (`GH013` / `GH006`), with an error that names the fix: add the `specfuse-merge-watcher` App as a bypass actor. It used to retry a rebase five times, which no rebase can clear; plain push races still retry. The workflow header and `shared/ci/README.md` document the bypass (#130)
