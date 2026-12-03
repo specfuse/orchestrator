@@ -1,10 +1,12 @@
 # QA agent version
 
-Current version: **1.6.2**
+Current version: **1.6.3**
 
 **Frozen as the Phase 3 baseline on 2026-04-24 (WU 3.13).** Changes during Phase 4+ require architectural justification. Source of record: [`docs/walkthroughs/phase-3/retrospective.md`](../../docs/walkthroughs/phase-3/retrospective.md) §"Phase 3 freeze declaration".
 
 ## Changelog
+
+- `1.6.3` — #122: `skills/qa-execution/SKILL.md` v1.1 → v1.2 names the Model B shape of `task_correlation_id`. A QA feature dispatched under Model B (`INIT-YYYY-NNNN/FNN`, labelled `specfuse:qa-feature`) has no work units, so its `qa_execution_completed` / `qa_execution_failed` result carries the bare feature ID as `task_correlation_id` (equal to the envelope `correlation_id`). Inputs step 1 and the payload field description say so, and tell the agent not to invent a `/TNN` segment. **Architectural justification:** the two event schemas were widened in the same change (#122) because the QA agent could not record a Model B execution result at all (found in the RestoManager INIT-2026-0012 pilot, QA feature F14); without the skill naming the shape, the agent would keep emitting a fabricated task-level ID or stop. Every previously documented ID shape is unchanged. No other QA skill, the role surface, or the idempotence rule is modified. Patch-level bump.
 
 - `1.6.2` — #111: the `qa-authoring` and `qa-curation` branch-name matchers admit a project-keyed feature ID (`FEAT-<KEY>-YYYY-NNNN`, specfuse/specfuse#232) alongside the unkeyed one: `^qa-authoring/FEAT-(?:[A-Z][A-Z0-9]{1,5}-)?\d{4}-\d{4}-T\d{2}$`, and the same for `qa-curation`. **Architectural justification:** a keyed component repository's QA PR would otherwise never pair back to its task, so the change is required for keyed IDs to work at all. Every branch name the old pattern matched still matches. No other change to the QA skills, the role surface or `test-plan.schema.json` beyond the same widening.
 

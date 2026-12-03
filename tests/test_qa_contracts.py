@@ -112,3 +112,14 @@ def test_event_short_sha_rejected():
     failed_payload["commit_sha"] = "abc123"
     with pytest.raises(jsonschema.ValidationError):
         failed_validator.validate(failed_payload)
+
+
+@pytest.mark.parametrize("schema_path,example_path", [
+    (COMPLETED_SCHEMA_PATH, COMPLETED_EXAMPLE_PATH),
+    (FAILED_SCHEMA_PATH, FAILED_EXAMPLE_PATH),
+])
+def test_event_bare_initiative_feature_id_validates(schema_path, example_path):
+    """A Model B QA feature has no work units; its result names the feature itself (#122)."""
+    payload = copy.deepcopy(json.loads(example_path.read_text())["payload"])
+    payload["task_correlation_id"] = "INIT-2026-0012/F14"
+    _event_validator(schema_path).validate(payload)
