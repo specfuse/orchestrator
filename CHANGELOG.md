@@ -26,6 +26,10 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- `shared/rules/` carries core's current `correlation-ids.md`, `never-touch.md`, `security-boundaries.md` and `verification-discipline.md`. The copies had fallen behind core's, so orchestration repos, whose CLAUDE.md imports them into every agent session, were reading older rules (for example, without core's rule to land an ID reservation on the trunk before working under it). A new test fails when any file core ships differs from its copy under `shared/`, and CI installs the `specfuse` suite so the test runs (#88)
+
 ## [0.10.3] - 2026-12-03
 
 ### Fixed
