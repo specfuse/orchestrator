@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -157,16 +158,92 @@ def errors_for(validator: Draft202012Validator, frontmatter: dict, source: str) 
     ]
 
 
-def validate(path: Path | str) -> list[str]:
-    """Validate a feature file's YAML frontmatter against feature-frontmatter.schema.json.
+# Project-defined roadmap tracks (#132). Core's mint schema fixes the shape of `track`
+# (specfuse/specfuse#258); which tracks exist, and their order, is the project's call, declared
+# in the orchestration repo. No declaration (no file, or an empty list) = nothing to check.
+TRACKS_FILE = "project/tracks.yml"
+_TRACK_ID = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
 
-    Returns a list of error strings; empty means the frontmatter validated.
+
+def _orchestration_repo(path: Path | None) -> Path | None:
+    """The orchestration repo a registry belongs to: the nearest ancestor of *path* holding
+    `project/` and `features/`, else the one `paths.state_root()` resolves, else None."""
+    if path is not None:
+        for candidate in Path(path).resolve().parents:
+            if (candidate / "project").is_dir() and (candidate / "features").is_dir():
+                return candidate
+    try:
+        return paths.state_root()
+    except RuntimeError:
+        return None
+
+
+def declared_tracks(repo: Path | None) -> tuple[list[str] | None, list[str]]:
+    """(track ids in declared order, or None when none are declared; problems with the file)."""
+    if repo is None or not (repo / TRACKS_FILE).is_file():
+        return None, []
+    try:
+        doc = yaml.safe_load((repo / TRACKS_FILE).read_text(encoding="utf-8")) or {}
+    except yaml.YAMLError as exc:
+        return None, [f"{TRACKS_FILE}: not valid YAML: {exc}"]
+    tracks = doc.get("tracks") if isinstance(doc, dict) else None
+    if not tracks:
+        return None, []
+    if not isinstance(tracks, list):
+        return None, [f"{TRACKS_FILE}: `tracks` must be a list of {{id, title, description?}}"]
+    ids: list[str] = []
+    for i, entry in enumerate(tracks):
+        tid = entry.get("id") if isinstance(entry, dict) else None
+        title = entry.get("title") if isinstance(entry, dict) else None
+        if not isinstance(tid, str) or not _TRACK_ID.match(tid) or not isinstance(title, str) or not title.strip():
+            return None, [f"{TRACKS_FILE}: tracks[{i}] needs a kebab-case `id` and a non-empty `title`"]
+        if tid in ids:
+            return None, [f"{TRACKS_FILE}: duplicate track id {tid!r}"]
+        ids.append(tid)
+    return ids, []
+
+
+def track_findings(frontmatter: dict, source: str, repo: Path | None) -> tuple[list[str], list[str]]:
+    """(errors, warnings) for *frontmatter*'s `track` against the project's declared tracks.
+
+    Declared tracks: an undeclared `track` is an error; a missing one is a warning, so a
+    project can adopt tracks gradually. None declared: nothing is checked. A `track` the schema
+    already rejects (not a kebab-case string) is left to the schema error.
     """
+    tracks, problems = declared_tracks(repo)
+    if problems:
+        return [f"{source}: {p}" for p in problems], []
+    if tracks is None:
+        return [], []
+    track = frontmatter.get("track") if isinstance(frontmatter, dict) else None
+    if track is None:
+        return [], [f"{source}: no `track`; this project declares tracks in {TRACKS_FILE} "
+                    f"({', '.join(tracks)})"]
+    if isinstance(track, str) and _TRACK_ID.match(track) and track not in tracks:
+        return [f"{source} at track: {track!r} is not declared in {TRACKS_FILE} "
+                f"({', '.join(tracks)})"], []
+    return [], []
+
+
+def check(path: Path | str) -> tuple[list[str], list[str]]:
+    """(errors, warnings) for a feature file: the schema, then the project's track membership."""
     path = Path(path)
     validator = load_validator()
     content = read_content_from_file(path)
     frontmatter = extract_frontmatter(content, str(path))
-    return errors_for(validator, frontmatter, str(path))
+    errors = errors_for(validator, frontmatter, str(path))
+    track_errors, warnings = track_findings(frontmatter, str(path), _orchestration_repo(path))
+    return errors + track_errors, warnings
+
+
+def validate(path: Path | str) -> list[str]:
+    """Validate a feature file's YAML frontmatter against feature-frontmatter.schema.json and,
+    when the project declares tracks, its `track` against them.
+
+    Returns a list of error strings; empty means the frontmatter validated. Track warnings
+    (a missing `track`) are not errors; `check()` returns them.
+    """
+    return check(path)[0]
 
 
 def read_content_from_file(path: Path) -> str:
@@ -223,13 +300,18 @@ def main() -> int:
 
     if args.file is not None:
         source = str(args.file)
-        errors = validate(args.file)
+        errors, warnings = check(args.file)
     else:
         source = "<stdin>"
         content = read_content_from_stdin()
         validator = load_validator()
         frontmatter = extract_frontmatter(content, source)
         errors = errors_for(validator, frontmatter, source)
+        track_errors, warnings = track_findings(frontmatter, source, _orchestration_repo(None))
+        errors += track_errors
+
+    for warning in warnings:
+        sys.stderr.write(f"warning: {warning}\n")
 
     if errors:
         for err in errors:
