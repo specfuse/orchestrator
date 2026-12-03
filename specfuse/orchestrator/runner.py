@@ -589,6 +589,14 @@ def main() -> int:
                 # all_gates_passed but not yet complete: fall through to run loop once
                 # more so on_feature_complete fires (opens PR, writes status: complete).
 
+                # The install check above ran against main_path; the worktree's branch may predate
+                # the legacy scripts, so re-resolve here rather than let run_loop's rc 3 read as a crash.
+                if poller.loop_command(wt_path, "loop") is None:
+                    print(f"[skip] {correlation_id}/{fid}: loop not installed in worktree {wt_path} "
+                          f"({poller.LOOP_MISSING_HINT})")
+                    feature_status[fid] = "loop_missing"
+                    continue
+
                 # Run the loop for this feature inside its worktree (or main, when wt_status == "main").
                 any_ran = True
                 rc = run_loop(wt_path, feature_dir.name, args.dry_run)
