@@ -115,7 +115,7 @@ def find_feature_branch(repo_path: Path, correlation_id: str, fid: str) -> str |
 
 
 def feature_worktree(repos_root: Path, repo_slug: str, correlation_id: str,
-                     fid: str) -> tuple[Path | None, str]:
+                     fid: str, dry_run: bool = False) -> tuple[Path | None, str]:
     """Return (worktree_path, status) for a `repo_slug` feature.
 
     status is one of:
@@ -126,6 +126,9 @@ def feature_worktree(repos_root: Path, repo_slug: str, correlation_id: str,
       - `not_adopted`     — no branch, no .specfuse/features/<dir> in main — adoption never
                             happened. Path is None.
       - `repo_missing`    — main checkout absent or not a git repo. Path is None.
+      - `dry_run`         — `dry_run` is set and the worktree does not exist yet: reports the
+                            worktree it would create instead of running `git worktree add`
+                            (#121). Path is None.
     """
     main_checkout = repo_checkout(repos_root, repo_slug)
     if not (main_checkout / ".git").exists() and not main_checkout.is_dir():
@@ -165,6 +168,9 @@ def feature_worktree(repos_root: Path, repo_slug: str, correlation_id: str,
         if on_branch != branch:
             print(f"    [warn] worktree {wt_path.name} on {on_branch!r}, expected {branch!r}")
         return wt_path, "worktree"
+    if dry_run:
+        print(f"    [dry] {repo_slug} {fid}: would create {wt_path} on {branch}")
+        return None, "dry_run"
     wt_root.mkdir(parents=True, exist_ok=True)
     print(f"    [worktree] {repo_slug} {fid} -> creating {wt_path} on {branch}")
     r = subprocess.run(
@@ -570,7 +576,8 @@ def main() -> int:
 
             for entry in sorted(impl_by_repo.get(repo_slug, []), key=lambda e: e["id"]):
                 fid = entry["id"]
-                wt_path, wt_status = feature_worktree(repos_root, repo_slug, correlation_id, fid)
+                wt_path, wt_status = feature_worktree(repos_root, repo_slug, correlation_id, fid,
+                                                      args.dry_run)
                 if wt_path is None:
                     feature_status[fid] = wt_status or "not_adopted"
                     print(f"[skip] {correlation_id}/{fid}: {wt_status} in {repo_slug}")
@@ -650,7 +657,7 @@ def main() -> int:
                 fid = entry["id"]
                 if fid in feature_status:
                     continue
-                wt, wt_status = feature_worktree(repos_root, repo_slug, correlation_id, fid)
+                wt, wt_status = feature_worktree(repos_root, repo_slug, correlation_id, fid, args.dry_run)
                 if wt is None:
                     feature_status[fid] = wt_status or "not_adopted"
                     continue
