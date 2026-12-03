@@ -26,6 +26,10 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **Project-defined roadmap tracks.** `feature-mint.schema.json` is re-vendored from core with its optional, kebab-case `track` (specfuse/specfuse#258), so a registry can carry one. An orchestration repo may declare its tracks, in order, in `project/tracks.yml` (`{id, title, description?}`). When it does, `specfuse validate-frontmatter` and the poller's registry check reject a `track` that is not declared and warn on a registry without one; when it declares none, nothing is checked (#132)
+
 ### Fixed
 
 - `shared/rules/` carries core's current `correlation-ids.md`, `never-touch.md`, `security-boundaries.md` and `verification-discipline.md`. The copies had fallen behind core's, so orchestration repos, whose CLAUDE.md imports them into every agent session, were reading older rules (for example, without core's rule to land an ID reservation on the trunk before working under it). A new test fails when any file core ships differs from its copy under `shared/`, and CI installs the `specfuse` suite so the test runs (#88)

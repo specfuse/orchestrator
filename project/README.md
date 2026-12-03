@@ -9,6 +9,16 @@ In a freshly `specfuse pm init`-scaffolded orchestration repo, this directory co
 - **`manifest.md`** — top-level project metadata: name, primary operator(s), default autonomy, target cadence, list of involved repos with one-line summaries, link to the product reference repo. Created by the [`repo-inventory`](../agents/onboarding/skills/repo-inventory/SKILL.md) skill (or the [`bootstrap-greenfield`](../agents/onboarding/skills/bootstrap-greenfield/SKILL.md) skill at greenfield time).
 - **`repos/<repo-slug>.md`** — one file per involved component repo, capturing purpose, tech surface, current state, spec coverage, orchestrator-readiness gaps, and onboarding actions. Maintained by [`repo-inventory`](../agents/onboarding/skills/repo-inventory/SKILL.md).
 - **`integration-plan.md`** — brownfield only: phased adoption plan, risk register, success criteria. Created by [`integration-plan`](../agents/onboarding/skills/integration-plan/SKILL.md).
+- **`tracks.yml`** — optional: the roadmap tracks this project splits its initiatives into, in roadmap-section order. Each entry is a kebab-case `id`, a `title` and an optional `description`. A registry's `track` (core's mint schema, specfuse/specfuse#258) must then name one of them; `specfuse validate-frontmatter` errors on an undeclared track and warns on a registry with none, so a project can adopt tracks gradually. Without this file, or with an empty list, any kebab-case `track` is accepted. Example:
+
+  ```yaml
+  tracks:
+    - id: product
+      title: Product
+    - id: platform
+      title: Platform
+      description: Infrastructure and tooling.
+  ```
 - **`bootstrap-checklist.md`** — greenfield only: setup checklist from "I have an idea" to "feature 1 ready to draft." Created by [`bootstrap-greenfield`](../agents/onboarding/skills/bootstrap-greenfield/SKILL.md).
 
 ## What does *not* live here

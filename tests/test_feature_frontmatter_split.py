@@ -61,17 +61,22 @@ def test_extension_refs_the_vendored_mint_schema_by_id():
     assert {"$ref": MINT_ID} in extension["allOf"]
 
 
+# Optional fields core's mint contract owns beyond the four required ones: `track`
+# (specfuse/specfuse#258), whose values each project declares (#132).
+MINT_OPTIONAL_FIELDS = {"track"}
+
+
 def test_mint_schema_owns_exactly_the_four_fields():
     mint = _load("feature-mint.schema.json")
     assert set(mint["required"]) == MINT_FIELDS
-    assert set(mint["properties"]) == MINT_FIELDS
+    assert set(mint["properties"]) == MINT_FIELDS | MINT_OPTIONAL_FIELDS
     assert "additionalProperties" not in mint
 
 
 def test_extension_does_not_restate_the_mint_fields():
     extension = _load("feature-frontmatter.schema.json")
-    assert not MINT_FIELDS & set(extension["properties"])
-    assert not MINT_FIELDS & set(extension.get("required", []))
+    assert not (MINT_FIELDS | MINT_OPTIONAL_FIELDS) & set(extension["properties"])
+    assert not (MINT_FIELDS | MINT_OPTIONAL_FIELDS) & set(extension.get("required", []))
 
 
 def test_extension_closes_the_object_in_a_way_that_sees_through_the_ref():
