@@ -29,3 +29,7 @@ only ever go to Unreleased.
 ### Changed
 
 - **Project-keyed feature IDs, `FEAT-<KEY>-YYYY-NNNN`, are accepted wherever an unkeyed `FEAT-YYYY-NNNN` is.** The `[FEAT-…]` issue-title lookups in `poller` and `qa_dispatcher`, the `Correlation ID:` and root parsing in `raise_spec_issue` and `reconcile_overrides`, every orchestrator-owned schema pattern (feature frontmatter `specs_authored_by`, overrides, test plans, `feature_created` and the `qa_*`, `test_plan_authored` and `regression_suite_curated` events), the QA skills' branch-name matchers and `correlation-ids.md` now use core's grammar (specfuse/specfuse#232), spelled once in `specfuse.orchestrator.ids`. Before, a keyed ID passed event-envelope validation but was then rejected by these schemas or skipped silently by the Python matchers. Every unkeyed ID stays valid; `INIT-` IDs take no key. `feature-mint.schema.json` is re-vendored from core, which widened it in specfuse/specfuse#238, so a keyed feature can be minted. (#111)
+
+### Fixed
+
+- `specfuse runner` and `specfuse poller` run the loop and adopt features through the packaged `specfuse.loop` modules, so repos on loop 0.35+ (no `.specfuse/scripts/`) are no longer reported `loop_missing`; repos still carrying the in-repo scripts keep working (#116)

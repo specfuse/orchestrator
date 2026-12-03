@@ -547,9 +547,41 @@ class StubDispatch(DispatchBackend):
               f"-> {target} @ {feat.assigned_repo} (#{feat.issue_number}); {pending}")
 
 
+def _loop_module_available(module: str) -> bool:
+    """True when `specfuse.loop.<module>` is importable from this interpreter."""
+    import importlib.util
+    try:
+        return importlib.util.find_spec(f"specfuse.loop.{module}") is not None
+    except ModuleNotFoundError:
+        return False
+
+
+def loop_command(repo: Path, module: str) -> list[str] | None:
+    """Command prefix that runs the loop entry point `module` (`loop`, `adopt_feature`) for `repo`.
+
+    Loop >= 0.35 ships its entry points in the specfuse-loop package rather than copying them into
+    each repo's `.specfuse/scripts/` (#116), so the packaged module, run with this interpreter, comes
+    first. A repo still carrying the legacy in-repo script is the fallback. Returns None when the
+    repo has no Specfuse scaffold, or when neither form is reachable.
+    """
+    specfuse_dir = repo / ".specfuse"
+    if not specfuse_dir.is_dir():
+        return None
+    if _loop_module_available(module):
+        return [sys.executable, "-m", f"specfuse.loop.{module}"]
+    legacy = specfuse_dir / "scripts" / f"{module}.py"
+    if legacy.is_file():
+        return [sys.executable, str(legacy)]
+    return None
+
+
+LOOP_MISSING_HINT = ("no `.specfuse/` scaffold, or specfuse-loop not importable from this "
+                     "interpreter — run `specfuse init` in the repo / install the `specfuse` umbrella")
+
+
 class LoopDispatch(DispatchBackend):
     """Real dispatch (Track B delivered the loop side). For an `implementation` feature it ADOPTS
-    the feature into its component repo's loop (`adopt_feature.py <slug> <issue#>` → a runnable
+    the feature into its component repo's loop (`specfuse.loop.adopt_feature <slug> <issue#>` → a runnable
     feature folder seeded from the issue body). QA features are not loop-dispatchable (→ QA agent;
     not wired). Idempotent: skips a feature whose loop feature-folder already exists.
 
@@ -572,10 +604,10 @@ class LoopDispatch(DispatchBackend):
             return
         slug = feat.issue_repo or feat.assigned_repo
         path = self._checkout(slug)
-        adopt = path / ".specfuse" / "scripts" / "adopt_feature.py"
-        if not adopt.is_file():
+        adopt = loop_command(path, "adopt_feature")
+        if adopt is None:
             print(f"    [skip] {init.correlation_id}/{feat.fid}: loop not installed at {path} "
-                  f"(.specfuse/scripts/adopt_feature.py missing — run loop init.sh there)")
+                  f"({LOOP_MISSING_HINT})")
             return
         feats_dir = path / ".specfuse" / "features"
         prefix = f"{init.correlation_id}-{feat.fid}"  # loop encodes INIT-…/FNN -> INIT-…-FNN-<slug>
@@ -585,7 +617,7 @@ class LoopDispatch(DispatchBackend):
         if dry_run:
             print(f"    [dry] would adopt {slug}#{feat.issue_number} into loop @ {path}")
             return
-        r = subprocess.run(["python3", str(adopt), slug, str(feat.issue_number)],
+        r = subprocess.run([*adopt, slug, str(feat.issue_number)],
                            cwd=str(path), capture_output=True, text=True)
         if r.returncode == 0:
             print(f"    adopted {init.correlation_id}/{feat.fid} -> loop @ {path} "

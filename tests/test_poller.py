@@ -140,3 +140,72 @@ def test_no_driver_runtime_reads_vendored_agents():
             ]
             if "agents" in const_strs and "version.md" in const_strs:
                 pytest.fail(f"{path}: constructs an agents/<role>/version.md path at runtime")
+
+
+# --------------------------------------------------------------------------- #
+# #116 — loop >= 0.35 ships adopt_feature/loop as package modules, not repo scripts
+# --------------------------------------------------------------------------- #
+
+def _loop035_repo(tmp_path):
+    """A component checkout as loop 0.35 scaffolds it: .specfuse/ with VERSION, no scripts/."""
+    repo = tmp_path / "Backend"
+    (repo / ".specfuse" / "features").mkdir(parents=True)
+    (repo / ".specfuse" / "VERSION").write_text("0.35.0\n")
+    return repo
+
+
+def _impl_feature():
+    feat = poller.Feature(fid="F08", ftype="implementation", depends_on=[],
+                          assigned_repo="acme/Backend", issue_number=2006, issue_repo="acme/Backend")
+    init = poller.Initiative(correlation_id="INIT-2026-0012", involved_repos=["acme/Backend"],
+                             autonomy_default="review")
+    return init, feat
+
+
+def test_loop_dispatch_adopts_via_packaged_module_when_repo_has_no_scripts(tmp_path, monkeypatch, capsys):
+    repo = _loop035_repo(tmp_path)
+    monkeypatch.setattr(poller, "_loop_module_available", lambda module: True)
+    calls = []
+
+    class _R:
+        returncode = 0
+        stderr = ""
+
+    def fake_run(cmd, cwd=None, **kw):
+        calls.append((cmd, cwd))
+        return _R()
+
+    monkeypatch.setattr(poller.subprocess, "run", fake_run)
+    init, feat = _impl_feature()
+    poller.LoopDispatch(tmp_path).dispatch(init, feat, dry_run=False)
+    out = capsys.readouterr().out
+    assert "loop not installed" not in out
+    assert calls == [([poller.sys.executable, "-m", "specfuse.loop.adopt_feature", "acme/Backend", "2006"],
+                      str(repo))]
+
+
+def test_loop_dispatch_dry_run_reports_would_adopt_on_loop035_repo(tmp_path, monkeypatch, capsys):
+    _loop035_repo(tmp_path)
+    monkeypatch.setattr(poller, "_loop_module_available", lambda module: True)
+    init, feat = _impl_feature()
+    poller.LoopDispatch(tmp_path).dispatch(init, feat, dry_run=True)
+    assert "[dry] would adopt acme/Backend#2006" in capsys.readouterr().out
+
+
+def test_loop_dispatch_falls_back_to_legacy_repo_script(tmp_path, monkeypatch):
+    repo = _loop035_repo(tmp_path)
+    (repo / ".specfuse" / "scripts").mkdir()
+    legacy = repo / ".specfuse" / "scripts" / "adopt_feature.py"
+    legacy.write_text("")
+    monkeypatch.setattr(poller, "_loop_module_available", lambda module: False)
+    assert poller.loop_command(repo, "adopt_feature") == [poller.sys.executable, str(legacy)]
+
+
+def test_loop_dispatch_skips_repo_without_specfuse_scaffold(tmp_path, monkeypatch, capsys):
+    (tmp_path / "Backend").mkdir()
+    monkeypatch.setattr(poller, "_loop_module_available", lambda module: True)
+    init, feat = _impl_feature()
+    poller.LoopDispatch(tmp_path).dispatch(init, feat, dry_run=True)
+    out = capsys.readouterr().out
+    assert "[skip]" in out and "would adopt" not in out
+    assert "init.sh" not in out
