@@ -20,6 +20,8 @@ def test_release_runbook_sections():
     assert "__version__" in text
     assert "git tag" in lowered
     assert "git push" in lowered
+    # The release commit stamps the changelog (#125).
+    assert "CHANGELOG.md" in text and "## [Unreleased]" in text
 
     # Trusted publisher must be configured before the first tag is pushed.
     assert "before" in lowered and "tag" in lowered

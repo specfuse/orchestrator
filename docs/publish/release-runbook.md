@@ -30,18 +30,23 @@ left as a built-but-unpublished artifact.
 
 1. On `specfuse/orchestrator`, bump `__version__` in
    `specfuse/orchestrator/__init__.py` to the new version, e.g. `1.0.0`.
-2. Commit the version bump.
-3. Tag the commit `v<version>` (the tag must match `__version__` exactly — the
+2. Stamp `CHANGELOG.md`: rename the `## [Unreleased]` heading to
+   `## [1.0.0] - <YYYY-MM-DD>` (the release date) and open a fresh, empty
+   `## [Unreleased]` above it. Released sections are frozen from then on; new
+   entries only ever go to Unreleased. `tests/test_changelog.py` fails CI when
+   `__version__` has no dated section, so a bump without a stamp cannot merge.
+3. Commit the version bump and the changelog stamp together.
+4. Tag the commit `v<version>` (the tag must match `__version__` exactly — the
    workflow's tag/version agreement check fails the build otherwise):
    ```
    git tag v1.0.0
    ```
-4. Push the commit and the tag to `specfuse/orchestrator`:
+5. Push the commit and the tag to `specfuse/orchestrator`:
    ```
    git push origin main
    git push origin v1.0.0
    ```
-5. Pushing the `v*` tag triggers `release.yml`: `build-test` builds the wheel +
+6. Pushing the `v*` tag triggers `release.yml`: `build-test` builds the wheel +
    sdist, installs the wheel into a clean venv, runs the full test suite
    against the installed package, and checks tag/version agreement; `publish`
    then runs only if `build-test` passed and only on a tag, publishing to PyPI
