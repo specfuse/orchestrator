@@ -29,7 +29,7 @@ Per invocation:
 
 1. The **triggering `task_completed` event** (object or file pointer — deployment-dependent). The skill reads its `correlation_id` (task-level `FEAT-YYYY-NNNN/TNN`), uses the feature-level portion to locate the feature registry, and uses the task-level portion as the `trigger` tag in subsequent `task_ready` payloads.
 2. `/features/<feature_correlation_id>.md` — the feature registry file, whose frontmatter contains the authoritative `task_graph` (IDs, `depends_on`, `assigned_repo`). The task graph is the skill's structural input; it is never rewritten by this skill.
-3. `/events/<feature_correlation_id>.jsonl` — the feature's event log, read once to confirm the triggering event is the most recent `task_completed` for the given task-level correlation ID (see §"Idempotence discipline" below).
+3. `/events/<root_correlation_id>.jsonl` — the feature's event log, read once to confirm the triggering event is the most recent `task_completed` for the given task-level correlation ID (see §"Idempotence discipline" below).
 4. The GitHub issues on every `assigned_repo` in the feature's `involved_repos` — label and state reads only. No body reads, no issue creation, no comments.
 5. [`/shared/schemas/event.schema.json`](../../../../shared/schemas/event.schema.json) — the event contract.
 6. [`/shared/schemas/events/task_started.schema.json`](../../../../shared/schemas/events/task_started.schema.json) — present in the directory as a reference precedent for per-type payload schemas; this skill does not consume it directly, but `specfuse validate-event` applies every per-type schema transparently.
@@ -40,7 +40,7 @@ Per invocation:
 Per invocation:
 
 - Zero or more GitHub label rotations on issues in the feature's component repos: `state:pending` removed, `state:ready` added. One rotation per newly-eligible task.
-- Zero or more `task_ready` events appended to `/events/<feature_correlation_id>.jsonl`, one per flip, each validated through `specfuse validate-event` with exit `0`.
+- Zero or more `task_ready` events appended to `/events/<root_correlation_id>.jsonl`, one per flip, each validated through `specfuse validate-event` with exit `0`.
 - On malformed dependency state: one escalation file under `/inbox/human-escalation/` per [`/shared/rules/escalation-protocol.md`](../../../../shared/rules/escalation-protocol.md), plus one `human_escalation` event on the event log. No further flips are performed in the same invocation after the escalation is raised.
 
 No writes to feature frontmatter (the task graph is authoritative; this skill does not reshape it). No writes to component-repo code paths. No writes to `/product/` or `/overrides/`.
@@ -49,7 +49,7 @@ No writes to feature frontmatter (the task graph is authoritative; this skill do
 
 The trigger-detection mechanism is deliberately **outside this skill**. Consistent with [`../plan-review/SKILL.md`](../plan-review/SKILL.md) §"The trigger-detection loop is external", the skill exposes a procedure that some invoking actor calls. Candidate invokers (any acceptable, deployment choice):
 
-- A polling loop that tails every `/events/FEAT-*.jsonl` file and runs the skill on each new `task_completed` line detected since the last cursor position.
+- A polling loop that tails every `/events/*.jsonl` file and runs the skill on each new `task_completed` line detected since the last cursor position.
 - A CLI (`scripts/recompute-dependencies.sh FEAT-YYYY-NNNN/TNN`) the human runs manually after acknowledging a merge.
 - A GitHub webhook on `pull_request.closed` that emits the `task_completed` and invokes this skill in the same handler.
 - A file-watcher (inotify / FSEvents) on the event log during local development.
@@ -158,7 +158,7 @@ Construct:
 }
 ```
 
-Pipe through `specfuse validate-event` via the canonical `--file /tmp/event.json` invocation; require exit `0`. Append to `/events/<feature_correlation_id>.jsonl` via the canonical `printf '%s\n' "$(cat /tmp/event.json)" >> …` pattern per [`/shared/rules/verify-before-report.md`](../../../../shared/rules/verify-before-report.md) §3. Re-read the appended line to confirm JSON integrity.
+Pipe through `specfuse validate-event` via the canonical `--file /tmp/event.json` invocation; require exit `0`. Append to `/events/<root_correlation_id>.jsonl` via the canonical `printf '%s\n' "$(cat /tmp/event.json)" >> …` pattern per [`/shared/rules/verify-before-report.md`](../../../../shared/rules/verify-before-report.md) §3. Re-read the appended line to confirm JSON integrity.
 
 Continue to the next candidate.
 

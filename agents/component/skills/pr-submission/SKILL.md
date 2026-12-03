@@ -109,7 +109,7 @@ FEAT-YYYY-NNNN/TNN
 ## Verification
 
 All six mandatory gates passing. Evidence in the `task_completed`
-event payload on the orchestration repo's `/events/FEAT-YYYY-NNNN.jsonl`.
+event payload on the orchestration repo's `/events/<root_correlation_id>.jsonl`.
 
 - tests: pass
 - coverage: <value> (threshold 0.90)
@@ -145,7 +145,7 @@ The transition happens **at the same logical moment** as the PR being opened. Or
 1. Push the branch to `origin` (with upstream tracking).
 2. Open the PR via `gh pr create` or equivalent, using the title and description above.
 3. Rotate the task issue's label: remove `state:in-progress`, add `state:in-review`.
-4. Construct the `task_completed` event with the payload shape from [`../verification/SKILL.md`](../verification/SKILL.md) §"Reporting", including the `pr_url` returned by step 2. Pipe the event line through `specfuse validate-event`; only append to `/events/FEAT-YYYY-NNNN.jsonl` once the validator exits `0`. On exit `1`, correct the event and re-validate (counts as a failed verification cycle per `verify-before-report.md` §3); on exit `2`, escalate.
+4. Construct the `task_completed` event with the payload shape from [`../verification/SKILL.md`](../verification/SKILL.md) §"Reporting", including the `pr_url` returned by step 2. Pipe the event line through `specfuse validate-event`; only append to `/events/<root_correlation_id>.jsonl` once the validator exits `0`. On exit `1`, correct the event and re-validate (counts as a failed verification cycle per `verify-before-report.md` §3); on exit `2`, escalate.
 5. Stop.
 
 Steps 2, 3, and 4 are a logical unit. The event is the durable record of the handoff; the label is what other agents filter on; the PR is what the human reviews. If any one of the three fails to land, the task is in an inconsistent state and the agent escalates with `spec_level_blocker` — it does not retry partially-applied transitions on its own.

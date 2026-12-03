@@ -36,7 +36,7 @@ The skill reads, in order:
 
 1. The `qa_execution` task issue assigned to it. The issue title's task-level correlation ID (`FEAT-YYYY-NNNN/TNN`) carries the feature correlation ID. **Model B:** when the issue is a QA feature (`INIT-YYYY-NNNN/FNN`, labelled `specfuse:qa-feature`) it has no work units — that feature ID is both the feature correlation ID and this run's `task_correlation_id`. Do not invent a `/TNN` segment.
 2. The feature registry at `/features/<feature_correlation_id>.md` — its frontmatter (task graph, `involved_repos`, `assigned_repo` of the qa_execution task).
-3. The feature's event log at `/events/<feature_correlation_id>.jsonl` — scanned end-to-end for prior `qa_execution_completed` or `qa_execution_failed` entries matching `(task_correlation_id, manifest_hash)` (falling back to `(task_correlation_id, commit_sha)` when this run has no `stack_manifest`) (step 3 below).
+3. The feature's event log at `/events/<root_correlation_id>.jsonl` — scanned end-to-end for prior `qa_execution_completed` or `qa_execution_failed` entries matching `(task_correlation_id, manifest_hash)` (falling back to `(task_correlation_id, commit_sha)` when this run has no `stack_manifest`) (step 3 below).
 4. The test plan at `/product/test-plans/<feature_correlation_id>.md` in the product specs repo — its YAML frontmatter validated against [`test-plan.schema.json`](../../../../shared/schemas/test-plan.schema.json) before the per-test loop begins.
 5. The assigned component repo — its `main` HEAD commit SHA (for the idempotence key and the emitted event), and its current working state (for running the plan's `commands`).
 6. This skill's own file and [`../../CLAUDE.md`](../../CLAUDE.md) — reloaded per [`/shared/rules/role-switch-hygiene.md`](../../../../shared/rules/role-switch-hygiene.md).
@@ -45,7 +45,7 @@ The skill does **not** read or rebuild cached test binaries. `commands` run agai
 
 ## Outputs
 
-- One event appended to `/events/<feature_correlation_id>.jsonl`: either `qa_execution_completed` (all-pass) or `qa_execution_failed` (≥1 failure). Payload shape per [`events/qa_execution_completed.schema.json`](../../../../shared/schemas/events/qa_execution_completed.schema.json) or [`events/qa_execution_failed.schema.json`](../../../../shared/schemas/events/qa_execution_failed.schema.json).
+- One event appended to `/events/<root_correlation_id>.jsonl`: either `qa_execution_completed` (all-pass) or `qa_execution_failed` (≥1 failure). Payload shape per [`events/qa_execution_completed.schema.json`](../../../../shared/schemas/events/qa_execution_completed.schema.json) or [`events/qa_execution_failed.schema.json`](../../../../shared/schemas/events/qa_execution_failed.schema.json).
 - Standard QA-task-lifecycle events on the `qa_execution` task: `task_started` on pickup, `task_completed` on successful skill termination (which includes the failed-tests case — the QA *task* completed even though the system under test failed; see [`../../CLAUDE.md`](../../CLAUDE.md) §"Role-specific verification" — the distinction is deliberate).
 - No writes to the plan file, no writes to the component repo, no writes to any task issue other than the `qa_execution` task this instance owns.
 
@@ -69,7 +69,7 @@ Read the plan file. Parse the YAML frontmatter and round-trip it against [`test-
 
 ### Step 3 — Idempotence check
 
-Read `/events/<feature_correlation_id>.jsonl` end-to-end. Determine which key this run uses:
+Read `/events/<root_correlation_id>.jsonl` end-to-end. Determine which key this run uses:
 
 - **Manifest key** — when this run carries a `stack_manifest` (a cross-component E2E run, `stack_manifest`/`manifest_hash` per [`events/qa_execution_completed.schema.json`](../../../../shared/schemas/events/qa_execution_completed.schema.json)), the key is `(task_correlation_id, manifest_hash)`.
 - **Commit key** — when this run has no `stack_manifest` (single-repo), the key is `(task_correlation_id, commit_sha)`, unchanged from v1.0.
@@ -129,7 +129,7 @@ The `implementation_task_correlation_id` being regressed against is **not** carr
 
 Pipe the constructed event through `specfuse validate-event`. The script applies the top-level envelope schema and — because `qa_execution_completed.schema.json` and `qa_execution_failed.schema.json` exist under [`/shared/schemas/events/`](../../../../shared/schemas/events/) — the per-type payload schema as well. Require exit `0` before appending.
 
-Append the event to `/events/<feature_correlation_id>.jsonl` in the orchestration repo. Re-read the appended line and confirm it matches what was constructed, per [`verify-before-report.md`](../../../../shared/rules/verify-before-report.md) §3.
+Append the event to `/events/<root_correlation_id>.jsonl` in the orchestration repo. Re-read the appended line and confirm it matches what was constructed, per [`verify-before-report.md`](../../../../shared/rules/verify-before-report.md) §3.
 
 ### Step 7 — Close the QA task
 
@@ -152,7 +152,7 @@ Before emitting any `qa_execution_*` event, the skill confirms:
 
 The universal checks from [`/shared/rules/verify-before-report.md`](../../../../shared/rules/verify-before-report.md) apply in addition:
 
-- Re-read the appended event line from `/events/<feature_correlation_id>.jsonl` after writing.
+- Re-read the appended event line from `/events/<root_correlation_id>.jsonl` after writing.
 - Confirm `source_version` was produced by `python3 -m specfuse.orchestrator._version qa` at emission time.
 - Confirm the correlation IDs in the payload and envelope match the patterns in [`/shared/rules/correlation-ids.md`](../../../../shared/rules/correlation-ids.md).
 - Confirm no secret-looking value appears anywhere in `failed_tests[].first_signal` or `stderr_excerpt` per [`/shared/rules/security-boundaries.md`](../../../../shared/rules/security-boundaries.md).

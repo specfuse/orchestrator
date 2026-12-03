@@ -1,10 +1,12 @@
 # Component agent version
 
-Current version: **1.5.4**
+Current version: **1.5.5**
 
 **Frozen as the Phase 1 baseline on 2026-04-22 (WU 1.12).** Changes during Phase 2+ require architectural justification. Source of record: [`docs/walkthroughs/phase-1/retrospective.md`](../../docs/walkthroughs/phase-1/retrospective.md) §"Phase 1 freeze declaration".
 
 ## Changelog
+
+- `1.5.5` — #124: `CLAUDE.md` §"Output artifacts" and the `escalation`, `pr-submission` and `verification` skills name the event log `/events/<root_correlation_id>.jsonl` instead of `/events/FEAT-YYYY-NNNN.jsonl`. `CLAUDE.md` defines the root: the `FEAT-…` ID, or the `INIT-YYYY-NNNN` initiative ID for anything under an initiative. **Architectural justification:** the docs named the event log after the full feature ID, but the orchestrator keeps one log per ID root (`specfuse.orchestrator.ids.ROOT_ID`; `poller`, `raise_spec_issue` and `reconcile_overrides` all append to `events/<root>.jsonl`). For an initiative feature such as `INIT-2026-0012/F14` the documented path was `events/INIT-2026-0012/F14.jsonl`, which nothing else reads or writes, so an agent's fresh-read idempotence check scanned the wrong file and could emit a duplicate event. For a `FEAT-…` ID the root is the feature ID, so every existing log path is unchanged. Wording-only: no step, event contract or schema changes. Patch-level bump.
 
 - `1.5.4` — Suite command migration (specfuse 0.11.0). The suite is now driven through the single `specfuse` command; the flat `specfuse-*` console scripts are deprecated aliases until the coordinated 1.0.0 release train removes them. Every `specfuse-validate-event` / `specfuse-validate-frontmatter` reference in `CLAUDE.md` and the `verification`, `escalation`, and `pr-submission` skills rewritten to `specfuse validate-event` / `specfuse validate-frontmatter`. Doc-only change: no procedural step body, event contract, or schema is modified. Phase 1 freeze contract preserved. Patch-level bump.
 

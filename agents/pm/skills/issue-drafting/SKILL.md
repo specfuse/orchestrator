@@ -46,7 +46,7 @@ The skill reads, in order, per task it drafts:
 Per task drafted:
 
 - A GitHub issue in `<assigned_repo>`, title `[FEAT-YYYY-NNNN/TNN] <summary>`, body conforming to [`/shared/templates/work-unit-issue.md`](../../../../shared/templates/work-unit-issue.md) v1, labels `state:pending` (or `state:ready` for no-dep tasks) + the applicable `type:*` + `autonomy:*` entry.
-- One `task_created` event appended to `/events/<feature_correlation_id>.jsonl`, validated by `specfuse validate-event` with exit `0`.
+- One `task_created` event appended to `/events/<root_correlation_id>.jsonl`, validated by `specfuse validate-event` with exit `0`.
 - For no-dep tasks only: one `task_ready` event appended to the same log, emitted after the label flip and after re-reading the labels back.
 
 No writes to component-repo code paths. No writes to `/product/`, `/overrides/`, or `/business/`. **The only feature-state transition the skill owns is `generating → in_progress`**, emitted via §Step 12 on the first invocation to successfully append a `task_created` event for the feature. No other feature-level transitions are performed by this skill — all others belong to different roles (human for `plan_review → generating` and `in_progress → blocked_*`; merge watcher for `in_review → done`; PM's own `in_progress → done` via its feature-closure flow, not this skill).
@@ -195,7 +195,7 @@ If any mismatch: do **not** emit `task_created`. Fix the mismatch (close and re-
 
 ### Step 10 — Emit `task_created`
 
-Construct the event per §"Event payloads" below. Pipe through `specfuse validate-event`; require exit `0`. Append to `/events/<feature_correlation_id>.jsonl`. Re-read the appended line to confirm JSON integrity.
+Construct the event per §"Event payloads" below. Pipe through `specfuse validate-event`; require exit `0`. Append to `/events/<root_correlation_id>.jsonl`. Re-read the appended line to confirm JSON integrity.
 
 `source_version` is produced by `python3 -m specfuse.orchestrator._version` at emission time per [`/shared/rules/verify-before-report.md`](../../../../shared/rules/verify-before-report.md) §3. Never eye-cache from [`../../version.md`](../../version.md).
 
@@ -213,7 +213,7 @@ If `depends_on: []`:
 
 After §Step 10 (and §Step 11 for no-dep tasks), re-read the feature's event log end-to-end fresh — no caching across steps — and evaluate the transition guard:
 
-1. **Read `/events/<feature_correlation_id>.jsonl` fully.** No tail-slice. A prior transition may have been emitted by an earlier invocation and could appear anywhere in the log.
+1. **Read `/events/<root_correlation_id>.jsonl` fully.** No tail-slice. A prior transition may have been emitted by an earlier invocation and could appear anywhere in the log.
 2. **Guard A — progress signal.** At least one `task_created` event for this feature exists (the `task_created` this invocation just appended counts).
 3. **Guard B — idempotence.** No prior `feature_state_changed` event on the log with `payload.from_state == "generating"` and `payload.to_state == "in_progress"`. If one exists, the transition has already been emitted by an earlier invocation; §Step 12 is a no-op on this pass.
 

@@ -35,7 +35,7 @@ For each reason, the skill describes: the precise trigger, the artifacts produce
 
 **State transition.** `in_progress → blocked_human`. Label rotation: `state:in-progress` → `state:blocked-human`.
 
-**Events.** Append to `/events/FEAT-YYYY-NNNN.jsonl`:
+**Events.** Append to `/events/<root_correlation_id>.jsonl`:
 
 - `task_blocked` — payload names the blocker category (`spinning`), the cycle count at escalation, and the inbox filename.
 - `human_escalation` — payload carries the reason (`spinning_detected`), the inbox filename, and a one-sentence `summary`.
