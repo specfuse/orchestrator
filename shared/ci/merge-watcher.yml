@@ -21,6 +21,10 @@
 #   contents:write). The workflow mints a short-lived, orchestrator-scoped installation token
 #   at runtime via actions/create-github-app-token. GITHUB_TOKEN (built-in) covers this repo's
 #   issues. (Replaces the former long-lived ORCH_TOKEN PAT.)
+# RULESETS (orchestration repo): the event is pushed straight to the default branch. A branch
+#   protection rule or ruleset on it (for example an org ruleset that requires a workflow to
+#   pass) refuses that push; add the `specfuse-merge-watcher` App as a bypass actor on it. A
+#   refused push fails the run on the first attempt, naming this fix (#130).
 # See shared/ci/README.md.
 
 name: specfuse-merge-watcher
@@ -160,8 +164,15 @@ jobs:
           git commit -m "event: task_completed ${CID} (merge-watcher)"
           # Tolerate concurrent merges racing on the event log
           pushed=false
+          # A push refused by a ruleset or branch protection is not a race: retrying cannot help (#130)
+          push_err="${RUNNER_TEMP:-/tmp}/mw_push.err"
           for attempt in 1 2 3 4 5; do
-            if git push; then pushed=true; echo "pushed"; break; fi
+            if git push 2>"$push_err"; then pushed=true; echo "pushed"; break; fi
+            cat "$push_err" >&2
+            if grep -qiE 'GH013|GH006|repository rule violations|protected branch' "$push_err"; then
+              echo "::error::the orchestration repo's default branch refused the push under a ruleset or branch protection rule, so task_completed ${CID} was not delivered. Add the specfuse-merge-watcher GitHub App as a bypass actor on that rule (see shared/ci/README.md)."
+              exit 1
+            fi
             echo "push rejected (attempt $attempt) — rebasing"; git pull --rebase --autostash
           done
           if [ "$pushed" != true ]; then

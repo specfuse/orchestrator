@@ -23,8 +23,9 @@ def _push_loop() -> str:
     return run[run.index(LOOP_MARKER):]
 
 
-def _run_loop(tmp_path: Path, push_results: list[int]) -> subprocess.CompletedProcess:
-    """Run the loop against a stub `git` whose Nth push exits push_results[N]."""
+def _run_loop(tmp_path: Path, push_results: list[int], push_stderr: str = "") -> subprocess.CompletedProcess:
+    """Run the loop against a stub `git` whose Nth push exits push_results[N], printing
+    `push_stderr` on every rejected push."""
     bindir = tmp_path / "bin"
     bindir.mkdir()
     (tmp_path / "pushes").write_text("")
@@ -34,7 +35,9 @@ def _run_loop(tmp_path: Path, push_results: list[int]) -> subprocess.CompletedPr
         "#!/usr/bin/env bash\n"
         f'if [ "$1" = push ]; then\n'
         f'  n=$(wc -l < "{tmp_path}/pushes"); echo x >> "{tmp_path}/pushes"\n'
-        f"  codes=({codes}); exit ${{codes[$n]:-1}}\n"
+        f"  codes=({codes}); code=${{codes[$n]:-1}}\n"
+        f'  [ "$code" = 0 ] || printf %s "$PUSH_STDERR" >&2\n'
+        "  exit $code\n"
         "fi\n"
         "exit 0\n"
     )
@@ -42,7 +45,8 @@ def _run_loop(tmp_path: Path, push_results: list[int]) -> subprocess.CompletedPr
     script = "set -euo pipefail\n" + _push_loop()
     return subprocess.run(
         ["bash", "-c", script],
-        env={"PATH": f"{bindir}:/usr/bin:/bin"},
+        env={"PATH": f"{bindir}:/usr/bin:/bin", "RUNNER_TEMP": str(tmp_path), "CID": "INIT-2026-0012/F08",
+             "PUSH_STDERR": push_stderr},
         capture_output=True,
         text=True,
     )
@@ -67,6 +71,43 @@ def test_step_succeeds_after_a_rejected_push(tmp_path):
     result = _run_loop(tmp_path, [1, 1, 0])
     assert result.returncode == 0, result.stdout + result.stderr
     assert "pushed" in result.stdout.splitlines()
+
+
+# --- #130: a push refused by a ruleset is not a race; retrying cannot help -----------------
+
+GH013 = ("remote: error: GH013: Repository rule violations found for refs/heads/main.\n"
+         " ! [remote rejected] main -> main (push declined due to repository rule violations)\n")
+
+
+def _pushes(tmp_path: Path) -> int:
+    return len((tmp_path / "pushes").read_text().splitlines())
+
+
+def test_ruleset_rejection_fails_on_the_first_push_with_the_bypass_fix(tmp_path):
+    result = _run_loop(tmp_path, [1, 1, 1, 1, 1], push_stderr=GH013)
+    assert result.returncode != 0, result.stdout
+    assert _pushes(tmp_path) == 1, "a ruleset rejection was retried as if it were a race"
+    assert "rebasing" not in result.stdout
+    assert "bypass" in result.stdout and "INIT-2026-0012/F08" in result.stdout
+
+
+def test_protected_branch_rejection_fails_on_the_first_push(tmp_path):
+    err = "remote: error: GH006: Protected branch update failed for refs/heads/main.\n"
+    result = _run_loop(tmp_path, [1, 1, 1], push_stderr=err)
+    assert result.returncode != 0
+    assert _pushes(tmp_path) == 1
+
+
+def test_race_rejection_still_rebases_and_retries(tmp_path):
+    err = " ! [rejected] main -> main (fetch first)\n"
+    result = _run_loop(tmp_path, [1, 0], push_stderr=err)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _pushes(tmp_path) == 2 and "pushed" in result.stdout.splitlines()
+
+
+def test_header_documents_the_ruleset_bypass():
+    header = WORKFLOW.read_text().split("\nname:", 1)[0]
+    assert "bypass" in header and "ruleset" in header
 
 
 # --- orchestration repo slug and branch matching ------------------------------------------

@@ -55,8 +55,13 @@ else is preserved.
 - Concurrent merges racing on the same `events/<INITIATIVE>.jsonl` are handled by push-retry
   with `--rebase`; pathological contention is not (acceptable at current scale). If every
   retry is rejected the step fails rather than reporting success.
-- The event is pushed straight to the orchestration repo's default branch. A ruleset that
-  blocks the App's installation token will reject it; either add the App as a bypass actor
-  or leave that branch unprotected for `events/`. (Open design question on #92.)
+- The event is pushed straight to the orchestration repo's default branch. A ruleset or
+  branch protection rule on that branch refuses the push. That includes an org ruleset that
+  requires a workflow to pass, because a direct push can never satisfy it. **Add the
+  `specfuse-merge-watcher` App as a bypass actor** on that rule: org or repo **Settings →
+  Rules → Rulesets → <ruleset> → Bypass list → Add bypass → Apps**. The App only appends
+  lines that `specfuse validate-event` has already accepted. Without the bypass, the run fails
+  on the first push with an error naming this fix (`GH013` / `GH006`); it no longer retries a
+  rejection that no rebase can clear (#130).
 - Event validation requires the `specfuse` package (installed in the job). A validation
   failure aborts the append (the event is never written half-formed).
