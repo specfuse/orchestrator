@@ -32,4 +32,5 @@ only ever go to Unreleased.
 
 ### Fixed
 
+- The `qa_execution_completed` and `qa_execution_failed` event schemas accept a bare initiative feature ID (`INIT-YYYY-NNNN/FNN`) as `task_correlation_id`. Under Model B a QA feature is dispatched to the QA agent whole, with no work units, so its execution result could not be recorded; every previously valid ID stays valid (#122)
 - `specfuse runner` and `specfuse poller` run the loop and adopt features through the packaged `specfuse.loop` modules, so repos on loop 0.35+ (no `.specfuse/scripts/`) are no longer reported `loop_missing`; repos still carrying the in-repo scripts keep working (#116)

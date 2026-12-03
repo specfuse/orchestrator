@@ -129,10 +129,14 @@ def test_validate_event_rejects_malformed_correlation_id(substrate_ready, tmp_pa
 # units (which do deliver code) but not closing units (which do not).
 GENERIC_TASK_FIELDS = [
     ("override.schema.json", "task_correlation_id"),
-    ("events/qa_execution_completed.schema.json", "task_correlation_id"),
-    ("events/qa_execution_failed.schema.json", "task_correlation_id"),
     ("events/spec_issue_resolved.schema.json", "original_issue_correlation_id"),
     ("events/spec_issue_routed.schema.json", "original_issue_correlation_id"),
+]
+# Under Model B a QA feature (`INIT-YYYY-NNNN/FNN`, `specfuse:qa-feature`) is dispatched to
+# the QA agent whole, with no work units, so its qa_execution result names the feature (#122).
+QA_EXECUTION_TASK_FIELDS = [
+    ("events/qa_execution_completed.schema.json", "task_correlation_id"),
+    ("events/qa_execution_failed.schema.json", "task_correlation_id"),
 ]
 IMPLEMENTATION_TASK_FIELDS = [
     ("events/qa_regression_filed.schema.json", "implementation_task_correlation_id"),
@@ -153,6 +157,18 @@ def test_generic_task_fields_accept_every_documented_shape(substrate_ready, rela
                   "INIT-2026-0001/F06/G1-RETRO"):
         assert pattern.match(value), f"{relative}:{field} should accept {value}"
     for value in ("FEAT-2026-0042", "INIT-2026-0001/F06", "FEAT-2026-0042/G1-FOO"):
+        assert not pattern.match(value), f"{relative}:{field} should reject {value}"
+
+
+@pytest.mark.parametrize(("relative", "field"), QA_EXECUTION_TASK_FIELDS)
+def test_qa_execution_task_fields_accept_a_bare_initiative_feature(substrate_ready, relative, field):
+    pattern = _field_pattern(substrate_ready, relative, field)
+    for value in ("FEAT-2026-0042/T07", "FEAT-2026-0042/T07H", "FEAT-2026-0042/T07H2",
+                  "FEAT-2026-0042/G1-CLOSE", "FEAT-2026-0042/G1-CLOSE-INTERMEDIATE",
+                  "INIT-2026-0001/F06/G1-RETRO", "INIT-2026-0012/F14"):
+        assert pattern.match(value), f"{relative}:{field} should accept {value}"
+    for value in ("FEAT-2026-0042", "INIT-2026-0012", "INIT-2026-0012/F4", "INIT-2026-0012/F014",
+                  "INIT-2026-0012/F14/", "FEAT-2026-0042/G1-FOO", "init-2026-0012/f14"):
         assert not pattern.match(value), f"{relative}:{field} should reject {value}"
 
 
