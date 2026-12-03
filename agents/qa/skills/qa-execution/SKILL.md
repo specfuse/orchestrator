@@ -1,5 +1,7 @@
-# QA agent — qa-execution skill (v1.1)
+# QA agent — qa-execution skill (v1.2)
 
+> v1.2 (#122): a Model B QA feature (`INIT-YYYY-NNNN/FNN`, labelled `specfuse:qa-feature`) is dispatched whole, with no work units; its `task_correlation_id` is the feature ID itself, with no task segment. The `qa_execution_*` schemas accept that shape.
+>
 > v1.1 (FEAT-2026-0003/T03): idempotence rule keys on `(task_correlation_id, manifest_hash)` for manifest-carrying (cross-component E2E) runs, falling back to `(task_correlation_id, commit_sha)` for single-repo runs — no schema change, consumption-layer only.
 
 ## Purpose
@@ -32,7 +34,7 @@ Out of scope (each belongs to a sibling skill, a later phase, or another role):
 
 The skill reads, in order:
 
-1. The `qa_execution` task issue assigned to it. The issue title's task-level correlation ID (`FEAT-YYYY-NNNN/TNN`) carries the feature correlation ID.
+1. The `qa_execution` task issue assigned to it. The issue title's task-level correlation ID (`FEAT-YYYY-NNNN/TNN`) carries the feature correlation ID. **Model B:** when the issue is a QA feature (`INIT-YYYY-NNNN/FNN`, labelled `specfuse:qa-feature`) it has no work units — that feature ID is both the feature correlation ID and this run's `task_correlation_id`. Do not invent a `/TNN` segment.
 2. The feature registry at `/features/<feature_correlation_id>.md` — its frontmatter (task graph, `involved_repos`, `assigned_repo` of the qa_execution task).
 3. The feature's event log at `/events/<feature_correlation_id>.jsonl` — scanned end-to-end for prior `qa_execution_completed` or `qa_execution_failed` entries matching `(task_correlation_id, manifest_hash)` (falling back to `(task_correlation_id, commit_sha)` when this run has no `stack_manifest`) (step 3 below).
 4. The test plan at `/product/test-plans/<feature_correlation_id>.md` in the product specs repo — its YAML frontmatter validated against [`test-plan.schema.json`](../../../../shared/schemas/test-plan.schema.json) before the per-test loop begins.
@@ -111,7 +113,7 @@ Partition `per_test_results` into passing and failing sets.
 - `source`: `qa`.
 - `source_version`: produced by `python3 -m specfuse.orchestrator._version` at emission time — never eye-cached from [`version.md`](../../version.md).
 - `payload`:
-  - `task_correlation_id`: this task's full task-level ID (e.g., `FEAT-2026-0061/T04`).
+  - `task_correlation_id`: this task's full task-level ID (e.g., `FEAT-2026-0061/T04`), or — for a Model B QA feature — the bare feature ID (e.g., `INIT-2026-0012/F14`), which then equals the envelope `correlation_id`.
   - `commit_sha`: the 40-char SHA resolved in step 2.
   - `plan_path`: the plan path resolved in step 2.
   - `test_count`: `len(plan.tests)`.
