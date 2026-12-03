@@ -123,3 +123,24 @@ def test_event_bare_initiative_feature_id_validates(schema_path, example_path):
     payload = copy.deepcopy(json.loads(example_path.read_text())["payload"])
     payload["task_correlation_id"] = "INIT-2026-0012/F14"
     _event_validator(schema_path).validate(payload)
+
+
+@pytest.mark.parametrize("schema_path,example_path", [
+    (COMPLETED_SCHEMA_PATH, COMPLETED_EXAMPLE_PATH),
+    (FAILED_SCHEMA_PATH, FAILED_EXAMPLE_PATH),
+])
+def test_event_feature_suffixed_plan_path_validates(schema_path, example_path):
+    """A plan recorded by test_plan_authored as INIT-YYYY-NNNN-FNN.md can have its execution recorded (#138)."""
+    payload = copy.deepcopy(json.loads(example_path.read_text())["payload"])
+    payload["task_correlation_id"] = "INIT-2026-0012/F14"
+    payload["plan_path"] = "/product/test-plans/INIT-2026-0012-F19.md"
+    _event_validator(schema_path).validate(payload)
+
+
+@pytest.mark.parametrize("schema_path", [COMPLETED_SCHEMA_PATH, FAILED_SCHEMA_PATH])
+def test_event_plan_path_matches_test_plan_authored(schema_path):
+    """Execution events accept exactly the plan paths test_plan_authored does (#138)."""
+    authored = json.loads((schema_path.parent / "test_plan_authored.schema.json").read_text())
+    executed = json.loads(schema_path.read_text())
+    assert (executed["properties"]["plan_path"]["pattern"]
+            == authored["properties"]["plan_path"]["pattern"])

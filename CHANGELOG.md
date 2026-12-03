@@ -26,6 +26,10 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- The `qa_execution_completed` and `qa_execution_failed` event schemas accept a feature-suffixed plan path (`/product/test-plans/INIT-YYYY-NNNN-FNN.md`), the same paths `test_plan_authored` accepts. A second plan for an initiative could be authored and recorded, but its execution result could not be (#138)
+
 ## [0.10.2] - 2026-12-03
 
 ### Fixed
