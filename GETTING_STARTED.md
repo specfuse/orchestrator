@@ -76,13 +76,14 @@ From there, work through the artifact `/onboard` produced. When you're ready for
 When a new `specfuse-orchestrator` release ships, upgrade in place:
 
 ```bash
-specfuse upgrade                # re-resolves and pulls every component
+specfuse upgrade                     # re-resolves and pulls every component
+specfuse pm upgrade --dry-run <path> # list what would change; writes nothing
 specfuse pm upgrade <path>
 ```
 
 (`specfuse upgrade` is `uv tool upgrade specfuse` / `pipx upgrade specfuse` under the hood — because the umbrella hard-depends on each component, a new orchestrator release lands without waiting on an umbrella version bump.)
 
-`upgrade` re-syncs the substrate from the newly-installed wheel and refreshes the `.claude` wiring. Your state (`features/`, `events/`, `project/`, `inbox/`, `overrides/`) is untouched.
+`upgrade` re-syncs the substrate from the newly-installed wheel and refreshes the `.claude` wiring. `--dry-run` prints one `would create:` / `would update:` line per file and writes nothing; run it first and review. Your state (`features/`, `events/`, `project/`, `inbox/`, `overrides/`) is untouched, and so are the marketplace and plugin entries in `.claude/settings.json` once you have set them: upgrade adds them only when the keys are absent.
 
 ## Slash commands you'll use
 
@@ -94,7 +95,7 @@ In a Claude Code session at your state directory, the plugin provides one slash 
 
 ## If something goes wrong
 
-- Re-run `specfuse pm init <dir>` on a fresh directory if the scaffold looks incomplete, or `specfuse pm upgrade <dir>` to refresh an existing repo's substrate and `.claude` wiring.
+- Re-run `specfuse pm init <dir>` on a fresh directory if the scaffold looks incomplete, or `specfuse pm upgrade <dir>` to refresh an existing repo's substrate and `.claude` wiring (`--dry-run` first to see what it would change).
 - Make sure `gh auth status` passes before the `gh repo create` step.
 - [`README.md`](README.md) — full project overview.
 - Open an issue on the [`specfuse-orchestrator`](https://github.com/specfuse/orchestrator) repo if the failure looks like a tooling bug.
