@@ -26,6 +26,8 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-04
+
 ### Fixed
 
 - `specfuse pm upgrade` no longer re-adds the `specfuse` marketplace or the `specfuse@specfuse` plugin to `.claude/settings.json` when the repo already has an `extraKnownMarketplaces` or `enabledPlugins` key, even an empty one: an entry the operator removed stays removed. A repo without those keys still gets them, the deny-specs-edit hook is still added if absent, and `pm init` is unchanged (#145)
