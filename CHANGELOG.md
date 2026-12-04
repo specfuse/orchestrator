@@ -29,6 +29,7 @@ only ever go to Unreleased.
 ### Added
 
 - **Project-defined roadmap tracks.** `feature-mint.schema.json` is re-vendored from core with its optional, kebab-case `track` (specfuse/specfuse#258), so a registry can carry one. An orchestration repo may declare its tracks, in order, in `project/tracks.yml` (`{id, title, description?}`). When it does, `specfuse validate-frontmatter` and the poller's registry check reject a `track` that is not declared and warn on a registry without one; when it declares none, nothing is checked (#132)
+- **Project-defined planning themes and the scoring estimate.** `feature-mint.schema.json` is re-vendored from core with an optional, kebab-case `theme` and an optional, closed `scores` block (`ci`, `bv`, `tf`, `coi`, `r`, each 1–10, plus `criteria_revision` and a quoted `estimated` date) (specfuse/specfuse#265). An orchestration repo may declare its themes in `project/themes.yml`, the same shape as `tracks.yml`. When it does, `specfuse validate-frontmatter` and the poller's registry check reject a `theme` that is not declared and warn on a registry without one; when it declares none, nothing is checked. Themes are independent of tracks: each file is checked on its own (#141)
 
 ### Fixed
 

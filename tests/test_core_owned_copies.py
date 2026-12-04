@@ -32,9 +32,10 @@ MIN_SHARED_WITH_CORE = 11
 # other drift still fails. Remove an entry when the released suite carries it:
 # test_no_waiver_outlives_core_release fails the day it does.
 AHEAD_OF_CORE_RELEASE = {
-    # specfuse/specfuse#260 (#258): optional, project-defined `track`; core main 9450561150a5.
+    # specfuse/specfuse#260 (#258): optional, project-defined `track`; then #268 (#265):
+    # optional, project-defined `theme` and a closed `scores` block; core main 63b98109a248.
     "schemas/feature-mint.schema.json":
-        "44ffc38a521f633d1df495f18350609402cbcd5ff726c8d297f6e6631db4e9b6",
+        "9ed37d5f8617aea7ae6aba5855550a5284225d7f8c32cd8720d23e72c98d5af6",
 }
 
 

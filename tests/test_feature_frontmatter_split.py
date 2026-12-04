@@ -62,8 +62,9 @@ def test_extension_refs_the_vendored_mint_schema_by_id():
 
 
 # Optional fields core's mint contract owns beyond the four required ones: `track`
-# (specfuse/specfuse#258), whose values each project declares (#132).
-MINT_OPTIONAL_FIELDS = {"track"}
+# (specfuse/specfuse#258) and `theme` (specfuse/specfuse#265), whose values each project
+# declares (#132, #141), and the `scores` estimate (specfuse/specfuse#265).
+MINT_OPTIONAL_FIELDS = {"track", "theme", "scores"}
 
 
 def test_mint_schema_owns_exactly_the_four_fields():
