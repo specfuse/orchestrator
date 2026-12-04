@@ -26,6 +26,8 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-04
+
 ### Added
 
 - **Project-defined roadmap tracks.** `feature-mint.schema.json` is re-vendored from core with its optional, kebab-case `track` (specfuse/specfuse#258), so a registry can carry one. An orchestration repo may declare its tracks, in order, in `project/tracks.yml` (`{id, title, description?}`). When it does, `specfuse validate-frontmatter` and the poller's registry check reject a `track` that is not declared and warn on a registry without one; when it declares none, nothing is checked (#132)

@@ -2,7 +2,7 @@
 
 from importlib import resources
 
-__version__ = "0.10.3"
+__version__ = "0.11.0"
 
 
 def ownership_fragment():
