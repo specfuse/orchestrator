@@ -28,6 +28,7 @@ only ever go to Unreleased.
 
 ### Fixed
 
+- `specfuse pm upgrade` no longer re-adds the `specfuse` marketplace or the `specfuse@specfuse` plugin to `.claude/settings.json` when the repo already has an `extraKnownMarketplaces` or `enabledPlugins` key, even an empty one: an entry the operator removed stays removed. A repo without those keys still gets them, the deny-specs-edit hook is still added if absent, and `pm init` is unchanged (#145)
 - `specfuse pm upgrade` parses its options: `--help` prints usage, `--dry-run` lists every file it would create or update (substrate, `.claude/CLAUDE.md`, `.claude/settings.json`) and writes nothing, and an unknown option is an error. It used to take any first argument as the target directory, so `pm upgrade --dry-run .` created and provisioned a directory named `--dry-run`. `pm init <dir>` now rejects an unknown option instead of ignoring it and scaffolding anyway (#144)
 
 ## [0.11.0] - 2026-12-04

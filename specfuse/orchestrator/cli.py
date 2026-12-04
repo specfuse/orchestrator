@@ -241,22 +241,30 @@ def _write_claude_md(target_dir: Path) -> None:
     (claude_dir / "CLAUDE.md").write_text(merged, encoding="utf-8")
 
 
-def _merged_settings(target_dir: Path) -> tuple[dict, bool]:
+def _merged_settings(target_dir: Path, *, upgrade: bool = False) -> tuple[dict, bool]:
     """(`.claude/settings.json` with the wiring merged in, whether that changes the file).
 
     Preserves any existing keys; adds the marketplace + enabledPlugins entries
     and the deny-specs-edit PreToolUse hook only if absent.
+
+    On `upgrade` the repo is one the operator already configured, so an
+    `extraKnownMarketplaces` or `enabledPlugins` key it already has, even empty, is
+    theirs and is left alone: upgrade cannot tell an entry never added from one
+    removed on purpose (#145). The deny hook is a guard, not a preference, and stays
+    add-if-absent either way.
     """
     settings_path = target_dir / ".claude" / "settings.json"
     exists = settings_path.exists()
     data: dict = json.loads(settings_path.read_text(encoding="utf-8")) if exists else {}
     before = json.dumps(data, sort_keys=True)
 
-    marketplaces: dict = data.setdefault("extraKnownMarketplaces", {})
-    marketplaces.setdefault(_MARKETPLACE_KEY, _MARKETPLACE_VALUE)
+    if not (upgrade and "extraKnownMarketplaces" in data):
+        marketplaces: dict = data.setdefault("extraKnownMarketplaces", {})
+        marketplaces.setdefault(_MARKETPLACE_KEY, _MARKETPLACE_VALUE)
 
-    plugins: dict = data.setdefault("enabledPlugins", {})
-    plugins.setdefault(_PLUGIN_KEY, True)
+    if not (upgrade and "enabledPlugins" in data):
+        plugins: dict = data.setdefault("enabledPlugins", {})
+        plugins.setdefault(_PLUGIN_KEY, True)
 
     hooks: dict = data.setdefault("hooks", {})
     pre_tool_use: list = hooks.setdefault("PreToolUse", [])
@@ -266,9 +274,9 @@ def _merged_settings(target_dir: Path) -> tuple[dict, bool]:
     return data, not exists or json.dumps(data, sort_keys=True) != before
 
 
-def _write_settings_json(target_dir: Path) -> None:
+def _write_settings_json(target_dir: Path, *, upgrade: bool = False) -> None:
     """Merge-safe write of `.claude/settings.json` (see `_merged_settings`)."""
-    data, _changed = _merged_settings(target_dir)
+    data, _changed = _merged_settings(target_dir, upgrade=upgrade)
     claude_dir = target_dir / ".claude"
     claude_dir.mkdir(parents=True, exist_ok=True)
     (claude_dir / "settings.json").write_text(
@@ -417,7 +425,7 @@ def _upgrade_plan(target_dir: Path) -> list[str]:
     if _merged_claude_md(target_dir) is not None:
         lines.append(f"would {'update' if claude_md.exists() else 'create'}: {claude_md}")
     settings = target_dir / ".claude" / "settings.json"
-    if _merged_settings(target_dir)[1]:
+    if _merged_settings(target_dir, upgrade=True)[1]:
         lines.append(f"would {'update' if settings.exists() else 'create'}: {settings}")
     return lines
 
@@ -449,7 +457,7 @@ def _run_upgrade(argv: list[str]) -> int:
     target_dir.mkdir(parents=True, exist_ok=True)
     provision_substrate(target_dir)
     _write_claude_md(target_dir)
-    _write_settings_json(target_dir)
+    _write_settings_json(target_dir, upgrade=True)
     return 0
 
 

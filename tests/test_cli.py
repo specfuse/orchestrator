@@ -355,3 +355,56 @@ def test_init_unknown_option_errors_and_writes_nothing(tmp_path, monkeypatch):
         cli.main(["init", "--dry-run", str(tmp_path / "repo")])
     assert exc.value.code == 2
     assert list(tmp_path.iterdir()) == []
+
+
+# --- #145: upgrade leaves the operator's marketplace and plugin choices alone ---------
+
+
+def _settings_repo(tmp_path, settings: dict):
+    claude_dir = tmp_path / ".claude"
+    claude_dir.mkdir(parents=True)
+    path = claude_dir / "settings.json"
+    path.write_text(json.dumps(settings, indent=2) + "\n")
+    return path
+
+
+def test_upgrade_keeps_an_emptied_marketplace_list_empty(tmp_path):
+    path = _settings_repo(tmp_path, {"extraKnownMarketplaces": {},
+                                     "enabledPlugins": {"specfuse@specfuse": True}})
+    assert cli.main(["upgrade", str(tmp_path)]) == 0
+    settings = json.loads(path.read_text())
+    assert settings["extraKnownMarketplaces"] == {}
+
+
+def test_upgrade_does_not_re_enable_a_removed_plugin(tmp_path):
+    path = _settings_repo(tmp_path, {"enabledPlugins": {"other@market": True}})
+    assert cli.main(["upgrade", str(tmp_path)]) == 0
+    settings = json.loads(path.read_text())
+    assert settings["enabledPlugins"] == {"other@market": True}
+
+
+def test_upgrade_still_adds_the_deny_hook_to_a_configured_repo(tmp_path):
+    path = _settings_repo(tmp_path, {"extraKnownMarketplaces": {}, "enabledPlugins": {}})
+    assert cli.main(["upgrade", str(tmp_path)]) == 0
+    settings = json.loads(path.read_text())
+    assert any("deny-specs-edit.py" in hook["command"]
+               for entry in settings["hooks"]["PreToolUse"] for hook in entry["hooks"])
+
+
+def test_upgrade_dry_run_reports_no_settings_change_for_a_configured_repo(tmp_path, capsys):
+    assert cli.main(["upgrade", str(tmp_path)]) == 0
+    path = tmp_path / ".claude" / "settings.json"
+    settings = json.loads(path.read_text())
+    settings["extraKnownMarketplaces"] = {}
+    path.write_text(json.dumps(settings, indent=2) + "\n")
+    capsys.readouterr()
+    assert cli.main(["upgrade", "--dry-run", str(tmp_path)]) == 0
+    assert "settings.json" not in capsys.readouterr().out
+
+
+def test_init_still_wires_the_marketplace_into_existing_settings(tmp_path):
+    path = _settings_repo(tmp_path, {"extraKnownMarketplaces": {}})
+    assert cli.main(["init", str(tmp_path)]) == 0
+    settings = json.loads(path.read_text())
+    assert "specfuse" in settings["extraKnownMarketplaces"]
+    assert settings["enabledPlugins"]["specfuse@specfuse"] is True
