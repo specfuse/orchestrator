@@ -302,3 +302,56 @@ def test_init_existing_git_repo_is_not_reinitialized(tmp_path):
         text=True,
     ).stdout.strip()
     assert new_head == original_head
+
+
+# --- #144: flags are never paths -------------------------------------------------------
+
+
+def test_upgrade_help_prints_usage_and_writes_nothing(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["upgrade", "--help"])
+    assert exc.value.code == 0
+    assert "--dry-run" in capsys.readouterr().out
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_upgrade_unknown_option_errors_and_writes_nothing(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["upgrade", "--bogus", str(tmp_path / "repo")])
+    assert exc.value.code == 2
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_upgrade_dry_run_lists_changes_and_writes_nothing(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    rc = cli.main(["upgrade", "--dry-run", str(repo)])
+    assert rc == 0
+    assert list(repo.iterdir()) == []
+    assert not (tmp_path / "--dry-run").exists()
+    out = capsys.readouterr().out
+    assert "would create: " in out and "shared/rules/never-touch.md" in out
+    assert ".claude/CLAUDE.md" in out and ".claude/settings.json" in out
+
+
+def test_upgrade_dry_run_after_upgrade_reports_nothing_to_change(tmp_path, capsys):
+    assert cli.main(["upgrade", str(tmp_path)]) == 0
+    stale = tmp_path / "shared" / "rules" / "never-touch.md"
+    stale.write_text("stale content from an older wheel")
+    capsys.readouterr()
+    assert cli.main(["upgrade", "--dry-run", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "would update: " in out and "shared/rules/never-touch.md" in out
+    assert "would create" not in out and ".claude/" not in out
+    assert stale.read_text() == "stale content from an older wheel"
+
+
+def test_init_unknown_option_errors_and_writes_nothing(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["init", "--dry-run", str(tmp_path / "repo")])
+    assert exc.value.code == 2
+    assert list(tmp_path.iterdir()) == []

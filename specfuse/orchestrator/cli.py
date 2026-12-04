@@ -22,7 +22,7 @@ forward to `specfuse.orchestrator.init.main`, the pre-existing
 ownership-manifest-driven substrate installer — a distinct concern (installing
 the orchestrator's substrate into *other* repos) predating this feature.
 
-`upgrade <dir>` (FEAT-2026-0002/T04, gate 2) copies the frozen substrate tree
+`upgrade [--dry-run] <dir>` (FEAT-2026-0002/T04, gate 2; options #144) copies the frozen substrate tree
 from the installed wheel (`paths.substrate()`) into the consumer's `shared/`
 mount, overwriting managed files in place. The mount name is derived from
 `_RULES_SENTINEL` so it can never drift out of step with the `.claude/CLAUDE.md`
@@ -218,36 +218,39 @@ def _git_init(target_dir: Path) -> None:
     subprocess.run(["git", "init", "--quiet"], cwd=target_dir, check=True)
 
 
+def _merged_claude_md(target_dir: Path) -> str | None:
+    """`.claude/CLAUDE.md` with the binding-rules block added, or None when it already has it."""
+    claude_md = target_dir / ".claude" / "CLAUDE.md"
+    if not claude_md.exists():
+        return _RULES_BLOCK
+    existing = claude_md.read_text(encoding="utf-8")
+    if _RULES_SENTINEL in existing:
+        return None
+    if not existing.endswith("\n"):
+        existing += "\n"
+    return existing + "\n" + _RULES_BLOCK
+
+
 def _write_claude_md(target_dir: Path) -> None:
     """Write/merge `.claude/CLAUDE.md`'s binding-rules block. Add-if-absent."""
+    merged = _merged_claude_md(target_dir)
+    if merged is None:
+        return
     claude_dir = target_dir / ".claude"
     claude_dir.mkdir(parents=True, exist_ok=True)
-    claude_md = claude_dir / "CLAUDE.md"
-    if claude_md.exists():
-        existing = claude_md.read_text(encoding="utf-8")
-        if _RULES_SENTINEL in existing:
-            return
-        if not existing.endswith("\n"):
-            existing += "\n"
-        claude_md.write_text(existing + "\n" + _RULES_BLOCK, encoding="utf-8")
-    else:
-        claude_md.write_text(_RULES_BLOCK, encoding="utf-8")
+    (claude_dir / "CLAUDE.md").write_text(merged, encoding="utf-8")
 
 
-def _write_settings_json(target_dir: Path) -> None:
-    """Merge-safe write of `.claude/settings.json`.
+def _merged_settings(target_dir: Path) -> tuple[dict, bool]:
+    """(`.claude/settings.json` with the wiring merged in, whether that changes the file).
 
     Preserves any existing keys; adds the marketplace + enabledPlugins entries
     and the deny-specs-edit PreToolUse hook only if absent.
     """
-    claude_dir = target_dir / ".claude"
-    claude_dir.mkdir(parents=True, exist_ok=True)
-    settings_path = claude_dir / "settings.json"
-
-    if settings_path.exists():
-        data: dict = json.loads(settings_path.read_text(encoding="utf-8"))
-    else:
-        data = {}
+    settings_path = target_dir / ".claude" / "settings.json"
+    exists = settings_path.exists()
+    data: dict = json.loads(settings_path.read_text(encoding="utf-8")) if exists else {}
+    before = json.dumps(data, sort_keys=True)
 
     marketplaces: dict = data.setdefault("extraKnownMarketplaces", {})
     marketplaces.setdefault(_MARKETPLACE_KEY, _MARKETPLACE_VALUE)
@@ -260,7 +263,15 @@ def _write_settings_json(target_dir: Path) -> None:
     if _DENY_HOOK_ENTRY not in pre_tool_use:
         pre_tool_use.append(_DENY_HOOK_ENTRY)
 
-    settings_path.write_text(
+    return data, not exists or json.dumps(data, sort_keys=True) != before
+
+
+def _write_settings_json(target_dir: Path) -> None:
+    """Merge-safe write of `.claude/settings.json` (see `_merged_settings`)."""
+    data, _changed = _merged_settings(target_dir)
+    claude_dir = target_dir / ".claude"
+    claude_dir.mkdir(parents=True, exist_ok=True)
+    (claude_dir / "settings.json").write_text(
         json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
 
@@ -297,7 +308,9 @@ def _run_init(argv: list[str]) -> int:
     )
     init_parser.add_argument("--git", action="store_true")
     init_parser.add_argument("target_dir", nargs="?")
-    parsed, _unused = init_parser.parse_known_args(argv)
+    # parse_args, not parse_known_args: an unknown option is an error, never silently
+    # dropped while the scaffold runs for real (#144).
+    parsed = init_parser.parse_args(argv)
 
     if not parsed.target_dir:
         sys.stderr.write(
@@ -346,6 +359,25 @@ def _copy_substrate_tree(dst: Path) -> None:
             shutil.copy2(Path(root) / name, target_root / name)
 
 
+def _substrate_changes(dst: Path) -> list[tuple[str, Path]]:
+    """("create" | "update", path under `dst`) for each packaged substrate file the overlay
+    copy would write: missing under `dst`, or different from the wheel's copy."""
+    src = paths.substrate()
+    changes: list[tuple[str, Path]] = []
+    for root, dirs, files in os.walk(src):
+        if "__pycache__" in dirs:
+            dirs.remove("__pycache__")
+        dirs.sort()
+        rel = Path(root).relative_to(src)
+        for name in sorted(files):
+            target = dst / rel / name
+            if not target.is_file():
+                changes.append(("create", target))
+            elif target.read_bytes() != (Path(root) / name).read_bytes():
+                changes.append(("update", target))
+    return changes
+
+
 def provision_substrate(target_dir: Path) -> Path:
     """Sync the frozen substrate from the installed wheel into `target_dir`.
 
@@ -377,14 +409,43 @@ def self_provision_if_stale(state_root: Path) -> bool:
     return True
 
 
+def _upgrade_plan(target_dir: Path) -> list[str]:
+    """One `would create: <path>` / `would update: <path>` line per file `upgrade` would write."""
+    lines = [f"would {verb}: {path}"
+             for verb, path in _substrate_changes(target_dir / _substrate_mount_name())]
+    claude_md = target_dir / ".claude" / "CLAUDE.md"
+    if _merged_claude_md(target_dir) is not None:
+        lines.append(f"would {'update' if claude_md.exists() else 'create'}: {claude_md}")
+    settings = target_dir / ".claude" / "settings.json"
+    if _merged_settings(target_dir)[1]:
+        lines.append(f"would {'update' if settings.exists() else 'create'}: {settings}")
+    return lines
+
+
 def _run_upgrade(argv: list[str]) -> int:
-    if not argv:
+    # A real parser, so a flag is never taken for the target directory (#144).
+    parser = argparse.ArgumentParser(
+        prog=f"{_PROG} upgrade",
+        description="Sync the frozen substrate from the installed wheel into an existing "
+                    "orchestration repo's shared/, and merge the .claude/ wiring.",
+    )
+    parser.add_argument("--dry-run", action="store_true",
+                        help="list the files that would be written; write nothing")
+    parser.add_argument("target_dir", nargs="?", help="the orchestration repo to upgrade")
+    parsed = parser.parse_args(argv)
+    if not parsed.target_dir:
         sys.stderr.write(
             f"error: {_PROG} upgrade requires a target directory\n"
         )
         return 2
 
-    target_dir = Path(argv[0])
+    target_dir = Path(parsed.target_dir)
+    if parsed.dry_run:
+        plan = _upgrade_plan(target_dir)
+        for line in plan:
+            print(line)
+        print(f"[dry-run] {len(plan)} file(s) would be written; nothing written")
+        return 0
     target_dir.mkdir(parents=True, exist_ok=True)
     provision_substrate(target_dir)
     _write_claude_md(target_dir)
@@ -416,7 +477,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers.add_parser(
         "upgrade",
-        help="sync the frozen substrate from the wheel into an existing install",
+        help="sync the frozen substrate from the wheel into an existing install "
+             "(--dry-run lists what would change)",
         add_help=False,
     )
 

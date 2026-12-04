@@ -26,6 +26,10 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- `specfuse pm upgrade` parses its options: `--help` prints usage, `--dry-run` lists every file it would create or update (substrate, `.claude/CLAUDE.md`, `.claude/settings.json`) and writes nothing, and an unknown option is an error. It used to take any first argument as the target directory, so `pm upgrade --dry-run .` created and provisioned a directory named `--dry-run`. `pm init <dir>` now rejects an unknown option instead of ignoring it and scaffolding anyway (#144)
+
 ## [0.11.0] - 2026-12-04
 
 ### Added
