@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://specfuse.dev/methodology/schemas/feature-mint.schema.json",
   "title": "Feature registry frontmatter — the mint contract",
-  "$comment": "Core half of the feature-frontmatter split (specfuse/specfuse#179, decided in #119). These are the fields the specs agent writes when it mints a feature or initiative registry entry, in the authoring plane; the four required fields' constraints are taken unchanged from the orchestrator's feature-frontmatter.schema.json as of specfuse-orchestrator 0.6.0, and the optional `track` (#258) originates here. Deliberately OPEN — no `additionalProperties: false` — because the orchestrator composes on top of this schema with `allOf` + `$ref` and closes the object itself with `unevaluatedProperties: false`; a closed base would reject the planning fields (`task_graph`, `feature_graph`, `next_step`) before the extension is consulted. Validated standalone, an unknown key therefore passes. Planning fields, their oneOf, and the state-conditional `next_step` requirement are the orchestrator's and are not declared here. The `$id` names core as the owner; the older core schemas still carry pre-extraction orchestrator `$id`s, which is a separate question.",
+  "$comment": "Core half of the feature-frontmatter split (specfuse/specfuse#179, decided in #119). These are the fields the specs agent writes when it mints a feature or initiative registry entry, in the authoring plane; the four required fields' constraints are taken unchanged from the orchestrator's feature-frontmatter.schema.json as of specfuse-orchestrator 0.6.0, and the optional `track` (#258), `theme` and `scores` (#265) originate here. Deliberately OPEN — no `additionalProperties: false` — because the orchestrator composes on top of this schema with `allOf` + `$ref` and closes the object itself with `unevaluatedProperties: false`; a closed base would reject the planning fields (`task_graph`, `feature_graph`, `next_step`) before the extension is consulted. Validated standalone, an unknown key therefore passes. Openness is a property of the top-level object only: `scores` is closed, because its keys are a fixed model (specfuse/authoring docs/decision-backlog-themes-and-scoring.md) that nothing extends.Planning fields, their oneOf, and the state-conditional `next_step` requirement are the orchestrator's and are not declared here. The `$id` names core as the owner; the older core schemas still carry pre-extraction orchestrator `$id`s, which is a separate question.",
   "description": "YAML frontmatter a registry entry (`features/<id>.md`) carries from the moment it is minted: its correlation ID, lifecycle state, the repos it spans, and its autonomy default. A strict weakening of the orchestrator's feature-frontmatter schema: anything valid there is valid here.",
   "type": "object",
   "required": [
@@ -51,6 +51,35 @@
       "type": "string",
       "description": "Roadmap track this initiative or feature belongs to (#258). A project-defined, kebab-case identifier: the set of valid tracks, their order and display titles are declared by the project, not by this schema, and tooling that reads the declaration checks membership. Optional; absent = unclassified. One track per entry: a track decides which roadmap section the entry appears in, so a cross-cutting concern is a label, not a second track.",
       "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    },
+    "theme": {
+      "type": "string",
+      "description": "Planning theme this initiative or feature belongs to (#265): the subject it is grouped under for planning and review, such as `workforce` or `compliance`. A project-defined, kebab-case identifier: the set of valid themes is declared by the project (`project/themes.yml` in the orchestration repo), not by this schema, and tooling that reads the declaration checks membership. Optional; absent = unclassified. One theme per entry, independent of `track`: a theme can hold entries from several tracks. A grouping only, never a scoring input.",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    },
+    "scores": {
+      "type": "object",
+      "description": "The scoring estimate the entry was minted on (#265): the five criteria of authoring's backlog scoring model, each an integer 1–10, carried over from the idea at mint. Optional; absent = never estimated. The score itself is not stored: it depends on the quarter's weights and is computed by authoring's `rank`.",
+      "properties": {
+        "ci": {"type": "integer", "minimum": 1, "maximum": 10, "description": "Customer impact; higher is better."},
+        "bv": {"type": "integer", "minimum": 1, "maximum": 10, "description": "Business value; higher is better."},
+        "tf": {"type": "integer", "minimum": 1, "maximum": 10, "description": "Strategic fit; higher is better."},
+        "coi": {"type": "integer", "minimum": 1, "maximum": 10, "description": "Cost of implementation; higher is worse."},
+        "r": {"type": "integer", "minimum": 1, "maximum": 10, "description": "Risk; higher is worse."},
+        "criteria_revision": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Revision of the project's criteria file the estimate was made under."
+        },
+        "estimated": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+          "description": "Date of the estimate, YYYY-MM-DD, as a string. Quote it in YAML (`estimated: \"2026-12-04\"`): YAML 1.1 loaders such as PyYAML's safe_load turn an unquoted date into a date object, which fails `type: string`. `pattern` carries the check because validators do not assert `format` by default."
+        }
+      },
+      "required": ["ci", "bv", "tf", "coi", "r"],
+      "additionalProperties": false
     }
   }
 }

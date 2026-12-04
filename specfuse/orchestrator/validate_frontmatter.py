@@ -158,11 +158,16 @@ def errors_for(validator: Draft202012Validator, frontmatter: dict, source: str) 
     ]
 
 
-# Project-defined roadmap tracks (#132). Core's mint schema fixes the shape of `track`
-# (specfuse/specfuse#258); which tracks exist, and their order, is the project's call, declared
-# in the orchestration repo. No declaration (no file, or an empty list) = nothing to check.
+# Project-defined vocabularies. Core's mint schema fixes the shape of `track` (#132,
+# specfuse/specfuse#258) and `theme` (#141, specfuse/specfuse#265): an optional kebab-case id.
+# Which ids exist, their order and titles are the project's call, declared in the orchestration
+# repo, one file per field. No declaration (no file, or an empty list) = nothing to check.
+# `track` and `theme` are independent: a theme may span tracks.
 TRACKS_FILE = "project/tracks.yml"
-_TRACK_ID = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
+THEMES_FILE = "project/themes.yml"
+# (frontmatter field, declaration file, list key in that file), checked in this order.
+VOCABULARIES = (("track", TRACKS_FILE, "tracks"), ("theme", THEMES_FILE, "themes"))
+_KEBAB_ID = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
 
 
 def _orchestration_repo(path: Path | None) -> Path | None:
@@ -178,70 +183,104 @@ def _orchestration_repo(path: Path | None) -> Path | None:
         return None
 
 
-def declared_tracks(repo: Path | None) -> tuple[list[str] | None, list[str]]:
-    """(track ids in declared order, or None when none are declared; problems with the file)."""
-    if repo is None or not (repo / TRACKS_FILE).is_file():
+def _declared(repo: Path | None, file: str, key: str, field: str) -> tuple[list[str] | None, list[str]]:
+    """(ids declared under *key* in *repo*/*file*, in order, or None when none are declared;
+    problems with the file)."""
+    if repo is None or not (repo / file).is_file():
         return None, []
     try:
-        doc = yaml.safe_load((repo / TRACKS_FILE).read_text(encoding="utf-8")) or {}
+        doc = yaml.safe_load((repo / file).read_text(encoding="utf-8")) or {}
     except yaml.YAMLError as exc:
-        return None, [f"{TRACKS_FILE}: not valid YAML: {exc}"]
-    tracks = doc.get("tracks") if isinstance(doc, dict) else None
-    if not tracks:
+        return None, [f"{file}: not valid YAML: {exc}"]
+    entries = doc.get(key) if isinstance(doc, dict) else None
+    if not entries:
         return None, []
-    if not isinstance(tracks, list):
-        return None, [f"{TRACKS_FILE}: `tracks` must be a list of {{id, title, description?}}"]
+    if not isinstance(entries, list):
+        return None, [f"{file}: `{key}` must be a list of {{id, title, description?}}"]
     ids: list[str] = []
-    for i, entry in enumerate(tracks):
-        tid = entry.get("id") if isinstance(entry, dict) else None
+    for i, entry in enumerate(entries):
+        eid = entry.get("id") if isinstance(entry, dict) else None
         title = entry.get("title") if isinstance(entry, dict) else None
-        if not isinstance(tid, str) or not _TRACK_ID.match(tid) or not isinstance(title, str) or not title.strip():
-            return None, [f"{TRACKS_FILE}: tracks[{i}] needs a kebab-case `id` and a non-empty `title`"]
-        if tid in ids:
-            return None, [f"{TRACKS_FILE}: duplicate track id {tid!r}"]
-        ids.append(tid)
+        if not isinstance(eid, str) or not _KEBAB_ID.match(eid) or not isinstance(title, str) or not title.strip():
+            return None, [f"{file}: {key}[{i}] needs a kebab-case `id` and a non-empty `title`"]
+        if eid in ids:
+            return None, [f"{file}: duplicate {field} id {eid!r}"]
+        ids.append(eid)
     return ids, []
 
 
-def track_findings(frontmatter: dict, source: str, repo: Path | None) -> tuple[list[str], list[str]]:
-    """(errors, warnings) for *frontmatter*'s `track` against the project's declared tracks.
+def _findings(frontmatter: dict, source: str, repo: Path | None,
+              field: str, file: str, key: str) -> tuple[list[str], list[str]]:
+    """(errors, warnings) for *frontmatter*'s *field* against the ids the project declares.
 
-    Declared tracks: an undeclared `track` is an error; a missing one is a warning, so a
-    project can adopt tracks gradually. None declared: nothing is checked. A `track` the schema
+    Ids declared: an undeclared value is an error; a missing one is a warning, so a project
+    can adopt the field gradually. None declared: nothing is checked. A value the schema
     already rejects (not a kebab-case string) is left to the schema error.
     """
-    tracks, problems = declared_tracks(repo)
+    ids, problems = _declared(repo, file, key, field)
     if problems:
         return [f"{source}: {p}" for p in problems], []
-    if tracks is None:
+    if ids is None:
         return [], []
-    track = frontmatter.get("track") if isinstance(frontmatter, dict) else None
-    if track is None:
-        return [], [f"{source}: no `track`; this project declares tracks in {TRACKS_FILE} "
-                    f"({', '.join(tracks)})"]
-    if isinstance(track, str) and _TRACK_ID.match(track) and track not in tracks:
-        return [f"{source} at track: {track!r} is not declared in {TRACKS_FILE} "
-                f"({', '.join(tracks)})"], []
+    value = frontmatter.get(field) if isinstance(frontmatter, dict) else None
+    if value is None:
+        return [], [f"{source}: no `{field}`; this project declares {key} in {file} "
+                    f"({', '.join(ids)})"]
+    if isinstance(value, str) and _KEBAB_ID.match(value) and value not in ids:
+        return [f"{source} at {field}: {value!r} is not declared in {file} "
+                f"({', '.join(ids)})"], []
     return [], []
 
 
+def declared_tracks(repo: Path | None) -> tuple[list[str] | None, list[str]]:
+    """(track ids in declared order, or None when none are declared; problems with the file)."""
+    return _declared(repo, TRACKS_FILE, "tracks", "track")
+
+
+def declared_themes(repo: Path | None) -> tuple[list[str] | None, list[str]]:
+    """(theme ids in declared order, or None when none are declared; problems with the file)."""
+    return _declared(repo, THEMES_FILE, "themes", "theme")
+
+
+def track_findings(frontmatter: dict, source: str, repo: Path | None) -> tuple[list[str], list[str]]:
+    """(errors, warnings) for *frontmatter*'s `track` against the project's declared tracks."""
+    return _findings(frontmatter, source, repo, "track", TRACKS_FILE, "tracks")
+
+
+def theme_findings(frontmatter: dict, source: str, repo: Path | None) -> tuple[list[str], list[str]]:
+    """(errors, warnings) for *frontmatter*'s `theme` against the project's declared themes."""
+    return _findings(frontmatter, source, repo, "theme", THEMES_FILE, "themes")
+
+
+def membership_findings(frontmatter: dict, source: str, repo: Path | None) -> tuple[list[str], list[str]]:
+    """(errors, warnings) for every project-declared vocabulary: `track`, then `theme`."""
+    errors: list[str] = []
+    warnings: list[str] = []
+    for field, file, key in VOCABULARIES:
+        e, w = _findings(frontmatter, source, repo, field, file, key)
+        errors += e
+        warnings += w
+    return errors, warnings
+
+
 def check(path: Path | str) -> tuple[list[str], list[str]]:
-    """(errors, warnings) for a feature file: the schema, then the project's track membership."""
+    """(errors, warnings) for a feature file: the schema, then the project's track and theme
+    membership."""
     path = Path(path)
     validator = load_validator()
     content = read_content_from_file(path)
     frontmatter = extract_frontmatter(content, str(path))
     errors = errors_for(validator, frontmatter, str(path))
-    track_errors, warnings = track_findings(frontmatter, str(path), _orchestration_repo(path))
-    return errors + track_errors, warnings
+    member_errors, warnings = membership_findings(frontmatter, str(path), _orchestration_repo(path))
+    return errors + member_errors, warnings
 
 
 def validate(path: Path | str) -> list[str]:
     """Validate a feature file's YAML frontmatter against feature-frontmatter.schema.json and,
-    when the project declares tracks, its `track` against them.
+    when the project declares tracks or themes, its `track` and `theme` against them.
 
-    Returns a list of error strings; empty means the frontmatter validated. Track warnings
-    (a missing `track`) are not errors; `check()` returns them.
+    Returns a list of error strings; empty means the frontmatter validated. Membership
+    warnings (a missing `track` or `theme`) are not errors; `check()` returns them.
     """
     return check(path)[0]
 
@@ -307,8 +346,8 @@ def main() -> int:
         validator = load_validator()
         frontmatter = extract_frontmatter(content, source)
         errors = errors_for(validator, frontmatter, source)
-        track_errors, warnings = track_findings(frontmatter, source, _orchestration_repo(None))
-        errors += track_errors
+        member_errors, warnings = membership_findings(frontmatter, source, _orchestration_repo(None))
+        errors += member_errors
 
     for warning in warnings:
         sys.stderr.write(f"warning: {warning}\n")

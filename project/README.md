@@ -19,6 +19,16 @@ In a freshly `specfuse pm init`-scaffolded orchestration repo, this directory co
       title: Platform
       description: Infrastructure and tooling.
   ```
+- **`themes.yml`** — optional: the planning themes this project groups its initiatives under. Same shape and rules as `tracks.yml`: each entry is a kebab-case `id`, a `title` and an optional `description`; a registry's `theme` (core's mint schema, specfuse/specfuse#265) must then name one of them, `specfuse validate-frontmatter` errors on an undeclared theme and warns on a registry with none, and without this file, or with an empty list, any kebab-case `theme` is accepted. One theme per initiative. Themes are independent of tracks: a theme can hold initiatives from several tracks, and no theme name is built in. Example:
+
+  ```yaml
+  themes:
+    - id: workforce
+      title: Workforce
+    - id: compliance
+      title: Compliance
+      description: Permits, registries, health and safety obligations.
+  ```
 - **`bootstrap-checklist.md`** — greenfield only: setup checklist from "I have an idea" to "feature 1 ready to draft." Created by [`bootstrap-greenfield`](../agents/onboarding/skills/bootstrap-greenfield/SKILL.md).
 
 ## What does *not* live here
