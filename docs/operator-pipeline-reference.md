@@ -20,7 +20,7 @@ The orchestrator's feature state machine is defined in architecture §6.1 and §
 | `* → blocked` | Any agent | escalation written to `/inbox/human-escalation/` |
 | `blocked → <prior>` | Human | resolves the escalation |
 
-Task-level transitions (`pending → ready → in_review → done`) are owned by the PM agent (`pending → ready` via dependency-recomputation), the component agent (`ready → in_review` via PR submission), and the merge watcher (`in_review → done`).
+Task-level transitions (`pending → ready → in_review → done`) are owned by the PM agent (`pending → ready` via dependency-recomputation), the component agent (`ready → in_review` via PR submission), and the merge watcher (`in_review → done`). A task with no PR to watch — a `qa_execution` task, a `qa_curation` task on the empty-curation branch, or a task whose PR merges on a repo no merge watcher watches — is moved `in_review → done` by the human instead (`shared/rules/state-vocabulary.md` §"Closing a task with no PR to watch").
 
 ## Specs agent (drafting → planning)
 
@@ -85,7 +85,7 @@ Open Claude Code with the **component repo as cwd** and `agents/component/CLAUDE
 4. Agent runs verification (build, tests, lints).
 5. Agent invokes pr-submission. PR opens; task transitions to `in_review`.
 
-The merge watcher (a GitHub Action; Phase 5 will formalize it) handles `in_review → done` once branch protection is green.
+The merge watcher (a GitHub Action; Phase 5 will formalize it) handles `in_review → done` once branch protection is green. When the task's PR merges on a repo no merge watcher watches, the human closes the task instead (`shared/rules/state-vocabulary.md` §"Closing a task with no PR to watch").
 
 ### Component gotchas
 

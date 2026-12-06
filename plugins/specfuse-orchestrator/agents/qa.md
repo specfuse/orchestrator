@@ -50,8 +50,10 @@ the deliverable is ready for human review; `in_progress → blocked_spec` when a
 been filed; `in_progress → blocked_human` on spinning self-detection or an autonomy gate;
 `in_review → blocked_human` on a review-time problem.
 
-Not owned: `pending → ready` (PM), `in_review → done` (merge watcher), any `blocked_* →
-ready` unblock (human), any `* → abandoned` on a live task (human), and — critically — any
+Not owned: `pending → ready` (PM), `in_review → done` (merge watcher; the human on a task
+with no PR to watch — every `qa_execution`, an empty `qa_curation`, or a PR merged on a repo
+no merge watcher watches; see `shared/rules/state-vocabulary.md` §"Closing a task with no PR
+to watch"), any `blocked_* → ready` unblock (human), any `* → abandoned` on a live task (human), and — critically — any
 state transition on a task of a type this role does not own.
 
 ## Cross-task regression semantics

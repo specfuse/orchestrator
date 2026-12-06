@@ -21,6 +21,15 @@ It reacts only *after* a PR is merged, so by definition all required checks have
 The orchestrator poller (`specfuse poller`) picks up from there: it sees the feature done
 (via the `state:done` label / closed issue) and recomputes dependents `pending → ready`.
 
+**What it does not close.** The watcher only sees PRs that merge in the repo it is installed
+in, and only flips an issue in that same repo. A feature with no such PR — a `qa_execution`
+feature (its deliverable is the event set), a `qa_curation` feature on the empty-curation
+branch, or a feature whose PR merges on another repo (for example a specs-repo PR tracked on a
+component-repo issue) with no watcher there — stays `in_review` until the human closes it. The
+human records that closure as `task_completed` with `source: human` and
+`payload.to_state: "done"`; see `shared/rules/state-vocabulary.md` §"Closing a task with no PR
+to watch".
+
 ### Install (per component repo)
 1. Copy `merge-watcher.yml` to `.github/workflows/merge-watcher.yml` in the component repo
    (`specfuse pm init --target component <repo>` does this).

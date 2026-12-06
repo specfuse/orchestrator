@@ -19,7 +19,7 @@ In scope:
 Out of scope (belongs elsewhere):
 
 - The no-dep-at-creation `pending → ready` flip — [`../issue-drafting/SKILL.md`](../issue-drafting/SKILL.md) owns it, with `trigger: "no_dep_creation"`.
-- Every other state transition — `ready → in_progress` (component/QA), `in_progress → in_review` (component/QA), `in_review → done` (merge watcher), `plan_review → generating` (human), any `blocked_* → ready` unblock (human). Architecture §6.3; [`/shared/rules/state-vocabulary.md`](../../../../shared/rules/state-vocabulary.md).
+- Every other state transition — `ready → in_progress` (component/QA), `in_progress → in_review` (component/QA), `in_review → done` (merge watcher; the human on a task with no PR to watch, per [`state-vocabulary.md`](../../../../shared/rules/state-vocabulary.md) §"Closing a task with no PR to watch"), `plan_review → generating` (human), any `blocked_* → ready` unblock (human). Architecture §6.3; [`/shared/rules/state-vocabulary.md`](../../../../shared/rules/state-vocabulary.md).
 - Detection of the triggering `task_completed` event. The polling loop / commit hook / CLI that invokes the skill is external; this skill is a function, not a daemon. See §"Trigger — external invocation" below.
 - Emitting `feature_state_changed` or closing the feature on the last task's `done`. That belongs to a future PM flow invoked separately when the task graph is drained.
 
@@ -27,7 +27,7 @@ Out of scope (belongs elsewhere):
 
 Per invocation:
 
-1. The **triggering `task_completed` event** (object or file pointer — deployment-dependent). The skill reads its `correlation_id` (task-level `FEAT-YYYY-NNNN/TNN`), uses the feature-level portion to locate the feature registry, and uses the task-level portion as the `trigger` tag in subsequent `task_ready` payloads.
+1. The **triggering `task_completed` event** (object or file pointer — deployment-dependent). It is the merge watcher's on a merge, or, for a task with no PR to watch, the closure the human records (`source: human`, or `source: pm` on the human's explicit instruction, with `payload.to_state: "done"`); the skill handles both the same way. The skill reads its `correlation_id` (task-level `FEAT-YYYY-NNNN/TNN`), uses the feature-level portion to locate the feature registry, and uses the task-level portion as the `trigger` tag in subsequent `task_ready` payloads.
 2. `/features/<feature_correlation_id>.md` — the feature registry file, whose frontmatter contains the authoritative `task_graph` (IDs, `depends_on`, `assigned_repo`). The task graph is the skill's structural input; it is never rewritten by this skill.
 3. `/events/<root_correlation_id>.jsonl` — the feature's event log, read once to confirm the triggering event is the most recent `task_completed` for the given task-level correlation ID (see §"Idempotence discipline" below).
 4. The GitHub issues on every `assigned_repo` in the feature's `involved_repos` — label and state reads only. No body reads, no issue creation, no comments.

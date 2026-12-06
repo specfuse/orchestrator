@@ -191,7 +191,7 @@ Once the PR is open:
 2. Emit `task_completed` on the `qa_authoring` task (per §Step 7 steps 3–6 above).
 3. **Stop.**
 
-The skill does **not** merge the PR, close the PR, add reviewers, self-approve, or advance the PR's state in any way after opening. The `in_review → done` transition belongs to the merge watcher (architecture §6.3) once a human reviewer approves and merges. A skill invocation that attempts any of these further actions is a Q4 / anti-pattern #1 violation — the PR is a task-owned deliverable, but the merge is not a qa_authoring-role-owned transition.
+The skill does **not** merge the PR, close the PR, add reviewers, self-approve, or advance the PR's state in any way after opening. The `in_review → done` transition belongs to the merge watcher (architecture §6.3) once a human reviewer approves and merges. When no merge watcher watches the specs repo, the merged PR is never recorded against the task issue, and the transition is the human's: the human closes the task and records `task_completed` with `source: human`, `payload.to_state: "done"`, `payload.issue`, and the PR's `payload.pr_url` and `payload.merge_commit_sha` ([`state-vocabulary.md`](../../../../shared/rules/state-vocabulary.md) §"Closing a task with no PR to watch"). A skill invocation that attempts any of these further actions is a Q4 / anti-pattern #1 violation — the PR is a task-owned deliverable, but the merge is not a qa_authoring-role-owned transition.
 
 ### Idempotence on re-invocation
 

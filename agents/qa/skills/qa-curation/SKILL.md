@@ -29,7 +29,7 @@ Out of scope (each belongs to a sibling skill, a later phase, or another role):
 - **Authoring test plans from scratch** — [`../qa-authoring/SKILL.md`](../qa-authoring/SKILL.md), WU 3.2.
 - **Running test plans** — [`../qa-execution/SKILL.md`](../qa-execution/SKILL.md), WU 3.3.
 - **Filing and resolving regressions** — [`../qa-regression/SKILL.md`](../qa-regression/SKILL.md), WU 3.4. This skill reads the `qa_regression_filed` / `qa_regression_resolved` event pairs that skill produces for the open-regression protection check; it does not emit either.
-- **Transitioning the `qa_curation` task to `done`.** `in_review → done` belongs to the merge watcher on the task issue's repo (architecture §6.3). The qa-curation skill emits the curated event and stops; the merge watcher closes the task separately.
+- **Transitioning the `qa_curation` task to `done`.** `in_review → done` belongs to the merge watcher when it watches the curation PR merge, and to the human otherwise: on the empty-curation branch (no PR) and when no merge watcher watches the specs repo (architecture §6.3; [`state-vocabulary.md`](../../../../shared/rules/state-vocabulary.md) §"Closing a task with no PR to watch"). The qa-curation skill emits its events and stops; the merge watcher or the human closes the task separately.
 - **Minting task-level correlation IDs.** The `qa_curation` task's correlation ID is minted by the PM agent during task decomposition (WU 2.2); this skill only consumes it.
 - **Writes to any implementation task, to any component-repo code path, to `/product/` outside `/product/test-plans/`, or to `/overrides/`.** The single-owner state invariant (architecture §6.3) and the "Output artifacts" section of [`../../CLAUDE.md`](../../CLAUDE.md) forbid all of these.
 - **Machine-learning-based clustering, cross-repo static analysis, or embedding-similarity grouping.** Phase 4+ — see §"Deferred integration".
@@ -63,7 +63,7 @@ Per invocation, depending on mode:
 ### Post-merge mode
 
 - One `regression_suite_curated` event appended to `/events/<root_correlation_id>.jsonl` (the qa_curation task's root), with envelope `correlation_id` task-level on the qa_curation task and payload per [`events/regression_suite_curated.schema.json`](../../../../shared/schemas/events/regression_suite_curated.schema.json).
-- No label writes. No transitions. The merge watcher owns `in_review → done` on the qa_curation task issue.
+- No label writes. No transitions. `in_review → done` on the qa_curation task issue is the merge watcher's when it watches the specs repo, and the human's when it does not (see the cross-repo linkage caveat below).
 
 No writes to any other task, no writes to feature frontmatter, no writes to component-repo code paths, no writes to `/overrides/`, no writes to `/product/` outside `/product/test-plans/`. Every event round-trips through `specfuse validate-event` before append; every file written on the curation branch is re-read after write per [`/shared/rules/verify-before-report.md`](../../../../shared/rules/verify-before-report.md) §3.
 
@@ -93,7 +93,7 @@ The skill takes two inputs: the qa_curation task's correlation ID (derivable fro
 
 ### Cross-repo linkage caveat
 
-The qa_curation task issue lives in a component repo (per `assigned_repo` in the feature's task graph), but the curation PR lives in the product specs repo. The merge watcher that transitions the task issue's `in_review → done` must observe merges on the specs repo and match them to the qa_curation task via the branch name convention or an explicit `Closes acme/api-sample#<N>` line in the PR body. The effective configuration — which mechanism the deployment uses — is **deferred** to the Phase 3 walkthrough (WU 3.6) and retrospective (WU 3.7); this skill documents the invariant and leaves the wiring detail to the merge-watcher implementation.
+The qa_curation task issue lives in a component repo (per `assigned_repo` in the feature's task graph), but the curation PR lives in the product specs repo. The merge watcher that transitions the task issue's `in_review → done` must observe merges on the specs repo and match them to the qa_curation task via the branch name convention or an explicit `Closes acme/api-sample#<N>` line in the PR body. The effective configuration — which mechanism the deployment uses — is **deferred** to the Phase 3 walkthrough (WU 3.6) and retrospective (WU 3.7); this skill documents the invariant and leaves the wiring detail to the merge-watcher implementation. When no merge watcher watches the specs repo, the human owns `in_review → done` on the task issue: after the curation PR merges, the human closes the task and records `task_completed` with `source: human`, `payload.to_state: "done"`, `payload.issue`, and the PR's `payload.pr_url` and `payload.merge_commit_sha` ([`state-vocabulary.md`](../../../../shared/rules/state-vocabulary.md) §"Closing a task with no PR to watch").
 
 The skill does not schedule itself, does not poll, and does not persist state across invocations — every invocation reads the plan corpus, the feature registries, and the event logs fresh.
 
@@ -204,7 +204,7 @@ Once Step 4 has filtered the candidate list, the surviving candidates determine 
    - **## How to review** — one short paragraph pointing the human at the plan-file diff and at the per-candidate rationale.
 5. Open the PR against `main`. Include `Closes <orchestration_repo_owner>/<qa_curation_task_repo>#<N>` in the body so the merge watcher can match the PR to the qa_curation task issue.
 6. Flip the qa_curation task's label `state:in-progress → state:in-review` (role-owned transition).
-7. Emit `task_completed` on the qa_curation task's feature event log with task-level correlation ID. Payload shape inherited from the Phase 1 baseline (`{issue: "<owner>/<repo>#<N>"}`; no per-type schema required — the bare envelope is sufficient).
+7. Emit `task_completed` on the qa_curation task's feature event log with task-level correlation ID. Payload shape inherited from the Phase 1 baseline (`{issue: "<owner>/<repo>#<N>"}`; [`task_completed.schema.json`](../../../../shared/schemas/events/task_completed.schema.json) admits it).
 
 ### Step 7 — Empty-curation branch
 
@@ -214,8 +214,8 @@ If Step 5 produced zero surviving candidates:
 
 1. Do **not** open a PR, do **not** create a branch. An empty PR is noise on the specs repo and on the merge watcher.
 2. Add a comment to the qa_curation task issue describing the pass: "Curation pass complete. 0 accepted candidates, N refused (enumerated below). Scan covered <plans_scanned> plans." The comment is the human-visible record; the event log is the machine record.
-3. Flip the qa_curation task's label `state:in-progress → state:in-review`. The merge watcher (or the human) will `in_review → done` the task issue without a PR to watch — a special case documented in the cross-repo linkage caveat above.
-4. Emit `task_completed` on the feature event log, same shape as Step 6 sub-step 7 but with `payload: {issue: "<owner>/<repo>#<N>", empty_curation: true}` (additive field, no per-type schema required — envelope-only).
+3. Flip the qa_curation task's label `state:in-progress → state:in-review`. With no PR, the merge watcher never sees this task: the **human** owns its `in_review → done`. The human reviews the pass, rotates the label to `state:done`, closes the issue, and records `task_completed` with `source: human`, `payload.to_state: "done"`, `payload.issue` and an optional `payload.note` ([`state-vocabulary.md`](../../../../shared/rules/state-vocabulary.md) §"Closing a task with no PR to watch"). The skill does not move the task to `done` itself.
+4. Emit `task_completed` on the feature event log, same shape as Step 6 sub-step 7 but with `payload: {issue: "<owner>/<repo>#<N>", empty_curation: true}` (additive field; [`task_completed.schema.json`](../../../../shared/schemas/events/task_completed.schema.json) admits it).
 5. **No `regression_suite_curated` event is emitted** on the empty-curation branch. The event signals "a curation PR landed"; with no PR, there is nothing to signal.
 
 ## The post-merge procedure
@@ -269,7 +269,7 @@ Pipe through `specfuse validate-event`. Require exit `0` on both the envelope an
 
 ### Step PM.5 — Return
 
-The invocation is complete. The skill does **not** transition the qa_curation task issue; that is the merge watcher's responsibility. No summary event, no comment on the PR, no comment on the task issue.
+The invocation is complete. The skill does **not** transition the qa_curation task issue; that is the merge watcher's responsibility, or the human's when no merge watcher watches the specs repo (cross-repo linkage caveat above). No summary event, no comment on the PR, no comment on the task issue.
 
 ## Failure-pattern clustering (v1 algorithm)
 
@@ -729,7 +729,7 @@ The v1 scan-and-propose structure is preserved; Phase 5 changes the inputs' rich
 - It does **not** destructively edit test plan files. All curation changes flow through a reviewable PR — anti-pattern #8 in [`../../CLAUDE.md`](../../CLAUDE.md).
 - It does **not** retire a test with an open `qa_regression_filed` lacking a matching `qa_regression_resolved` — anti-pattern #7 in [`../../CLAUDE.md`](../../CLAUDE.md). The open-regression protection in Step 4 is the enforcement.
 - It does **not** rewrite historical event-log entries. Rename is modeled as "retire-old + add-new" with no event-log patching. Phase 4+ can introduce cross-reference indexing if walkthrough evidence shows it's needed.
-- It does **not** transition any state on any task other than the qa_curation task it owns. Specifically: no transition on implementation tasks, no transition on any other QA task, no transition on the merge watcher's domain (`in_review → done`).
+- It does **not** transition any state on any task other than the qa_curation task it owns. Specifically: no transition on implementation tasks, no transition on any other QA task, no `in_review → done` (the merge watcher's, or the human's on a task with no PR to watch).
 - It does **not** mint task-level correlation IDs. The qa_curation task's correlation ID is minted by the PM agent during task decomposition; this skill consumes it.
 - It does **not** emit `test_plan_authored`, `qa_execution_*`, `qa_regression_*`, or `escalation_resolved`. Those belong to sibling skills. This skill emits `task_started`, `task_completed`, and `regression_suite_curated` (the last only in post-merge mode).
 - It does **not** auto-merge consolidation candidates. Consolidation candidates are surfaced in the PR for human review; dedup and orphan candidates are proposed as concrete diffs. The distinction reflects the confidence level: dedup / orphan are deterministic given the scan rules; consolidation is heuristic and needs human judgment.
@@ -740,7 +740,7 @@ The v1 scan-and-propose structure is preserved; Phase 5 changes the inputs' rich
 
 ## References
 
-- [`/docs/orchestrator-architecture.md`](../../../../docs/orchestrator-architecture.md) §4.3 (test plan location), §6.3 (transition ownership — the Q4 invariant's architectural basis; `in_review → done` on the qa_curation task is the merge watcher's, not this skill's), §7.3 (event log semantics), §7.4 (inbox extensibility — unused here; this skill has no inbox).
+- [`/docs/orchestrator-architecture.md`](../../../../docs/orchestrator-architecture.md) §4.3 (test plan location), §6.3 (transition ownership — the Q4 invariant's architectural basis; `in_review → done` on the qa_curation task is the merge watcher's or the human's, never this skill's), §7.3 (event log semantics), §7.4 (inbox extensibility — unused here; this skill has no inbox).
 - [`/docs/orchestrator-implementation-plan.md`](../../../../docs/orchestrator-implementation-plan.md) §"Work unit 3.5" — the work unit that authored this skill.
 - [`../../CLAUDE.md`](../../CLAUDE.md) — the QA role config; §"Role-specific verification" names the grep-able clause this skill's §"Verification" reproduces, §"Anti-patterns" #7 (open-regression protection) and #8 (destructive inline edits bypassing PR) are the hard stops enforced here, §"Cross-task regression semantics" is the invariant context.
 - [`../qa-authoring/SKILL.md`](../qa-authoring/SKILL.md) — upstream skill (WU 3.2) that authors the plans this skill curates. Forward-references this skill as the home for `test_id` renames.

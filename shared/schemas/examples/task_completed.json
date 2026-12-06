@@ -1,0 +1,14 @@
+{
+  "timestamp": "2026-12-06T19:40:00Z",
+  "correlation_id": "INIT-2026-0007/F05",
+  "event_type": "task_completed",
+  "source": "human",
+  "source_version": "n/a",
+  "payload": {
+    "to_state": "done",
+    "issue": "acme/api-sample#58",
+    "pr_url": "https://github.com/acme/specs-sample/pull/12",
+    "merge_commit_sha": "4b2e9c0d1f8a7e6b5c4d3e2f1a0b9c8d7e6f5a4b",
+    "note": "Test plan PR merged on the specs repo, which runs no merge watcher; accepted and closed."
+  }
+}

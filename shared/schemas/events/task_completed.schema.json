@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://specfuse.dev/orchestrator/schemas/events/task_completed.schema.json",
+  "title": "task_completed event payload",
+  "$comment": "Provenance (#150): authored to pin the human-owned `in_review → done` closure of a task with no PR to watch (shared/rules/state-vocabulary.md §\"Closing a task with no PR to watch\"). `task_completed` is a Phase 1 frozen, multi-emitter event type: component agents carry a verification payload ({pr_url, branch, verification, ...}), QA skills carry {issue}, {issue, empty_curation} or an empty object, the merge watcher carries {pr_url, merge_commit_sha, issue?}, the loop driver carries {attempts, attempts_usage}. The schema is therefore open (`additionalProperties: true`, a deliberate exception to this directory's default) and types only the fields it names, so every historical shape still validates. A typed field is checked whenever it is present, whoever emits it.",
+  "description": "Payload shape for the `task_completed` event. Emitted by a component or QA agent when it moves its task to `in_review`, by the merge watcher when the task's PR merges, and by the human (or by the PM agent on the human's explicit instruction) when it moves a task with no PR to watch from `in_review` to `done`. The last form carries `to_state: \"done\"` and the task `issue`, an optional `note`, and, when the deliverable is a PR merged on a repo no merge watcher watches, that PR's `pr_url` and `merge_commit_sha`.",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "to_state": {
+      "const": "done",
+      "description": "Present only on the closure of a task with no PR to watch (`source: human`, or `source: pm` on the human's explicit instruction). Marks the event as the `in_review → done` transition, as distinct from the `task_completed` an agent emits when it moves its task to `in_review`. Requires `issue`."
+    },
+    "issue": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#\\d+$",
+      "description": "The task issue as `<owner>/<repo>#<number>`, the form the merge watcher records."
+    },
+    "note": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Prose on a closure: what was reviewed and accepted. When the PM agent records the closure, it states the human's instruction here."
+    },
+    "pr_url": {
+      "type": "string",
+      "pattern": "^https://[^\\s/]+/[^\\s/]+/[^\\s/]+/pull/\\d+$",
+      "description": "URL of the task's PR. Recorded by the merge watcher, by the agent that opened the PR, and on the human's closure of a task whose PR merged on a repo no merge watcher watches."
+    },
+    "merge_commit_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "Full 40-character merge commit SHA of `pr_url`. Requires `pr_url`."
+    },
+    "empty_curation": {
+      "type": "boolean",
+      "description": "Set to `true` by the qa-curation skill on the empty-curation branch (no PR opened)."
+    }
+  },
+  "dependentRequired": {
+    "to_state": ["issue"],
+    "merge_commit_sha": ["pr_url"]
+  }
+}

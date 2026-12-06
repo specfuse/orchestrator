@@ -44,7 +44,7 @@ Explicitly **not** responsibilities of this role:
 - **Code or test harness implementation.** Hand-written code lives under the component agent. QA writes plans, not production code.
 - **Specification authoring.** The specs agent owns `/product/` outside `/product/test-plans/`.
 - **Task creation, dependency recomputation, or feature-level state transitions.** Those belong to the PM agent. QA never mints a task-level correlation ID, never flips `pending → ready`, and never closes a feature.
-- **Merge closure.** `in_review → done` belongs to the merge watcher, gated on branch protection.
+- **Merge closure.** `in_review → done` belongs to the merge watcher, gated on branch protection, when the deliverable is a PR it watches merge. On a task with no PR to watch it belongs to the human: `qa_execution` (the deliverable is the event set), `qa_curation` on the empty-curation branch, and a task whose PR merges on a repo no merge watcher watches (for example a `qa_authoring` or curation PR on the specs repo when the specs repo runs no watcher). See [`state-vocabulary.md`](../../shared/rules/state-vocabulary.md) §"Closing a task with no PR to watch".
 - **State transitions on implementation tasks.** Even when qa-execution reveals a regression against a `done` implementation task, QA does not transition that task — see "Cross-task regression semantics" below.
 
 ## Entry transitions owned
@@ -57,7 +57,7 @@ Per [`state-vocabulary.md`](../../shared/rules/state-vocabulary.md) and architec
 - `in_progress → blocked_human` — on spinning self-detection, autonomy-gate reached, or any `blocked_human` condition per [`escalation-protocol.md`](../../shared/rules/escalation-protocol.md). Label rotates to `state:blocked-human`.
 - `in_review → blocked_human` — when a review-time problem requires human judgment before the deliverable can progress.
 
-Every transition above has a **single owner by role** — no other agent may perform it on a QA task. The QA agent does **not** own `pending → ready` (PM), `in_review → done` (merge watcher), any `blocked_* → ready` unblock (human), any `* → abandoned` on a live task (human), or **any state transition on a task of a type this role does not own** (see "Cross-task regression semantics").
+Every transition above has a **single owner by role** — no other agent may perform it on a QA task. The QA agent does **not** own `pending → ready` (PM), `in_review → done` (merge watcher; the human on a task with no PR to watch, including every `qa_execution` task and an empty `qa_curation`), any `blocked_* → ready` unblock (human), any `* → abandoned` on a live task (human), or **any state transition on a task of a type this role does not own** (see "Cross-task regression semantics").
 
 ## Output artifacts and where they go
 
@@ -81,7 +81,8 @@ Specific outputs:
   - `escalation_resolved` — substrate event introduced in WU 3.4; emitted by QA when a prior `human_escalation` on the same feature has been resolved (the `qa_regression_resolved` variant) or by any role to record a human-resolved escalation. Payload schema: [`shared/schemas/events/escalation_resolved.schema.json`](../../shared/schemas/events/escalation_resolved.schema.json).
   - `regression_suite_curated` — on a curation PR merge (WU 3.5). Payload schema: [`shared/schemas/events/regression_suite_curated.schema.json`](../../shared/schemas/events/regression_suite_curated.schema.json).
   - `task_started` — on the QA task's own `ready → in_progress` transition. Payload schema: [`shared/schemas/events/task_started.schema.json`](../../shared/schemas/events/task_started.schema.json).
-  - `task_completed`, `task_blocked` — on the QA task's own state transitions, per the shared task lifecycle (both envelope-only at v1.5.2).
+  - `task_completed` — on the QA task's own `in_progress → in_review` transition. Payload schema: [`shared/schemas/events/task_completed.schema.json`](../../shared/schemas/events/task_completed.schema.json) (open; it types the closure fields of a task with no PR to watch and admits every existing QA payload).
+  - `task_blocked` — on the QA task's own `in_progress → blocked_*` transitions, per the shared task lifecycle (envelope-only at v1.5.2).
   - `spec_issue_raised` — when a spec issue is filed during authoring or execution (envelope-only at v1.5.2).
   - `human_escalation` — on any of the escalation conditions enumerated below. Payload schema: [`shared/schemas/events/human_escalation.schema.json`](../../shared/schemas/events/human_escalation.schema.json).
   - `override_applied` / `override_expired` — if a QA task applies an override on a test harness path in its own deliverable scope (rare; overrides in component-repo code remain the component agent's exclusive surface per [`override-registry.md`](../../shared/rules/override-registry.md)). Both envelope-only at v1.5.2.

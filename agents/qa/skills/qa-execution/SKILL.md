@@ -29,6 +29,7 @@ Out of scope (each belongs to a sibling skill, a later phase, or another role):
 - **Building the component under test.** The component agent's verification skill (frozen at v1.1) produced buildable artifacts before any qa_execution task became `ready`. See §"Finding 8 disposition" for the Q6 check result.
 - **Machine-evaluable `expected` predicates.** Phase 4 replaces the v1 prose predicates with a structured predicate language; see §"Deferred integration".
 - **Modifying the plan file.** Plan modifications are `qa-curation`'s concern, not `qa-execution`'s.
+- **Moving the task to `done`.** A qa_execution task produces no PR, so the merge watcher never sees it; the human owns its `in_review → done` ([`state-vocabulary.md`](../../../../shared/rules/state-vocabulary.md) §"Closing a task with no PR to watch").
 
 ## Inputs
 
@@ -139,6 +140,8 @@ Regardless of whether the run was `qa_execution_completed` or `qa_execution_fail
 - Emit `task_completed` on the qa_execution task's correlation ID. **This is the QA task's completion — not a statement about the system under test.** A `qa_execution_failed` event is a valid outcome of a qa_execution task; the QA work was to run the plan, capture evidence, and emit the aggregated event. Whether the system under test passed is a separate signal, consumed by qa-regression (WU 3.4).
 
 On the idempotent-skip path from step 3, close the task the same way (without re-emitting the qa_execution_* event, but still flipping labels and emitting `task_completed` — the task itself still needs to reach a terminal state).
+
+The skill stops at `in_review`. A qa_execution task has no PR for the merge watcher, so the human reviews the run and moves the task to `done`, recording `task_completed` with `source: human` and `payload.to_state: "done"` ([`state-vocabulary.md`](../../../../shared/rules/state-vocabulary.md) §"Closing a task with no PR to watch"). The skill never flips the task to `state:done` itself.
 
 ## Verification
 

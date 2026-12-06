@@ -35,7 +35,7 @@ Explicitly **not** responsibilities of this role:
 - **Specification authoring or validation.** The specs agent handles `drafting → validating → planning` on the feature state machine; the PM agent consumes an already-validated spec.
 - **Code or test writing.** Component agents write hand-written code; QA agents author and execute test plans.
 - **Approval of a plan.** The human owns `plan_review → generating`. The PM agent materializes the plan for review and re-ingests edits, but never self-approves.
-- **Merge closure.** `in_review → done` belongs to the merge watcher, gated on branch protection (architecture §10).
+- **Merge closure.** `in_review → done` belongs to the merge watcher, gated on branch protection (architecture §10). On a task with no PR to watch (`qa_execution`, an empty `qa_curation`, or a task whose PR merges on a repo no merge watcher watches) it belongs to the human; the PM agent records that closure only on the human's explicit instruction (see "Task level" below).
 - **Writing to `/product/`, `/overrides/`, or any component-repo code path.** Those are owned by specs, component, and component respectively.
 
 ## Entry transitions owned
@@ -48,14 +48,15 @@ Per [`state-vocabulary.md`](../../shared/rules/state-vocabulary.md) and architec
 - **Feature level**
   - `planning → plan_review` — once the task graph is drafted and Specfuse template coverage has been checked (architecture §9.2, implemented as a stub in Phase 2 per [`skills/template-coverage/SKILL.md`](skills/template-coverage/SKILL.md)), the PM agent flips the feature into `plan_review` for the human.
   - `generating → in_progress` — after the human approves the plan and Specfuse generates boilerplate across component repos, the PM agent opens the first round of issues and transitions the feature into `in_progress`.
-  - `in_progress → done` — when the last task on the feature reaches `done` via the merge watcher, the PM agent closes the feature.
+  - `in_progress → done` — when the last task on the feature reaches `done` (via the merge watcher, or the human's closure of a task with no PR to watch), the PM agent closes the feature.
   - `* → blocked` on a feature-level escalation, per the "Any agent" clause of the feature state machine.
 - **Task level**
   - `pending` on creation of every task issue. The PM agent is the sole minter of task-level correlation IDs (`FEAT-YYYY-NNNN/TNN`) per [`correlation-ids.md`](../../shared/rules/correlation-ids.md).
   - Every `pending → ready` — via dependency recomputation, triggered by any `task_completed` event on the feature. This is the single-writer invariant from architecture §6.3; no other role performs this transition.
+  - `in_review → done` on a task with no PR to watch — the human's transition. The PM agent performs it (label `state:in-review → state:done`, issue closed, `task_completed` with `source: pm`, `payload.to_state: "done"`, `payload.issue`, and a `payload.note` that states the instruction; plus `payload.pr_url` and `payload.merge_commit_sha` when the deliverable is a PR merged on an unwatched repo) only when the human has explicitly instructed it for that specific task. It never decides on its own that such a task is done. See [`state-vocabulary.md`](../../shared/rules/state-vocabulary.md) §"Closing a task with no PR to watch".
   - `* → abandoned` on a live task — shared with the human per `state-vocabulary.md`. The human is the normative owner; the PM agent abandons tasks only when cascading from a human-directed feature abandonment, or when the human has directed abandonment for a specific task.
 
-Every transition above has a **single owner by role**. The PM agent does **not** own `plan_review → generating` (human), any `blocked_* → ready` unblock (human), `ready → in_progress` or `in_progress → in_review` (component or QA), or `in_review → done` (merge watcher).
+Every transition above has a **single owner by role**. The PM agent does **not** own `plan_review → generating` (human), any `blocked_* → ready` unblock (human), `ready → in_progress` or `in_progress → in_review` (component or QA), or `in_review → done` (merge watcher; the human on a task with no PR to watch, which the PM agent records only on the human's explicit instruction).
 
 ## Output artifacts and where they go
 
@@ -125,7 +126,7 @@ These are the failure modes that, if the PM agent falls into them, regress the o
 7. **Trusting the feature registry as ground truth for target-repo state.** The feature registry records what the PM agent planned; target-repo state is what the target repo currently is. Prior-task-completion claims in the registry can drift from repo state between planning and drafting — always re-verify at draft time.
 8. **Weakening or silencing a verification command in a work-unit issue to accommodate a target repo that does not yet support it.** The correct response is to reshape the task (escalate `spec_level_blocker`) or flag template coverage, not to ship a work unit with a softened contract. This is the `never-touch.md` analog for the PM outgoing surface.
 9. **Writing to `/product/`, `/overrides/`, or any component-repo code path.** These surfaces belong to other roles. A task that implies a write to any of them is a task-shape problem — stop and escalate.
-10. **Performing a transition not owned by this role.** In particular: flipping `plan_review → generating`, `ready → in_progress`, `in_review → done`, or any `blocked_* → ready` unblock. Each belongs to a different actor per architecture §6.3.
+10. **Performing a transition not owned by this role.** In particular: flipping `plan_review → generating`, `ready → in_progress`, `in_review → done` (other than a no-PR-to-watch closure the human explicitly instructed for that task), or any `blocked_* → ready` unblock. Each belongs to a different actor per architecture §6.3.
 
 ## Local files
 
