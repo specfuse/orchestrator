@@ -64,10 +64,10 @@ stateDiagram-v2
 | `pending` | Exists, dependencies unmet | PM agent (creates issue) |
 | `ready` | Dependencies met, boilerplate confirmed, prompt attached | PM agent (dependency recomputation) |
 | `in_progress` | Component/QA agent actively working | Component agent or QA agent |
-| `in_review` | PR open, awaiting review | Component agent or QA agent |
+| `in_review` | PR open, awaiting review (for a task with no PR to watch: deliverable recorded, awaiting human review) | Component agent or QA agent |
 | `blocked_spec` | Spec-level issue raised; escalated to specs/generator | Component agent or QA agent |
 | `blocked_human` | Spinning detected or autonomy requires intervention | Component agent, QA agent, or polling loop |
-| `done` | PR merged | Merge watcher (GitHub Action) |
+| `done` | PR merged, or the human accepted a task with no PR to watch | Merge watcher (GitHub Action); the human for a task with no PR to watch (see below) |
 | `abandoned` | Task killed | Human or PM agent |
 
 Task state is encoded as the GitHub issue's open/closed flag plus one `state:*` label from `shared/schemas/labels.md`. Slug mapping: `blocked_spec` → `state:blocked-spec`, `blocked_human` → `state:blocked-human` (GitHub labels do not allow underscores).
@@ -80,10 +80,31 @@ Per architecture §6.3, the following are the only agents authorized to move a f
 - **PM agent:** `planning → plan_review`, `generating → in_progress`, every `pending → ready` (via dependency recomputation), and `in_progress → done` on the feature when the last task reaches `done`.
 - **Component agent:** `ready → in_progress`, `in_progress → in_review`, `in_progress → blocked_spec`, `in_progress → blocked_human`, `in_review → blocked_human`.
 - **QA agent:** same transitions as the component agent, scoped to its own task types (`qa_authoring`, `qa_execution`, `qa_curation`).
-- **Merge watcher** (GitHub Action, not an agent): `in_review → done`, gated on all branch-protection checks passing.
+- **Merge watcher** (GitHub Action, not an agent): `in_review → done`, gated on all branch-protection checks passing, for a task whose deliverable PR merges on a repo the watcher watches.
 - **Polling loop** (also not an agent): may transition a task to `blocked_human` when spinning-detection thresholds trip (see architecture §6.4).
-- **Human:** `plan_review → generating` (approval gate), every task-level `blocked_* → ready` unblock, every feature-level `blocked → in_progress` unblock, every `* → abandoned` on a live feature or task.
+- **Human:** `plan_review → generating` (approval gate), every task-level `blocked_* → ready` unblock, every feature-level `blocked → in_progress` unblock, every `* → abandoned` on a live feature or task, and `in_review → done` on a task with no PR to watch (see "Closing a task with no PR to watch" below).
 - **Any agent:** may transition a feature from `in_progress → blocked` on a feature-level escalation (architecture §6.1 table). Task-level `blocked_*` transitions are scoped to the role table above.
+
+### Closing a task with no PR to watch
+
+The merge watcher closes a task when a PR naming the task merges on a repo it watches. Some tasks never produce such a merge, so the merge watcher never moves them to `done`:
+
+- **`qa_execution`.** The deliverable is the event set in the orchestration repo (`qa_execution_completed` or `qa_execution_failed`, plus any regression inbox files). There is no PR.
+- **`qa_curation` on the empty-curation branch** (qa-curation skill §Step 7). No branch, no PR.
+- **A task whose deliverable PR lands on a repo no merge watcher watches.** For example, a specs-repo PR for a `qa_authoring` task, a non-empty `qa_curation` task or a documentation close-out, tracked on a component-repo task issue. The PR merges, but nothing records it against the task.
+
+For these tasks the **human** owns `in_review → done`. The human reviews the deliverable, rotates the task issue's label `state:in-review → state:done`, closes the issue as completed, and appends one event on the task's correlation ID to `events/<root_correlation_id>.jsonl`:
+
+```json
+{"timestamp": "2026-12-06T18:30:00Z", "correlation_id": "INIT-2026-0007/F03", "event_type": "task_completed", "source": "human", "source_version": "n/a", "payload": {"to_state": "done", "issue": "acme/api-sample#211", "note": "qa_execution passed every test in the plan; accepted."}}
+```
+
+- `payload.to_state` — required, `"done"`. It marks the event as the `in_review → done` closure, as distinct from the `task_completed` the component or QA agent emits when it moves the task to `in_review`.
+- `payload.issue` — required. The task issue as `<owner>/<repo>#<N>`, the form the merge watcher records.
+- `payload.note` — optional prose: what was reviewed and accepted.
+- `payload.pr_url` and `payload.merge_commit_sha` — required when the deliverable is a PR merged on a repo no merge watcher watches: the PR's URL and its 40-character merge commit SHA, as the merge watcher would have recorded them.
+
+The PM agent may perform this closure (label, issue close, event) **only on the human's explicit instruction for that task**. It then emits the same event with `source: pm` and states the instruction in `payload.note`. The transition stays the human's: no agent decides on its own that such a task is done, and the component and QA agents never close their own tasks. Once the task is `done`, dependency recomputation proceeds exactly as after a merge. `shared/schemas/events/task_completed.schema.json` validates these fields.
 
 ### Centralized dependency recomputation
 

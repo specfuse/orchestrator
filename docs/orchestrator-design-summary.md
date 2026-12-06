@@ -110,9 +110,9 @@ States (owned at the GitHub issue level in component repos):
 
 - **Specs agent**: `drafting → validating → planning`
 - **PM agent**: `planning → plan_review` and `generating → in_progress`; also owns dependency recomputation — when any task hits `done`, the PM agent re-evaluates which `pending` tasks flip to `ready`
-- **Human**: `plan_review → generating` (approval gate); all `blocked_* → *` unblock transitions
+- **Human**: `plan_review → generating` (approval gate); all `blocked_* → *` unblock transitions; `in_review → done` on a task with no PR to watch (`qa_execution`, an empty `qa_curation`, or a PR merged on a repo no merge watcher watches)
 - **Component agent**: `ready → in_progress → in_review`
-- **Merge watcher** (GitHub Action, not an agent): `in_review → done`
+- **Merge watcher** (GitHub Action, not an agent): `in_review → done` when the task's PR merges on a repo it watches
 
 Dependency recomputation must be centralized in the PM agent. Component agents emit a structured `task_completed` event; they do not decide what to unblock.
 

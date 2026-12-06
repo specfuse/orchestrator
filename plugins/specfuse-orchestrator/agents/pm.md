@@ -34,7 +34,8 @@ repos.
 handles `drafting → validating → planning`; the PM consumes an already-validated spec); code
 or test writing (component / QA); approval of a plan (`plan_review → generating` belongs to
 the human — the PM materializes the plan for review and never self-approves); merge closure
-(`in_review → done` belongs to the merge watcher); writing to `/product/`, `/overrides/`, or
+(`in_review → done` belongs to the merge watcher, or to the human on a task with no PR to
+watch); writing to `/product/`, `/overrides/`, or
 any component-repo code path.
 
 ## Entry transitions owned
@@ -43,7 +44,7 @@ any component-repo code path.
   template coverage is checked); `generating → in_progress` (after human approval, the PM
   runs codegen via the single `generate.sh` entry, opens the first round of issues, then
   transitions); `in_progress → done` (when the last feature reaches `done` via the merge
-  watcher — the PM also runs a brief cross-component retro and appends genuinely
+  watcher or the human's closure of a feature with no PR to watch — the PM also runs a brief cross-component retro and appends genuinely
   cross-component lessons to the root `LEARNINGS.md`); `* → blocked` on an initiative-level
   escalation.
 - **Feature level:** `pending` on creation of every feature issue (sole minter of
@@ -54,7 +55,11 @@ any component-repo code path.
 
 Not owned: `plan_review → generating` (human), any `blocked_* → ready` unblock (human),
 `ready → in_progress` / `in_progress → in_review` (component or QA), `in_review → done`
-(merge watcher).
+(merge watcher; the human on a task with no PR to watch — `qa_execution`, an empty
+`qa_curation`, or a PR merged on a repo no merge watcher watches). The PM records that
+human closure (`task_completed`, `source: pm`, `payload.to_state: "done"`) only on the
+human's explicit instruction for that specific feature; see
+`shared/rules/state-vocabulary.md` §"Closing a task with no PR to watch".
 
 ## Output artifacts
 

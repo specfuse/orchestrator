@@ -51,8 +51,8 @@ a discovered spec-level blocker; `in_progress → blocked_human` on spinning sel
 an autonomy gate; `in_review → blocked_human` when a PR-time problem needs human judgment
 before merge.
 
-Not owned: `pending → ready` (PM), `in_review → done` (merge watcher), any `blocked_* →
-ready` unblock (human), any `* → abandoned` on a live task (human or PM).
+Not owned: `pending → ready` (PM), `in_review → done` (merge watcher; the human on a task
+with no PR to watch), any `blocked_* → ready` unblock (human), any `* → abandoned` on a live task (human or PM).
 
 ## Output artifacts
 

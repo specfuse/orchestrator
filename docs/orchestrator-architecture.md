@@ -239,17 +239,19 @@ stateDiagram-v2
 | `in_review` | PR open, awaiting review | Component agent |
 | `blocked_spec` | Spec-level issue raised; escalated to specs/generator | Component agent (or QA) |
 | `blocked_human` | Spinning detected or autonomy requires intervention | Component agent, QA agent, or polling loop |
-| `done` | PR merged | Merge watcher (GitHub Action) |
+| `done` | PR merged, or the human accepted a task with no PR to watch | Merge watcher (GitHub Action); the human for a task with no PR to watch |
 | `abandoned` | Task killed | Human or PM agent |
 
 ### 6.3 Transition ownership, explicitly
 
 - **Specs agent**: `drafting → validating → planning`.
 - **PM agent**: `planning → plan_review`, `generating → in_progress`, and all `pending → ready` transitions. Also owns dependency recomputation: when any task enters `done`, the PM agent re-evaluates every `pending` task and flips the newly-unblocked ones to `ready`.
-- **Human**: `plan_review → generating` (approval gate), every `blocked_* → ready` unblock transition, every `* → abandoned` transition on a live task.
+- **Human**: `plan_review → generating` (approval gate), every `blocked_* → ready` unblock transition, every `* → abandoned` transition on a live task, and `in_review → done` on a task with no PR to watch (below).
 - **Component agent**: `ready → in_progress → in_review`, plus `in_progress → blocked_spec` and `in_progress → blocked_human`.
 - **QA agent**: same transitions as component agent for its own task types.
-- **Merge watcher** (GitHub Action, not an agent): `in_review → done`, gated on branch protection checks passing.
+- **Merge watcher** (GitHub Action, not an agent): `in_review → done`, gated on branch protection checks passing, for a task whose deliverable PR merges on a repo the watcher watches.
+
+A task with no PR to watch is closed by the human. That covers a `qa_execution` task (its deliverable is the event set in the orchestration repo), a `qa_curation` task on the empty-curation branch (no PR), and a task whose deliverable PR merges on a repo no merge watcher watches (for example a specs-repo PR tracked on a component-repo task issue). The human reviews the deliverable, rotates the issue to `state:done`, closes it, and records `task_completed` with `source: human` and `payload.to_state: "done"`, `payload.issue`, an optional `payload.note`, and for a merged PR its `payload.pr_url` and `payload.merge_commit_sha`. The PM agent may record the same closure (with `source: pm`) only on the human's explicit instruction for that task. The exact event shape lives in `shared/rules/state-vocabulary.md` §"Closing a task with no PR to watch".
 
 Dependency recomputation **must** be centralized in the PM agent. Component agents emit a structured `task_completed` event; they do not decide what to unblock. Reasoning: distributed unblock logic would race, produce duplicate issue creation, and make the dependency graph unauditable. One writer, one source of truth.
 
