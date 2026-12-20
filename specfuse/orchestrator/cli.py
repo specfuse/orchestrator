@@ -489,6 +489,12 @@ def build_parser() -> argparse.ArgumentParser:
              "(--dry-run lists what would change)",
         add_help=False,
     )
+    subparsers.add_parser(
+        "status",
+        help="where each initiative stands: read only, offline unless --github "
+             "(--json prints the documented contract, docs/status-json.md)",
+        add_help=False,
+    )
 
     return parser
 
@@ -502,6 +508,10 @@ def main(argv: list[str] | None = None) -> int:
     args, remainder = parser.parse_known_args(argv[:1])
     if args.command == "init":
         return _run_init([*argv[1:], *remainder])
+    if args.command == "status":
+        from specfuse.orchestrator import status
+
+        return status.main([*argv[1:], *remainder])
     return _run_upgrade([*argv[1:], *remainder])
 
 

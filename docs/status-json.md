@@ -1,0 +1,91 @@
+# `specfuse pm status --json`
+
+Where each initiative stands, for coordinators (the hub's Needs-you panel, a flow
+line, a script). The command is **read only**: it writes nothing, and makes no
+network call unless `--github` is passed.
+
+```
+specfuse pm status [--json] [--initiative ID] [--all] [--github]
+                   [--state-root PATH] [--repos-root PATH]
+```
+
+| Flag | Effect |
+|---|---|
+| `--json` | Print the contract below instead of the human view. |
+| `--initiative ID` | Only that initiative, whatever its state. Exit 2 if `features/ID.md` does not exist. |
+| `--all` | Include `done` and `abandoned` initiatives (default: open ones only). |
+| `--github` | Also read each feature's live `state:*` label and issue from GitHub. |
+| `--state-root PATH` | The orchestration repo. Default: `$SPECFUSE_ORCH_STATE`, else the nearest ancestor of the working directory holding `project/` and `features/`. |
+| `--repos-root PATH` | Parent of the component checkouts, used to find worktrees. Default: the state root's parent. |
+
+## Sources
+
+Nothing here is kept by hand for this command. Each field is read from:
+
+- the registry `features/INIT-YYYY-NNNN.md` (front matter and its first `# ` heading);
+- the event log `events/INIT-YYYY-NNNN.jsonl`;
+- the inbox `inbox/human-escalation/*.md` (answered escalations move to `processed/` and are not listed);
+- `git worktree list` of each component checkout, for feature locations
+  ([`feature-locations.md`](feature-locations.md));
+- GitHub, only with `--github`.
+
+## Stability
+
+`schema_version` is `1`. Within version 1 the only changes are **additions**: a new
+field may appear, and readers must ignore fields they do not know. Removing or renaming a
+field, or changing its meaning or type, bumps `schema_version`. Fields marked
+*informational* describe the run, not the orchestrator's state, and may change format.
+
+## Fields
+
+`[]` marks a list element. A value that may be `null` says so.
+
+| Field | Type | Stability | Meaning |
+|---|---|---|---|
+| `schema_version` | integer | stable | Contract version, `1`. |
+| `generated_at` | string | informational | UTC time of the run, `YYYY-MM-DDTHH:MM:SSZ`. |
+| `state_root` | string | informational | Absolute path of the orchestration repo read. |
+| `github` | boolean | stable | Whether `--github` was passed (whether labels may come from GitHub). |
+| `initiatives` | list | stable | One entry per initiative shown, ordered by id. |
+| `initiatives[].id` | string | stable | `INIT-YYYY-NNNN`. |
+| `initiatives[].title` | string or null | stable | The registry's first `# ` heading. |
+| `initiatives[].registry` | string | stable | Registry path relative to the state root. |
+| `initiatives[].state` | string | stable | Registry `state` (`drafting` … `abandoned`, see `feature-frontmatter.schema.json`). |
+| `initiatives[].state_since` | string or null | stable | Timestamp of the latest `feature_state_changed` event into `state`; null when the log has none. |
+| `initiatives[].next_step` | object or null | stable | The registry's `next_step` verbatim (fields below); null when the state has none. |
+| `initiatives[].next_step.summary` | string | stable | The next concrete action, prose. |
+| `initiatives[].next_step.owner` | string | stable | Who acts: `human`, `pm-agent`, `component-loop`, `runner`, … |
+| `initiatives[].next_step.owner_repo` | string | stable | `owner/repo`, when the owner is repo-scoped. Absent otherwise. |
+| `initiatives[].next_step.blocking_on` | string | stable | Prose trigger that would change the step. Absent when nothing external. |
+| `initiatives[].next_step.updated` | string | stable | `YYYY-MM-DD` the step was last written. |
+| `initiatives[].next_step.needs_human` | list | stable | What a person owes, structured. Absent when nothing. **Read this, not the prose.** |
+| `initiatives[].next_step.needs_human[].what` | string | stable | The action or decision owed. |
+| `initiatives[].next_step.needs_human[].do` | string | stable | Command or skill call to do it. Absent when there is no single command. |
+| `initiatives[].next_step.needs_human[].level` | string | stable | `stops`: work cannot go on. `call`: a decision is owed, work can go on. |
+| `initiatives[].next_step.needs_human[].since` | string | stable | ISO-8601 date-time the item has been owed since. |
+| `initiatives[].features` | list | stable | One entry per `feature_graph` entry, in registry order. |
+| `initiatives[].features[].id` | string | stable | `FNN`. The feature's correlation id is `<initiative id>/<id>`. |
+| `initiatives[].features[].type` | string | stable | `implementation`, `qa_authoring`, `qa_execution`, … |
+| `initiatives[].features[].assigned_repo` | string | stable | Component repo, `owner/repo`. |
+| `initiatives[].features[].depends_on` | list of strings | stable | Feature ids this one waits for. |
+| `initiatives[].features[].issue` | string or null | stable | The feature issue, `owner/repo#N`, from the latest event naming it (or GitHub with `--github`). |
+| `initiatives[].features[].label` | object or null | stable | The feature's last known `state:*` label; null when nothing records one. |
+| `initiatives[].features[].label.state` | string | stable | `state:pending`, `state:ready`, `state:in-progress`, `state:in-review`, `state:blocked-spec`, `state:blocked-human`, `state:done`, `state:abandoned`. |
+| `initiatives[].features[].label.since` | string or null | stable | Timestamp of the event that recorded it; null when only GitHub knows it and no event agrees. |
+| `initiatives[].features[].label.source` | string | stable | `events` (the event log: `feature_label_changed`, else the label implied by `task_*` events) or `github` (live, `--github`). |
+| `initiatives[].features[].location` | object or null | stable | Where the feature's loop runs; null when it has not been dispatched. |
+| `initiatives[].features[].location.repo` | string | stable | Component repo, `owner/repo`. |
+| `initiatives[].features[].location.worktree` | string | stable | Absolute path of the git worktree. |
+| `initiatives[].features[].location.branch` | string | stable | The feature branch, `feat/INIT-YYYY-NNNN-FNN-<slug>`. |
+| `initiatives[].features[].location.source` | string | stable | `event` (`feature_dispatched`) or `git_worktree` (found in `git worktree list`). |
+| `initiatives[].features[].location.exists` | boolean | stable | Whether the worktree exists on this machine now. |
+| `initiatives[].escalations` | list | stable | The unanswered escalations of this initiative (same shape as `escalations[]`). |
+| `escalations` | list | stable | Every unanswered escalation in `inbox/human-escalation/`, whatever its initiative. |
+| `escalations[].file` | string | stable | Inbox file, relative to the state root. |
+| `escalations[].correlation_id` | string or null | stable | From the file's `## Correlation ID` section. |
+| `escalations[].reason` | string or null | stable | From the file's `## Reason` section (`spec_level_blocker`, …). |
+| `escalations[].since` | string or null | stable | Timestamp of the `human_escalation` event naming the file; null when none does. |
+
+## Exit codes
+
+`0` printed; `2` no orchestration repo found, or `--initiative` names no registry.
