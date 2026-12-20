@@ -374,3 +374,120 @@ def test_page_renders_headless(root, tmp_path):
     assert out["sum"].startswith("3 decisions (2 current) · 1 taken by agents: 1 low, 0 medium, 0 high")
     assert "1 you decided" in out["sum"]
     assert out["warn"].startswith("1 decision file(s) failed the check")
+
+
+# --- init and the initiative close (part 3) -------------------------------------------------
+
+class _Run:
+    def __init__(self, returncode=0, stderr=""):
+        self.calls: list[list[str]] = []
+        self.returncode, self.stderr = returncode, stderr
+
+    def __call__(self, cmd, **kwargs):
+        self.calls.append(cmd)
+        return type("R", (), {"returncode": self.returncode, "stdout": "", "stderr": self.stderr})()
+
+
+def test_init_creates_the_folder_and_ensures_the_label(root, monkeypatch, capsys):
+    import shutil
+
+    shutil.rmtree(root / "features" / f"{INIT}-decisions")
+    run = _Run()
+    monkeypatch.setattr(decisions.subprocess, "run", run)
+    assert decisions.main(["init", "--initiative", INIT, "--state-root", str(root),
+                           "--review-repo", "example-org/orchestration"]) == 0
+    assert (root / "features" / f"{INIT}-decisions" / ".gitkeep").is_file()
+    assert run.calls == [["gh", "label", "create", "decision-review", "--repo", "example-org/orchestration",
+                          "--color", "C5DEF5", "--description", decisions.REVIEW_LABEL["description"], "--force"]]
+    assert "label decision-review ensured on example-org/orchestration" in capsys.readouterr().out
+    assert decisions.check(root) == (0, [])  # .gitkeep is not a decision file
+
+
+def test_init_is_idempotent_and_keeps_no_gitkeep_once_decisions_exist(root, monkeypatch):
+    _write(root, _decision())
+    monkeypatch.setattr(decisions.subprocess, "run", _Run())
+    assert decisions.init_log(root, INIT, review="example-org/orchestration") == 0
+    assert decisions.init_log(root, INIT, review="example-org/orchestration") == 0
+    assert not (root / "features" / f"{INIT}-decisions" / ".gitkeep").exists()
+
+
+def test_init_without_label_makes_no_call(root, monkeypatch):
+    run = _Run()
+    monkeypatch.setattr(decisions.subprocess, "run", run)
+    assert decisions.main(["init", "--initiative", INIT, "--state-root", str(root), "--no-label"]) == 0
+    assert run.calls == []
+
+
+def test_init_without_a_github_origin_skips_the_label(root, capsys):
+    assert decisions.init_log(root, INIT) == 0
+    assert "label decision-review skipped" in capsys.readouterr().out
+
+
+def test_init_reports_a_failed_label(root, monkeypatch, capsys):
+    monkeypatch.setattr(decisions.subprocess, "run", _Run(returncode=1, stderr="HTTP 403"))
+    assert decisions.init_log(root, INIT, review="example-org/orchestration") == 1
+    assert "HTTP 403" in capsys.readouterr().err
+
+
+def test_init_needs_a_registry(root):
+    assert decisions.main(["init", "--initiative", "INIT-2026-0041", "--state-root", str(root),
+                           "--no-label"]) == 2
+
+
+CLOSE_REGISTRY = """---
+correlation_id: INIT-2026-0040
+state: in_progress
+involved_repos: [acme/api]
+autonomy_default: review
+feature_graph:
+  - id: F01
+    type: implementation
+    depends_on: []
+    assigned_repo: acme/api
+next_step:
+  summary: "Merge"
+  owner: runner
+  updated: "2026-12-20"
+---
+
+# Pilot
+"""
+
+
+@pytest.fixture
+def finished(root, monkeypatch):
+    from specfuse.orchestrator import paths, poller
+
+    (root / "events").mkdir()
+    (root / "features" / f"{INIT}.md").write_text(CLOSE_REGISTRY)
+    monkeypatch.setattr(paths, "state_root", lambda explicit=None: root)
+    init = poller.load_initiative(root / "features" / f"{INIT}.md")
+    init.features["F01"].state_label = "state:done"
+    return init
+
+
+def test_close_waits_for_open_reviews(root, finished, capsys):
+    from specfuse.orchestrator import poller
+
+    review = {"opened": "2026-12-20", "kind": "clarify", "channel": "session", "ask": "Why?", "outcome": "open"}
+    _write(root, _decision(status="under-review", reviews=[review]))
+    poller.progress_initiative(finished, dry_run=True, version="1.0.0")
+    out = capsys.readouterr().out
+    assert "1 decision(s) are under review" in out
+    assert "in_progress -> done" not in out and "all_features_done" not in out
+
+
+@pytest.mark.parametrize("with_log", [True, False])
+def test_close_proceeds_without_open_reviews(root, finished, capsys, with_log):
+    import shutil
+
+    from specfuse.orchestrator import poller
+
+    if with_log:
+        _write(root, _decision())
+    else:
+        shutil.rmtree(root / "features" / f"{INIT}-decisions")
+    poller.progress_initiative(finished, dry_run=False, version="1.0.0")
+    assert "under review" not in capsys.readouterr().out
+    log = (root / "events" / f"{INIT}.jsonl").read_text()
+    assert '"to_state": "done"' in log and '"all_features_done"' in log

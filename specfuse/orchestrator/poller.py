@@ -811,6 +811,21 @@ def run_pass(init: Initiative, backend: DispatchBackend, dry_run: bool) -> None:
         print("    (no features in state:ready)")
 
     # 3. Initiative-level state progression (PM-owned; architecture §6.3).
+    progress_initiative(init, dry_run, version)
+
+    # 4. Generated feature-states table (#156): only in registries that carry the markers.
+    refresh_feature_table(init, dry_run)
+
+
+def decisions_under_review(init: Initiative) -> int:
+    """Decisions of this initiative with an open review (#164); 0 when it keeps no log."""
+    from specfuse.orchestrator import decisions
+
+    summary = decisions.summary(paths.state_root(), init.correlation_id)
+    return summary["under_review"] if summary else 0
+
+
+def progress_initiative(init: Initiative, dry_run: bool, version: str) -> None:
     print("  initiative:")
     cur = current_initiative_state(init)
     if cur != init.state:
@@ -823,15 +838,16 @@ def run_pass(init: Initiative, backend: DispatchBackend, dry_run: bool) -> None:
         # issues are open across component repos => first round dispatched
         transition_initiative(init, "generating", "in_progress",
                               "first_round_issues_opened", dry_run, version)
+    elif cur == "in_progress" and all_done and (held := decisions_under_review(init)):
+        # The human questioned a decision and is owed an answer before the initiative closes.
+        print(f"    every feature is done, but {held} decision(s) are under review — "
+              f"initiative stays in_progress until each review is answered (#164)")
     elif cur == "in_progress" and all_done:
         transition_initiative(init, "in_progress", "done",
                               "all_features_done", dry_run, version)
     else:
         done_n = sum(1 for f in init.features.values() if is_done(f))
         print(f"    state={cur}; {done_n}/{len(init.features)} features done — no transition")
-
-    # 4. Generated feature-states table (#156): only in registries that carry the markers.
-    refresh_feature_table(init, dry_run)
 
 
 def refresh_feature_table(init: Initiative, dry_run: bool) -> None:

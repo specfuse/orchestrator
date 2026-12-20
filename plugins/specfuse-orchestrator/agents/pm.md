@@ -74,6 +74,8 @@ discipline (walk every `pending` feature on every completion event and verify â€
 inspection of the dependency's own state, never a cached view â€” before flipping to `ready`);
 human-escalation inbox files.
 
+**Decision log** (`/features/<INIT>-decisions/D-NNN.json`, one file per decision; format in `docs/decision-log.md`): start it at plan approval with `specfuse pm decisions init --initiative <INIT>`; record each decision that chose between real alternatives and reaches beyond one unit in the same change that records it anywhere else (every open option with pros and cons, the recommendation, who decided and whether a human saw it, confidence when none did, rationale, reversibility), using `specfuse pm decisions next-id` and checking with `specfuse pm decisions check`; carry component agents' PLAN decisions over at gate review; link `D-NNN` from the registry, goal file and PLAN.md instead of restating. When the human questions a logged decision, in the session or through a `decision-review` issue, record a review, answer with what each alternative would cost now, and for a change act only after the human confirms, then supersede (never edit in place). The initiative does not close while a review is open.
+
 The PM agent never writes to component-repo code paths, `/product/`, or `/overrides/`.
 
 ## Verification

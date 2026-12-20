@@ -1,13 +1,14 @@
 # Copyright 2026 Specfuse Contributors
 # Licensed under the Apache License, Version 2.0. See LICENSE.
-"""Initiative decision log: `specfuse pm decisions check | next-id | render` (#164).
+"""Initiative decision log: `specfuse pm decisions check | next-id | render | init` (#164).
 
 Each decision is one JSON file, `features/<INIT>-decisions/D-NNN.json`, validated by
 `shared/schemas/decision.schema.json`. This module adds the rules one file cannot express:
 the id matches the file name, option keys are unique and `recommended` / `chosen` name one,
 supersede links resolve both ways, and a decision is `under-review` exactly when one of its
 reviews is open. `render` writes the page (decisions_page.py) to a temp file or `--out`,
-never into the state repo. Format and process: docs/decision-log.md.
+never into the state repo. `init` starts a log and ensures the `decision-review` label.
+Format and process: docs/decision-log.md.
 """
 from __future__ import annotations
 
@@ -202,6 +203,44 @@ def render(state_root: Path, initiative: str, review: str | None = None) -> str:
                                       invalid=len(bad))
 
 
+REVIEW_LABEL = {
+    "name": "decision-review",
+    "color": "C5DEF5",
+    "description": "A question or change request about a logged decision (docs/decision-log.md)",
+}
+
+
+def init_log(state_root: Path, initiative: str, *, label: bool = True,
+             review: str | None = None) -> int:
+    """Start an initiative's log: the folder (kept by a .gitkeep while empty) and, unless
+    `label` is False, the `decision-review` label on the orchestration repo. Idempotent."""
+    folder = decision_dir(state_root, initiative)
+    folder.mkdir(parents=True, exist_ok=True)
+    if not any(_FILE.match(f.name) for f in folder.iterdir()):
+        (folder / ".gitkeep").touch()
+    print(f"decision log: {folder.relative_to(state_root).as_posix()}/")
+    if not label:
+        return 0
+    slug = review or review_repo(state_root)
+    if not slug:
+        print(f"label {REVIEW_LABEL['name']} skipped: no GitHub origin remote; "
+              f"pass --review-repo OWNER/REPO or create it by hand")
+        return 0
+    try:
+        r = subprocess.run(["gh", "label", "create", REVIEW_LABEL["name"], "--repo", slug,
+                            "--color", REVIEW_LABEL["color"],
+                            "--description", REVIEW_LABEL["description"], "--force"],
+                           capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as exc:
+        sys.stderr.write(f"error: label {REVIEW_LABEL['name']} not ensured on {slug}: {exc}\n")
+        return 1
+    if r.returncode != 0:
+        sys.stderr.write(f"error: label {REVIEW_LABEL['name']} not ensured on {slug}: {r.stderr.strip()}\n")
+        return 1
+    print(f"label {REVIEW_LABEL['name']} ensured on {slug}")
+    return 0
+
+
 def _order(did: str) -> int:
     return int(did.split("-", 1)[1])
 
@@ -216,7 +255,7 @@ def next_id(folder: Path) -> str:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="specfuse pm decisions",
-        description="Initiative decision logs (features/<INIT>-decisions/D-NNN.json). Never writes to the state repo.",
+        description="Initiative decision logs (features/<INIT>-decisions/D-NNN.json). Only init writes to the state repo.",
     )
     sub = ap.add_subparsers(dest="command", required=True)
     chk = sub.add_parser("check", help="validate every decision against the schema and the cross-file rules")
@@ -230,7 +269,12 @@ def main(argv: list[str] | None = None) -> int:
                      help="where to write it; '-' for stdout (default: a file in the temp directory)")
     ren.add_argument("--review-repo", metavar="OWNER/REPO",
                      help="where decision-review issues go (default: the state root's origin remote)")
-    for p in (chk, nxt, ren):
+    ini = sub.add_parser("init", help="start an initiative's log and ensure the decision-review label")
+    ini.add_argument("--initiative", metavar="ID", required=True)
+    ini.add_argument("--no-label", action="store_true", help="only create the folder (no GitHub call)")
+    ini.add_argument("--review-repo", metavar="OWNER/REPO",
+                     help="where the label goes (default: the state root's origin remote)")
+    for p in (chk, nxt, ren, ini):
         p.add_argument("--state-root", metavar="PATH", help="orchestration repo (default: discovered)")
     args = ap.parse_args(argv)
     try:
@@ -241,6 +285,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.initiative and not re.fullmatch(r"INIT-\d{4}-\d{4}", args.initiative):
         sys.stderr.write(f"error: {args.initiative!r} is not an initiative id (INIT-YYYY-NNNN)\n")
         return 2
+    if args.command == "init":
+        if not (state_root / "features" / f"{args.initiative}.md").is_file():
+            sys.stderr.write(f"error: no registry features/{args.initiative}.md\n")
+            return 2
+        return init_log(state_root, args.initiative, label=not args.no_label, review=args.review_repo)
     if args.command == "next-id":
         print(next_id(decision_dir(state_root, args.initiative)))
         return 0

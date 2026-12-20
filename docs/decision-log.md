@@ -85,6 +85,24 @@ Not entries: operational recoveries (a re-run, a flake), acknowledgements of too
 (their reason lives in the unit's frontmatter), and code structure or test mechanics internal
 to one unit.
 
+## Who writes it, and when
+
+The PM keeps the log ([`agents/pm/skills/decision-log/SKILL.md`](../agents/pm/skills/decision-log/SKILL.md)):
+
+- **At plan approval** it starts the log with `specfuse pm decisions init --initiative ID`,
+  which creates the folder and ensures the `decision-review` label on the orchestration repo,
+  and records the decisions the planning settled.
+- **When a decision is taken**, in the same change that records it anywhere else, never
+  afterwards. A component agent's calls live in its PLAN.md; the PM carries the qualifying
+  ones over when it reviews or arms the gate.
+- **When the human questions a decision**, however the question arrives (in the PM session,
+  which is the usual way, or as a `decision-review` issue), the PM records a review, sets the
+  decision `under-review`, answers with what each alternative would cost now and, for a
+  change, acts only once the human confirms. A change supersedes the decision; nothing is
+  edited in place.
+- **Before the initiative closes**, every review is answered: the poller holds
+  `in_progress → done` while a decision is `under-review`.
+
 ## Fields
 
 | Field | Required | Meaning |
