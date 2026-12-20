@@ -1,0 +1,42 @@
+{
+  "id": "D-012",
+  "date": "2026-12-18",
+  "scope": "F02/gate-2",
+  "topic": "Who can approve a banking change",
+  "question": "A manager can request a change to an employee's banking details. Should the same manager be able to approve it?",
+  "options": [
+    {
+      "key": "no-self",
+      "summary": "Another manager or the owner approves",
+      "pros": [
+        "Two people see every change"
+      ],
+      "cons": [
+        "A one-manager restaurant needs the owner"
+      ]
+    },
+    {
+      "key": "self",
+      "summary": "The requester may approve",
+      "pros": [
+        "No waiting"
+      ],
+      "cons": [
+        "One person can redirect pay"
+      ]
+    }
+  ],
+  "recommended": "no-self",
+  "chosen": "no-self",
+  "decided_by": "pm",
+  "phase": "delivery",
+  "basis": "standing-authorization",
+  "rationale": "Redirecting pay is the fraud this feature exists to prevent; the wait only hits restaurants with one manager, and the owner can approve there.",
+  "confidence": "high",
+  "confidence_why": "The spec's threat model names this exact case.",
+  "reversible": "costly",
+  "refs": [
+    "example-org/backend#42"
+  ],
+  "status": "active"
+}
