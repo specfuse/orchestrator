@@ -1,0 +1,351 @@
+#
+# Copyright 2026 Specfuse contributors.
+#
+"""`specfuse pm status`: where each initiative stands, read only (#153).
+
+Coordinators (the hub's Needs-you panel, a flow line) used to read the orchestrator
+by guessing from prose. This command reads the orchestration repo — registries,
+event logs, the human-escalation inbox — and the component checkouts' git worktree
+lists, and prints one structured view. It writes nothing and makes no network call
+unless `--github` is passed.
+
+The `--json` output is a contract: every field, its meaning and its stability are
+in `docs/status-json.md`, and `tests/test_status.py` fails if the two disagree.
+
+Usage:
+    specfuse pm status                         # open initiatives, human-readable
+    specfuse pm status --json                  # the same, as JSON
+    specfuse pm status --initiative INIT-2026-0036
+    specfuse pm status --all                   # include done / abandoned initiatives
+    specfuse pm status --github                # also read live labels from GitHub
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import re
+import sys
+from pathlib import Path
+
+import yaml
+
+from specfuse.orchestrator import locate, paths
+
+SCHEMA_VERSION = 1
+TERMINAL_STATES = {"done", "abandoned"}
+ESCALATION_DIR = Path("inbox") / "human-escalation"
+
+# Best-known feature label from the event log, before `feature_label_changed` existed or
+# for changes it has not recorded. `feature_label_changed` always wins when present.
+_TASK_EVENT_LABEL = {
+    "task_created": "state:pending",
+    "task_ready": "state:ready",
+    "task_started": "state:in-progress",
+}
+
+_FRONTMATTER_RE = re.compile(r"\A---\n(.*?\n)---\n?(.*)\Z", re.DOTALL)
+_SECTION_RE = re.compile(r"^##\s+(.+?)\s*$")
+
+
+# --------------------------------------------------------------------------- #
+# readers
+# --------------------------------------------------------------------------- #
+
+
+def read_registry(path: Path) -> tuple[dict, str]:
+    """(frontmatter, body) of a registry file."""
+    m = _FRONTMATTER_RE.match(path.read_text(encoding="utf-8"))
+    if not m:
+        raise ValueError(f"{path}: no YAML frontmatter")
+    fm = yaml.safe_load(m.group(1)) or {}
+    return fm, m.group(2)
+
+
+def read_events(state_root: Path, initiative: str) -> list[dict]:
+    """Every event in `events/<initiative>.jsonl`, in file order; unparseable lines skipped."""
+    log = state_root / "events" / f"{initiative}.jsonl"
+    if not log.is_file():
+        return []
+    out = []
+    for line in log.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            out.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return out
+
+
+def registries(state_root: Path) -> list[Path]:
+    """`features/INIT-*.md` registries, excluding plan and dry-run companions."""
+    found = sorted((state_root / "features").glob("INIT-*.md"))
+    return [p for p in found if re.fullmatch(r"INIT-\d{4}-\d{4}\.md", p.name)]
+
+
+def _title(body: str) -> str | None:
+    for line in body.splitlines():
+        if line.startswith("# "):
+            return line[2:].strip()
+    return None
+
+
+def _jsonable(value):
+    """YAML may yield dates/datetimes; the JSON contract carries strings."""
+    if isinstance(value, dict):
+        return {k: _jsonable(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_jsonable(v) for v in value]
+    if isinstance(value, (dt.date, dt.datetime)):
+        return value.isoformat()
+    return value
+
+
+# --------------------------------------------------------------------------- #
+# derivations
+# --------------------------------------------------------------------------- #
+
+
+def state_since(events: list[dict], initiative: str, state: str) -> str | None:
+    """Timestamp of the latest initiative `feature_state_changed` into *state*."""
+    since = None
+    for ev in events:
+        if (ev.get("event_type") == "feature_state_changed"
+                and ev.get("correlation_id") == initiative
+                and (ev.get("payload") or {}).get("to_state") == state):
+            since = ev.get("timestamp")
+    return since
+
+
+def _event_label(ev: dict) -> str | None:
+    etype = ev.get("event_type")
+    payload = ev.get("payload") or {}
+    if etype == "feature_label_changed":
+        return payload.get("to")
+    if etype in _TASK_EVENT_LABEL:
+        return _TASK_EVENT_LABEL[etype]
+    if etype == "task_blocked":
+        return "state:blocked-spec" if payload.get("reason") == "spec_level_blocker" else "state:blocked-human"
+    if etype == "task_completed":
+        # The merge watcher's, and a human closure's (`to_state: done`), mean done; the
+        # component or QA agent's own means it moved to review.
+        if ev.get("source") == "merge-watcher" or payload.get("to_state") == "done":
+            return "state:done"
+        return "state:in-review"
+    return None
+
+
+def label_from_events(events: list[dict], cid: str) -> dict | None:
+    """`{state, since, source: "events"}`: the feature's last label the log records."""
+    best: dict | None = None
+    for ev in events:
+        if ev.get("correlation_id") != cid:
+            continue
+        label = _event_label(ev)
+        if label and (best is None or str(ev.get("timestamp", "")) >= str(best["since"] or "")):
+            best = {"state": label, "since": ev.get("timestamp"), "source": "events"}
+    return best
+
+
+def issue_from_events(events: list[dict], cid: str) -> str | None:
+    """`owner/repo#N` of the feature's issue, from the latest event that names it."""
+    issue = None
+    for ev in events:
+        if ev.get("correlation_id") == cid:
+            ref = (ev.get("payload") or {}).get("issue")
+            if isinstance(ref, str) and "#" in ref:
+                issue = ref
+    return issue
+
+
+def _sections(text: str) -> dict[str, str]:
+    out: dict[str, list[str]] = {}
+    current = None
+    for line in text.splitlines():
+        m = _SECTION_RE.match(line)
+        if m:
+            current = m.group(1).strip().lower()
+            out[current] = []
+        elif current is not None:
+            out[current].append(line)
+    return {k: "\n".join(v).strip() for k, v in out.items()}
+
+
+def open_escalations(state_root: Path, events_by_init: dict[str, list[dict]]) -> list[dict]:
+    """Unanswered escalations: files directly under `inbox/human-escalation/` (answered ones
+    move to `processed/`). `since` is the matching `human_escalation` event's timestamp."""
+    folder = state_root / ESCALATION_DIR
+    if not folder.is_dir():
+        return []
+    out = []
+    for path in sorted(folder.glob("*.md")):
+        sections = _sections(path.read_text(encoding="utf-8"))
+        cid = (sections.get("correlation id") or "").splitlines()[0:1]
+        cid = cid[0].strip().strip("`") if cid else None
+        reason = (sections.get("reason") or "").splitlines()[0:1]
+        reason = reason[0].strip().strip("`") if reason else None
+        rel = path.relative_to(state_root).as_posix()
+        since = None
+        root = cid.split("/")[0] if cid else None
+        for ev in events_by_init.get(root, []) if root else []:
+            inbox_file = str((ev.get("payload") or {}).get("inbox_file") or "")
+            if ev.get("event_type") == "human_escalation" and inbox_file.endswith(path.name):
+                since = ev.get("timestamp")
+        out.append({"file": rel, "correlation_id": cid, "reason": reason, "since": since})
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# the view
+# --------------------------------------------------------------------------- #
+
+
+def _github_labels(fm: dict, path: Path) -> dict[str, dict]:
+    """`{fid: {"state", "issue"}}` read live from GitHub (only with --github)."""
+    from specfuse.orchestrator import poller  # gh helpers; imported only when asked
+
+    init = poller.load_initiative(path)
+    poller.hydrate_from_github(init)
+    return {fid: {"state": f.state_label,
+                  "issue": f"{f.issue_repo}#{f.issue_number}" if f.issue_number else None}
+            for fid, f in init.features.items()}
+
+
+def initiative_view(path: Path, state_root: Path, repos_root: Path, *,
+                    github: bool = False, escalations: list[dict] | None = None) -> dict:
+    fm, body = read_registry(path)
+    init_id = fm["correlation_id"]
+    events = read_events(state_root, init_id)
+    state = fm.get("state")
+    live = _github_labels(fm, path) if github else {}
+    features = []
+    for entry in fm.get("feature_graph") or fm.get("task_graph") or []:
+        fid = entry["id"]
+        cid = f"{init_id}/{fid}"
+        label = label_from_events(events, cid)
+        issue = issue_from_events(events, cid)
+        if fid in live:
+            issue = live[fid]["issue"] or issue
+            if live[fid]["state"]:
+                since = label["since"] if label and label["state"] == live[fid]["state"] else None
+                label = {"state": live[fid]["state"], "since": since, "source": "github"}
+        features.append({
+            "id": fid,
+            "type": entry.get("type"),
+            "assigned_repo": entry.get("assigned_repo"),
+            "depends_on": list(entry.get("depends_on") or []),
+            "issue": issue,
+            "label": label,
+            "location": locate.feature_location(events, repos_root, entry.get("assigned_repo", ""),
+                                                init_id, fid),
+        })
+    return {
+        "id": init_id,
+        "title": _title(body),
+        "registry": path.relative_to(state_root).as_posix(),
+        "state": state,
+        "state_since": state_since(events, init_id, state),
+        "next_step": _jsonable(fm.get("next_step")),
+        "features": features,
+        "escalations": [e for e in (escalations or [])
+                        if e["correlation_id"] and e["correlation_id"].split("/")[0] == init_id],
+    }
+
+
+def build_status(state_root: Path, repos_root: Path, *, initiative: str | None = None,
+                 include_closed: bool = False, github: bool = False) -> dict:
+    paths_ = registries(state_root)
+    if initiative:
+        paths_ = [p for p in paths_ if p.stem == initiative]
+    events_by_init = {p.stem: read_events(state_root, p.stem) for p in registries(state_root)}
+    escalations = open_escalations(state_root, events_by_init)
+    views = []
+    for p in paths_:
+        view = initiative_view(p, state_root, repos_root, github=github, escalations=escalations)
+        if include_closed or initiative or view["state"] not in TERMINAL_STATES:
+            views.append(view)
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "generated_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "state_root": str(state_root),
+        "github": github,
+        "initiatives": views,
+        "escalations": escalations,
+    }
+
+
+# --------------------------------------------------------------------------- #
+# human output
+# --------------------------------------------------------------------------- #
+
+
+def render_text(status: dict) -> str:
+    lines: list[str] = []
+    if not status["initiatives"]:
+        lines.append("no open initiatives")
+    for init in status["initiatives"]:
+        since = f" since {init['state_since']}" if init["state_since"] else ""
+        title = f" — {init['title']}" if init["title"] else ""
+        lines.append(f"{init['id']}  {init['state']}{since}{title}")
+        step = init["next_step"]
+        if step:
+            lines.append(f"  next: {step.get('summary')} (owner: {step.get('owner')})")
+            for item in step.get("needs_human") or []:
+                do = f" — do: {item['do']}" if item.get("do") else ""
+                lines.append(f"  needs you [{item.get('level')}] {item.get('what')}{do}")
+        for f in init["features"]:
+            label = f["label"]["state"] if f["label"] else "?"
+            deps = ",".join(f["depends_on"]) or "-"
+            loc = f["location"]
+            where = f"  @ {loc['worktree']}" + ("" if loc["exists"] else " (gone)") if loc else ""
+            lines.append(f"  {f['id']} {f['type'] or '?':16} {label:20} deps={deps:10}{where}")
+        lines.append("")
+    if status["escalations"]:
+        lines.append("unanswered escalations:")
+        for e in status["escalations"]:
+            lines.append(f"  {e['file']}  {e['correlation_id'] or '?'}  {e['reason'] or '?'}")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+# --------------------------------------------------------------------------- #
+# entry point
+# --------------------------------------------------------------------------- #
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="specfuse pm status",
+        description="Where each initiative stands. Read only; offline unless --github.",
+    )
+    ap.add_argument("--json", action="store_true", help="print the documented JSON contract")
+    ap.add_argument("--initiative", metavar="ID", help="only this initiative (INIT-YYYY-NNNN)")
+    ap.add_argument("--all", action="store_true", help="include done and abandoned initiatives")
+    ap.add_argument("--github", action="store_true",
+                    help="also read live feature labels and issues from GitHub (network)")
+    ap.add_argument("--state-root", metavar="PATH", help="orchestration repo (default: discovered)")
+    ap.add_argument("--repos-root", metavar="PATH",
+                    help="parent of the component checkouts (default: the state root's parent)")
+    args = ap.parse_args(argv)
+    try:
+        state_root = paths.state_root(args.state_root)
+    except RuntimeError as exc:
+        sys.stderr.write(f"error: {exc}\n")
+        return 2
+    repos_root = Path(args.repos_root) if args.repos_root else state_root.parent
+    if args.initiative and not (state_root / "features" / f"{args.initiative}.md").is_file():
+        sys.stderr.write(f"error: no registry features/{args.initiative}.md\n")
+        return 2
+    status = build_status(state_root, repos_root, initiative=args.initiative,
+                          include_closed=args.all, github=args.github)
+    if args.json:
+        sys.stdout.write(json.dumps(status, indent=2) + "\n")
+    else:
+        sys.stdout.write(render_text(status))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
