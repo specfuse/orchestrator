@@ -5,7 +5,7 @@ line, a script). The command is **read only**: it writes nothing, and makes no
 network call unless `--github` is passed.
 
 ```
-specfuse pm status [--json] [--initiative ID] [--all] [--github]
+specfuse pm status [--json | --feature-table] [--initiative ID] [--all] [--github]
                    [--state-root PATH] [--repos-root PATH]
 ```
 
@@ -15,6 +15,7 @@ specfuse pm status [--json] [--initiative ID] [--all] [--github]
 | `--initiative ID` | Only that initiative, whatever its state. Exit 2 if `features/ID.md` does not exist. |
 | `--all` | Include `done` and `abandoned` initiatives (default: open ones only). |
 | `--github` | Also read each feature's live `state:*` label and issue from GitHub. |
+| `--feature-table` | Print each initiative's generated feature-states table (markdown) instead; see below. |
 | `--state-root PATH` | The orchestration repo. Default: `$SPECFUSE_ORCH_STATE`, else the nearest ancestor of the working directory holding `project/` and `features/`. |
 | `--repos-root PATH` | Parent of the component checkouts, used to find worktrees. Default: the state root's parent. |
 
@@ -85,6 +86,30 @@ field, or changing its meaning or type, bumps `schema_version`. Fields marked
 | `escalations[].correlation_id` | string or null | stable | From the file's `## Correlation ID` section. |
 | `escalations[].reason` | string or null | stable | From the file's `## Reason` section (`spec_level_blocker`, …). |
 | `escalations[].since` | string or null | stable | Timestamp of the `human_escalation` event naming the file; null when none does. |
+
+## Feature-states table in the registry
+
+A registry's table of feature issues and their states is generated, never kept by
+hand. To opt in, put the markers where the table belongs in `features/INIT-*.md`:
+
+```markdown
+<!-- specfuse:feature-states:begin -->
+<!-- specfuse:feature-states:end -->
+```
+
+After every pass, the poller (`specfuse poller`, and so `specfuse runner`)
+regenerates everything between the markers from the same data as this command,
+with the labels it just read from GitHub:
+
+| Feature | Type | Repo | Issue | State | Since | Depends on |
+|---|---|---|---|---|---|---|
+| F01 | implementation | acme/api | acme/api#12 | in-progress | 2026-12-12 | - |
+
+`State` is the `state:*` label without its prefix; `Since` is the date of the event
+that recorded it (`-` when only GitHub knows it). Edits inside the markers are
+overwritten; text outside them is never touched; a registry without markers is left
+alone. `specfuse pm status --feature-table` prints the tables without writing,
+for `/roadmap-sync` or a reader.
 
 ## Exit codes
 
