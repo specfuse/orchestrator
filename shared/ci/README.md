@@ -14,8 +14,15 @@ It reacts only *after* a PR is merged, so by definition all required checks have
 1. Extracts the feature correlation ID from the PR head branch
    (`feat/INIT-2026-0001-F06-…` → `INIT-2026-0001/F06`). A branch with no initiative feature
    ID — including a loop-local `FEAT-YYYY-NNNN` branch — is skipped (the workflow no-ops).
-2. Flips the feature issue in this repo to `state:done` and closes it (`reason: completed`).
-3. Appends a validated `task_completed` event (`source: merge-watcher`) to the orchestration
+2. Decides whether the merge completes the feature. A feature merged gate by gate opens
+   several PRs, and every branch carries the feature's ID. The merge completes the feature
+   only when the merged tree holds a `.specfuse/features/*/PLAN.md` whose `feature_id:` is the
+   feature and whose `status:` is `done` (the loop's close sets it), and never when the PR
+   carries the `specfuse:partial` label. If the merged tree has no PLAN.md for the feature,
+   every merge completes it, as before. A partial merge stops here: the issue stays open and
+   no event is recorded (#163).
+3. Flips the feature issue in this repo to `state:done` and closes it (`reason: completed`).
+4. Appends a validated `task_completed` event (`source: merge-watcher`) to the orchestration
    repo's `events/<INITIATIVE>.jsonl` and pushes it (retries with rebase on concurrent merges).
 
 The orchestrator poller (`specfuse poller`) picks up from there: it sees the feature done
@@ -59,7 +66,12 @@ else is preserved.
 
 ### Assumptions / limitations (MVP)
 - Correlation ID is read from the **branch name**. A non-conforming branch is skipped silently.
-- One feature ⇒ one PR ⇒ one issue. Work-unit-level commits squashed onto the feature branch
+- **Partial merges.** To merge a gate before the feature is done (for example so a dependent
+  feature can start), leave PLAN.md's `status` short of `done`, or add the `specfuse:partial`
+  label to the PR (create the label in the component repo once). Keep closing keywords
+  (`Closes #N`) out of a partial PR's body: GitHub closes the issue on its own, whatever the
+  watcher decides.
+- One feature ⇒ one issue; a feature may merge in several PRs, the last one completing it. Work-unit-level commits squashed onto the feature branch
   carry `Feature: …/FNN/TNN` trailers but the watcher operates at feature granularity.
 - Concurrent merges racing on the same `events/<INITIATIVE>.jsonl` are handled by push-retry
   with `--rebase`; pathological contention is not (acceptable at current scale). If every

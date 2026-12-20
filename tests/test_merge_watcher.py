@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -143,7 +144,8 @@ def test_orchestration_repo_comes_from_the_repository_variable():
     token = next(s for s in _steps() if s.get("id") == "orchtoken")["with"]
     assert token["owner"] == "${{ steps.orch.outputs.owner }}"
     assert token["repositories"] == "${{ steps.orch.outputs.name }}"
-    checkout = next(s for s in _steps() if s.get("uses", "").startswith("actions/checkout@"))
+    checkout = next(s for s in _steps() if s.get("uses", "").startswith("actions/checkout@")
+                    and s["with"].get("path") == "orchestrator")
     assert checkout["with"]["repository"] == "${{ env.ORCH_REPO }}"
 
 
@@ -176,3 +178,109 @@ def test_non_initiative_branches_are_skipped(tmp_path, branch):
 def test_orchestration_repo_is_checked_before_the_issue_is_closed():
     ids = [s.get("id") or s.get("name") for s in _steps()]
     assert ids.index("orch") < ids.index("Flip feature issue to state:done and close")
+
+
+# --- #163: a partial (gate) merge does not complete the feature ----------------------------
+
+CID = "INIT-2026-0036/F01"
+
+
+def _plan(root: Path, folder: str, feature_id: str, status: str | None) -> None:
+    d = root / "component" / ".specfuse" / "features" / folder
+    d.mkdir(parents=True)
+    lines = ["---", f"feature_id: {feature_id}", "title: Triggered work items"]
+    if status is not None:
+        lines.append(f"status: {status}")
+    d.joinpath("PLAN.md").write_text("\n".join(lines + ["---", "", "# Plan", "status: done", ""]))
+
+
+def _decide(tmp_path: Path, partial_label: bool = False) -> tuple[int, dict[str, str], str]:
+    out = tmp_path / "complete.out"
+    out.write_text("")
+    r = subprocess.run(
+        ["bash", "-c", _step("complete")["run"]],
+        env={"PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin", "GITHUB_OUTPUT": str(out),
+             "CID": CID, "PARTIAL_LABEL": "true" if partial_label else "false",
+             "FEATURES_DIR": str(tmp_path / "component" / ".specfuse" / "features")},
+        capture_output=True, text=True,
+    )
+    outputs = dict(line.split("=", 1) for line in out.read_text().splitlines() if "=" in line)
+    return r.returncode, outputs, r.stdout + r.stderr
+
+
+def test_gate_merge_with_plan_still_active_is_partial(tmp_path):
+    _plan(tmp_path, "INIT-2026-0036-F01-triggered-work-items", CID, "active")
+    code, outputs, output = _decide(tmp_path)
+    assert code == 0, output
+    assert outputs == {"complete": "false"}
+    assert "partial merge" in output
+
+
+def test_final_merge_with_plan_done_completes(tmp_path):
+    _plan(tmp_path, "INIT-2026-0036-F01-triggered-work-items", CID, "done")
+    code, outputs, output = _decide(tmp_path)
+    assert code == 0, output
+    assert outputs == {"complete": "true"}
+
+
+def test_quoted_and_commented_frontmatter_values_are_read(tmp_path):
+    d = tmp_path / "component" / ".specfuse" / "features" / "x"
+    d.mkdir(parents=True)
+    d.joinpath("PLAN.md").write_text(f'---\nfeature_id: "{CID}"\nstatus: \'done\'  # closed\n---\n')
+    code, outputs, output = _decide(tmp_path)
+    assert outputs == {"complete": "true"}, output
+
+
+def test_status_in_the_body_is_not_the_frontmatter_status(tmp_path):
+    _plan(tmp_path, "INIT-2026-0036-F01-triggered-work-items", CID, None)
+    code, outputs, output = _decide(tmp_path)
+    assert outputs == {"complete": "false"}, output
+
+
+def test_other_features_plans_are_ignored(tmp_path):
+    _plan(tmp_path, "INIT-2026-0036-F02-banking", "INIT-2026-0036/F02", "done")
+    _plan(tmp_path, "INIT-2026-0036-F01-triggered-work-items", CID, "active")
+    code, outputs, _ = _decide(tmp_path)
+    assert outputs == {"complete": "false"}
+
+
+def test_no_plan_for_the_feature_completes_as_before(tmp_path):
+    _plan(tmp_path, "INIT-2026-0036-F02-banking", "INIT-2026-0036/F02", "active")
+    code, outputs, output = _decide(tmp_path)
+    assert code == 0, output
+    assert outputs == {"complete": "true"}
+
+
+def test_no_features_folder_completes_as_before(tmp_path):
+    code, outputs, output = _decide(tmp_path)
+    assert code == 0, output
+    assert outputs == {"complete": "true"}
+
+
+def test_partial_label_wins_over_a_done_plan(tmp_path):
+    _plan(tmp_path, "INIT-2026-0036-F01-triggered-work-items", CID, "done")
+    code, outputs, output = _decide(tmp_path, partial_label=True)
+    assert code == 0, output
+    assert outputs == {"complete": "false"}
+    assert "specfuse:partial" in output
+
+
+def test_partial_label_is_read_from_the_pr_labels():
+    env = _step("complete")["env"]
+    assert env["PARTIAL_LABEL"] == "${{ contains(github.event.pull_request.labels.*.name, 'specfuse:partial') }}"
+
+
+def test_plans_are_read_at_the_merge_commit():
+    checkout = next(s for s in _steps() if s.get("name") == "Check out the merged feature plans")
+    assert checkout["with"]["ref"] == "${{ github.event.pull_request.merge_commit_sha }}"
+    assert checkout["with"]["sparse-checkout"] == ".specfuse/features"
+    assert checkout["with"]["path"] == "component"
+    assert checkout["with"]["persist-credentials"] is False
+
+
+def test_nothing_closes_or_records_unless_the_merge_completes_the_feature():
+    ids = [s.get("id") or s.get("name") for s in _steps()]
+    flip = ids.index("Flip feature issue to state:done and close")
+    assert ids.index("complete") < flip
+    for step in _steps()[flip:]:
+        assert step["if"] == "steps.complete.outputs.complete == 'true'", step.get("name")
