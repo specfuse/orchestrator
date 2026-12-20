@@ -8,8 +8,14 @@
 #   1. extracts the feature correlation ID from the PR head branch
 #      (feat/INIT-YYYY-NNNN-FNN-slug  ->  INIT-YYYY-NNNN/FNN; loop-local FEAT-* branches are
 #      skipped — nothing in the orchestrator reads their event logs),
-#   2. flips the feature issue (this repo) to state:done and closes it,
-#   3. appends a validated `task_completed` event (source: merge-watcher) to the
+#   2. decides whether the merge completes the feature: a feature merged gate by gate opens
+#      several PRs from branches that all carry its ID. The merge completes it only when the
+#      merged tree's PLAN.md for that feature (matched on its `feature_id:`) says
+#      `status: done`, and never when the PR is labelled `specfuse:partial`. With no PLAN.md
+#      for the feature, every merge completes it, as before (#163). A partial merge changes
+#      nothing below.
+#   3. flips the feature issue (this repo) to state:done and closes it,
+#   4. appends a validated `task_completed` event (source: merge-watcher) to the
 #      orchestration repo's events/<INITIATIVE>.jsonl and pushes it.
 # The orchestrator poller's next pass sees the feature done and recomputes dependents.
 #
@@ -63,6 +69,61 @@ jobs:
           echo "skip=false" >> "$GITHUB_OUTPUT"
           echo "resolved feature=$cid initiative=$init"
 
+      - name: Check out the merged feature plans
+        if: steps.cid.outputs.skip == 'false'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          sparse-checkout: .specfuse/features
+          path: component
+          persist-credentials: false
+
+      - name: Decide whether the merge completes the feature
+        if: steps.cid.outputs.skip == 'false'
+        id: complete
+        env:
+          CID: ${{ steps.cid.outputs.cid }}
+          PARTIAL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'specfuse:partial') }}
+          FEATURES_DIR: component/.specfuse/features
+        run: |
+          set -euo pipefail
+          if [ "$PARTIAL_LABEL" = true ]; then
+            echo "::notice::PR is labelled specfuse:partial: $CID stays open and no event is recorded"
+            echo "complete=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          python3 - "$CID" "$FEATURES_DIR" <<'PY'
+          import os, pathlib, re, sys
+          cid, root = sys.argv[1], pathlib.Path(sys.argv[2])
+
+          def frontmatter(path):
+              lines = path.read_text(errors="replace").splitlines()
+              if not lines or lines[0].strip() != "---":
+                  return {}
+              fields = {}
+              for line in lines[1:]:
+                  if line.strip() == "---":
+                      break
+                  m = re.match(r"^([A-Za-z_][\w-]*):\s*(.*?)\s*(?:#.*)?$", line)
+                  if m:
+                      fields[m.group(1)] = m.group(2).strip("\"'")
+              return fields
+
+          plans = [(p, frontmatter(p)) for p in sorted(root.glob("*/PLAN.md"))] if root.is_dir() else []
+          mine = [(p, fm.get("status", "")) for p, fm in plans if fm.get("feature_id") == cid]
+          if not mine:
+              complete = True
+              print(f"no PLAN.md with feature_id {cid} in the merged tree: the merge completes the feature")
+          else:
+              complete = all(status == "done" for _, status in mine)
+              for p, status in mine:
+                  print(f"{p.parent.name}/PLAN.md status: {status or '(none)'}")
+              if not complete:
+                  print(f"::notice::{cid} is not done in its PLAN.md: partial merge, the feature issue "
+                        "stays open and no event is recorded")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"complete={'true' if complete else 'false'}\n")
+          PY
+
       - name: Resolve the orchestration repo
         if: steps.cid.outputs.skip == 'false'
         id: orch
@@ -76,7 +137,7 @@ jobs:
           echo "name=${ORCH_REPO#*/}"   >> "$GITHUB_OUTPUT"
 
       - name: Flip feature issue to state:done and close
-        if: steps.cid.outputs.skip == 'false'
+        if: steps.complete.outputs.complete == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CID: ${{ steps.cid.outputs.cid }}
@@ -97,7 +158,7 @@ jobs:
           echo "issue #$num -> state:done, closed"
 
       - name: Mint orchestrator installation token
-        if: steps.cid.outputs.skip == 'false'
+        if: steps.complete.outputs.complete == 'true'
         id: orchtoken
         uses: actions/create-github-app-token@v3
         with:
@@ -107,7 +168,7 @@ jobs:
           repositories: ${{ steps.orch.outputs.name }}
 
       - name: Checkout orchestration repo
-        if: steps.cid.outputs.skip == 'false'
+        if: steps.complete.outputs.complete == 'true'
         uses: actions/checkout@v7
         with:
           repository: ${{ env.ORCH_REPO }}
@@ -115,13 +176,13 @@ jobs:
           path: orchestrator
 
       - name: Set up Python
-        if: steps.cid.outputs.skip == 'false'
+        if: steps.complete.outputs.complete == 'true'
         uses: actions/setup-python@v7
         with:
           python-version: '3.x'
 
       - name: Append task_completed event to the orchestration event log
-        if: steps.cid.outputs.skip == 'false'
+        if: steps.complete.outputs.complete == 'true'
         env:
           CID: ${{ steps.cid.outputs.cid }}
           INIT: ${{ steps.cid.outputs.init }}
