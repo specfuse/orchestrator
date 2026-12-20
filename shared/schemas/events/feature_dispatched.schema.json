@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://specfuse.dev/orchestrator/schemas/events/feature_dispatched.schema.json",
+  "title": "feature_dispatched event payload",
+  "$comment": "Authored for #154 (hub brief 2026-12-19, status contract item 3). Additive: a new event type, nothing existing changes meaning.",
+  "description": "Where an initiative feature runs. Emitted by the runner (`source: pm`) when it starts a feature's loop in a git worktree, with the envelope `correlation_id` set to the feature (`INIT-YYYY-NNNN/FNN`). Emitted again only when the place changes (another worktree or branch), so the latest event is the current location. Readers resolve a feature's worktree from this event first, then from `git worktree list` of the component checkout; see `docs/feature-locations.md`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["repo", "worktree", "branch"],
+  "properties": {
+    "repo": {
+      "type": "string",
+      "description": "The component repo, `owner/repo`.",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$"
+    },
+    "worktree": {
+      "type": "string",
+      "description": "Absolute path of the git worktree the loop runs in, on the machine that ran the runner.",
+      "pattern": "^/"
+    },
+    "branch": {
+      "type": "string",
+      "description": "The feature branch checked out in `worktree`: `feat/INIT-YYYY-NNNN-FNN-<slug>`.",
+      "minLength": 1
+    },
+    "feature_dir": {
+      "type": "string",
+      "description": "The loop feature folder, relative to `worktree` (`.specfuse/features/INIT-YYYY-NNNN-FNN-<slug>`). Absent when the folder was not found at dispatch.",
+      "minLength": 1
+    }
+  }
+}

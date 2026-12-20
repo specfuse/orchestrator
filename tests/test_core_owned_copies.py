@@ -36,6 +36,10 @@ AHEAD_OF_CORE_RELEASE = {
     # optional, project-defined `theme` and a closed `scores` block; core main 63b98109a248.
     "schemas/feature-mint.schema.json":
         "9ed37d5f8617aea7ae6aba5855550a5284225d7f8c32cd8720d23e72c98d5af6",
+    # specfuse/specfuse#274 (#154, #155): event types feature_dispatched and
+    # feature_label_changed; core main 8c0d0cf869cc.
+    "schemas/event.schema.json":
+        "922e650d240d23999eb6f52dc9ca2061c4993207763646670f4e6d5fee188c8a",
 }
 
 
