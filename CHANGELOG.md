@@ -26,6 +26,10 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- A coordinator can read what a person owes an initiative without parsing prose: `next_step.needs_human` is an optional list of `{what, do, level, since}` on the registry (`feature-frontmatter.schema.json`). `what` names the action, `do` (optional) is the command or skill call, `level` is `stops` (work cannot go on) or `call` (a decision is owed, work can go on), and `since` is a quoted ISO-8601 date-time. The poller writes it on the human-owned `next_step` blocks it produces (`plan_review`: approve the plan with `/plan-approve`; `blocked`: resolve the human-escalation inbox file), and the `feature_state_changed` event's `next_step` snapshot carries it. `blocking_on` keeps its meaning. `validate-frontmatter` warns, without failing, when `owner: human` comes without `needs_human`; the warning becomes an error in a later release, once registries are backfilled (#152)
+
 ### Fixed
 
 - A task with no PR for the merge watcher to see now has an owner for `in_review → done`: the human. That covers a `qa_execution` task (its deliverable is the event set), a `qa_curation` task on the empty-curation branch, and a task whose PR merges on a repo no merge watcher watches, such as a specs-repo PR tracked on a component-repo issue. Such a task used to sit in `in_review` with nobody allowed to close it, so its dependents and the initiative close waited forever. `shared/rules/state-vocabulary.md` §"Closing a task with no PR to watch" and architecture §6.3 define the closure event: `task_completed` with `source: human`, `payload.to_state: "done"`, `payload.issue`, an optional `payload.note`, and the PR's `payload.pr_url` and `payload.merge_commit_sha` when one merged on an unwatched repo. The PM agent may record it (`source: pm`) only on the human's explicit instruction. A new, open `task_completed.schema.json` types those fields; every existing `task_completed` payload still validates. The QA, PM and component agent docs, the qa-execution, qa-curation and qa-authoring skills, dependency-recomputation and the plugin agents say the same (#150)
