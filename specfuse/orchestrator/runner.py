@@ -43,7 +43,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from specfuse.orchestrator import paths, poller
+from specfuse.orchestrator import locate, paths, poller
 from specfuse.orchestrator.cli import self_provision_if_stale
 
 try:
@@ -190,6 +190,36 @@ def feature_worktree(repos_root: Path, repo_slug: str, correlation_id: str,
         print(f"    [worktree] FAILED for {fid}: {stderr}")
         return None, "dispatch_failed"
     return wt_path, "worktree"
+
+
+def current_branch(path: Path) -> str | None:
+    r = subprocess.run(["git", "-C", str(path), "rev-parse", "--abbrev-ref", "HEAD"],
+                       capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def record_dispatch(correlation_id: str, repo_slug: str, fid: str, wt_path: Path,
+                    feature_dir: Path | None, dry_run: bool) -> bool:
+    """Emit `feature_dispatched` for a feature about to run in *wt_path* (#154).
+
+    Only when the place changed since the last such event, so a feature that runs
+    across many passes in one worktree logs one event. Skipped when the checkout is
+    not on the feature's own branch yet (the bootstrap pass in the main checkout, where
+    the loop cuts the branch): the next pass records the real place. Returns whether an
+    event was emitted (or, in dry-run, would be).
+    """
+    branch = current_branch(wt_path)
+    if not branch or not branch.startswith(locate.branch_prefix(correlation_id, fid)):
+        return False
+    init = poller.Initiative(correlation_id=correlation_id, involved_repos=[repo_slug],
+                             autonomy_default="review")
+    payload = locate.dispatch_payload(repo_slug, wt_path, branch, feature_dir)
+    if not locate.needs_dispatch_event(poller.read_event_log(init), correlation_id, fid, payload):
+        return False
+    poller.emit_event(init, poller.event_skeleton(
+        f"{correlation_id}/{fid}", locate.FEATURE_DISPATCHED, "pm", poller.pm_version(), payload,
+    ), dry_run)
+    return True
 
 
 def find_adopted_dir(repo_path: Path, correlation_id: str, fid: str) -> Path | None:
@@ -606,6 +636,7 @@ def main() -> int:
 
                 # Run the loop for this feature inside its worktree (or main, when wt_status == "main").
                 any_ran = True
+                record_dispatch(correlation_id, repo_slug, fid, wt_path, feature_dir, args.dry_run)
                 rc = run_loop(wt_path, feature_dir.name, args.dry_run)
 
                 if rc == 0:
