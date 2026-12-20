@@ -25,6 +25,7 @@ Nothing here is kept by hand for this command. Each field is read from:
 
 - the registry `features/INIT-YYYY-NNNN.md` (front matter and its first `# ` heading);
 - the event log `events/INIT-YYYY-NNNN.jsonl`;
+- the decision log `features/INIT-YYYY-NNNN-decisions/D-NNN.json`;
 - the inbox `inbox/human-escalation/*.md` (answered escalations move to `processed/` and are not listed);
 - `git worktree list` of each component checkout, for feature locations
   ([`feature-locations.md`](feature-locations.md));
@@ -80,6 +81,14 @@ field, or changing its meaning or type, bumps `schema_version`. Fields marked
 | `initiatives[].features[].location.branch` | string | stable | The feature branch, `feat/INIT-YYYY-NNNN-FNN-<slug>`. |
 | `initiatives[].features[].location.source` | string | stable | `event` (`feature_dispatched`) or `git_worktree` (found in `git worktree list`). |
 | `initiatives[].features[].location.exists` | boolean | stable | Whether the worktree exists on this machine now. |
+| `initiatives[].decisions` | object or null | stable | The initiative's decision log in counts ([`decision-log.md`](decision-log.md)); null when it has none. Open the page with `specfuse pm decisions render`. |
+| `initiatives[].decisions.log` | string | stable | The log folder, relative to the state root (`features/INIT-YYYY-NNNN-decisions`). |
+| `initiatives[].decisions.total` | integer | stable | Decision files in the log, superseded and invalid ones included. |
+| `initiatives[].decisions.current` | integer | stable | Valid decisions not superseded. |
+| `initiatives[].decisions.agent_taken` | integer | stable | Current decisions no human saw (`basis` other than `human-answer`): the ones to review. |
+| `initiatives[].decisions.low_confidence` | integer | stable | Current agent-taken decisions with `confidence: low`. |
+| `initiatives[].decisions.under_review` | integer | stable | Current decisions with an open review. |
+| `initiatives[].decisions.invalid` | integer | stable | Files that fail `specfuse pm decisions check`; not counted above. |
 | `initiatives[].escalations` | list | stable | The unanswered escalations of this initiative (same shape as `escalations[]`). |
 | `escalations` | list | stable | Every unanswered escalation in `inbox/human-escalation/`, whatever its initiative. |
 | `escalations[].file` | string | stable | Inbox file, relative to the state root. |

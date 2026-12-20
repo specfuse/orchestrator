@@ -260,3 +260,117 @@ def test_registries_ignore_the_decision_folders(root):
 
     _write(root, _decision())
     assert [p.name for p in status.registries(root)] == [f"{INIT}.md"]
+
+
+# --- render (part 2) ------------------------------------------------------------------------
+
+def _page_data(page: str) -> dict:
+    blob = re.search(r'<script id="data" type="application/json">(.*?)</script>', page, re.S).group(1)
+    return json.loads(blob.replace("<\\/", "</"))
+
+
+def test_render_embeds_valid_decisions_and_counts_the_rest(root):
+    _write(root, _decision("D-002"))
+    _write(root, _decision("D-001", basis="human-answer", decided_by="human"))
+    _write(root, _decision("D-003", chosen="maybe"))
+    page = decisions.render(root, INIT, "example-org/orchestration")
+    data = _page_data(page)
+    assert [d["id"] for d in data["decisions"]] == ["D-001", "D-002"]
+    assert data["invalid"] == 1
+    assert data["review_repo"] == "example-org/orchestration"
+    assert data["title"] == "Pilot" and "<title>Decisions · INIT-2026-0040 · Pilot</title>" in page
+
+
+def test_render_escapes_markup_and_never_substitutes_twice(root):
+    (root / "features" / f"{INIT}.md").write_text("---\ncorrelation_id: INIT-2026-0040\n---\n# A <b>__DATA__</b>\n")
+    _write(root, _decision(topic="</script><script>alert(1)</script> __TITLE__"))
+    page = decisions.render(root, INIT, None)
+    assert page.count("</script>") == 2  # the data block and the page script, nothing injected
+    assert "A &lt;b&gt;__DATA__&lt;/b&gt;" in page
+    assert _page_data(page)["decisions"][0]["topic"].endswith("__TITLE__")
+
+
+@pytest.mark.parametrize("url, slug", [
+    ("https://github.com/example-org/orchestration.git", "example-org/orchestration"),
+    ("git@github.com:example-org/orchestration.git", "example-org/orchestration"),
+    ("https://github.com/example-org/orch.v2", "example-org/orch.v2"),
+    ("https://gitlab.com/example-org/orchestration.git", None),
+])
+def test_review_repo_comes_from_the_origin_remote(root, url, slug):
+    import subprocess
+
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run(["git", "-C", str(root), "remote", "add", "origin", url], check=True)
+    assert decisions.review_repo(root) == slug
+
+
+def test_review_repo_is_none_without_git(root):
+    assert decisions.review_repo(root) is None
+
+
+def test_cli_render_writes_where_asked_and_nothing_in_the_state_repo(root, tmp_path_factory, capsys):
+    _write(root, _decision())
+    before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    out = tmp_path_factory.mktemp("out") / "page.html"
+    assert cli.main(["decisions", "render", "--initiative", INIT, "--state-root", str(root),
+                     "--out", str(out)]) == 0
+    assert capsys.readouterr().out.strip() == str(out)
+    assert _page_data(out.read_text())["decisions"][0]["id"] == "D-001"
+    assert {p: p.read_bytes() for p in root.rglob("*") if p.is_file()} == before
+
+
+def test_cli_render_to_stdout_and_default_temp_file(root, tmp_path, capsys, monkeypatch):
+    _write(root, _decision())
+    assert decisions.main(["render", "--initiative", INIT, "--state-root", str(root), "--out", "-"]) == 0
+    assert capsys.readouterr().out.startswith("<!DOCTYPE html>")
+    monkeypatch.setattr(decisions.tempfile, "gettempdir", lambda: str(tmp_path))
+    assert decisions.main(["render", "--initiative", INIT, "--state-root", str(root)]) == 0
+    assert (tmp_path / "specfuse-decisions" / f"{INIT}.html").is_file()
+
+
+def test_cli_render_needs_a_log(root):
+    assert decisions.main(["render", "--initiative", "INIT-2026-0041", "--state-root", str(root)]) == 2
+
+
+def test_page_script_parses(root, tmp_path):
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    _write(root, _decision())
+    page = decisions.render(root, INIT, "example-org/orchestration")
+    script = page.rsplit("<script>", 1)[1].split("</script>", 1)[0]
+    js = tmp_path / "page.js"
+    js.write_text(script)
+    r = subprocess.run([node, "--check", str(js)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+
+
+def test_page_renders_headless(root, tmp_path):
+    """Run the page script under node with a minimal DOM stub: bar(), list() and every card()."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    review = {"opened": "2026-12-20", "kind": "change", "channel": "session", "ask": "Why hold it?",
+              "answer": "Dropped on request.", "outcome": "changed", "closed": "2026-12-20"}
+    _write(root, _decision("D-001", status="superseded", superseded_by="D-002", reviews=[review]))
+    _write(root, _decision("D-002", supersedes="D-001", basis="human-answer", decided_by="human",
+                           confidence=None, confidence_why=None, chosen="self", phase=None))
+    _write(root, _decision("D-003", confidence="low", reversible="one-way",
+                           refs=["backend#7", "https://example.org/x", "docs/a.md"]))
+    _write(root, _decision("D-004", chosen="nope"))
+    page = tmp_path / "page.html"
+    page.write_text(decisions.render(root, INIT, "example-org/orchestration"))
+    r = subprocess.run([node, str(REPO / "tests" / "js" / "decisions_page_smoke.js"), str(page)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    out = json.loads(r.stdout)
+    assert out["cards"] == 2  # superseded D-001 hidden by default, D-004 invalid
+    assert out["sum"].startswith("3 decisions (2 current) · 1 taken by agents: 1 low, 0 medium, 0 high")
+    assert "1 you decided" in out["sum"]
+    assert out["warn"].startswith("1 decision file(s) failed the check")

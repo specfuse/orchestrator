@@ -42,6 +42,30 @@ The log is the single place decisions are written. The registry, the goal file a
 PLAN.md link to a decision by id (`D-014`) instead of restating it; restated copies drifted in
 the pilot.
 
+## Reading it
+
+```
+specfuse pm decisions render --initiative INIT-2026-0040            # prints the page's path
+specfuse pm decisions render --initiative INIT-2026-0040 --out -    # the page on stdout
+```
+
+`render` writes one self-contained HTML page (the data is embedded, it opens offline) to a
+file in the temp directory, or to `--out`. It never writes into the orchestration repo: the
+page is generated when someone opens it, not committed. By default it lists the decisions no
+human saw first, least confident first, because those are the ones worth a look; it filters by
+confidence, by who decided, by feature and by status, and searches. Decisions that fail
+`check` are left out and counted in a banner.
+
+**Ask about this** on a decision drafts a clarify or change request. **Copy for the PM
+session** puts it on the clipboard to paste into the PM session, which is where questions
+usually arrive. **File a decision-review issue** opens a prefilled GitHub issue labelled
+`decision-review` in the orchestration repo (its slug comes from the `origin` remote, or
+`--review-repo`), the path for when no session is running.
+
+`specfuse pm status --json` carries each initiative's counts (`decisions`: current, taken by
+agents, low confidence, under review, failing the check); see
+[`status-json.md`](status-json.md).
+
 ## What counts as a decision
 
 Create an entry when someone chose between at least two options a reasonable team could have
