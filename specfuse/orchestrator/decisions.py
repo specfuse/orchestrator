@@ -1,19 +1,22 @@
 # Copyright 2026 Specfuse Contributors
 # Licensed under the Apache License, Version 2.0. See LICENSE.
-"""Initiative decision log: `specfuse pm decisions check | next-id` (#164).
+"""Initiative decision log: `specfuse pm decisions check | next-id | render` (#164).
 
 Each decision is one JSON file, `features/<INIT>-decisions/D-NNN.json`, validated by
 `shared/schemas/decision.schema.json`. This module adds the rules one file cannot express:
 the id matches the file name, option keys are unique and `recommended` / `chosen` name one,
 supersede links resolve both ways, and a decision is `under-review` exactly when one of its
-reviews is open. Read only. Format and process: docs/decision-log.md.
+reviews is open. `render` writes the page (decisions_page.py) to a temp file or `--out`,
+never into the state repo. Format and process: docs/decision-log.md.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import re
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from jsonschema import Draft202012Validator, FormatChecker
@@ -141,6 +144,68 @@ def check(state_root: Path, initiative: str | None = None) -> tuple[int, list[di
     return count, findings
 
 
+def summary(state_root: Path, initiative: str) -> dict | None:
+    """Counts for `specfuse pm status --json`; None when the initiative has no log.
+
+    *current* excludes superseded decisions; *agent_taken*, *low_confidence* and
+    *under_review* count current ones; *invalid* counts files that fail the check.
+    """
+    folder = decision_dir(state_root, initiative)
+    if not folder.is_dir():
+        return None
+    valid, present, findings = load(folder)
+    findings += cross_check(valid, folder, present)
+    invalid = {Path(f["file"]).stem for f in findings} & present
+    current = [d for did, d in valid.items() if did not in invalid and d["status"] != "superseded"]
+    return {
+        "log": folder.relative_to(state_root).as_posix(),
+        "total": len(present),
+        "current": len(current),
+        "agent_taken": sum(d["basis"] != "human-answer" for d in current),
+        "low_confidence": sum(d.get("confidence") == "low" and d["basis"] != "human-answer" for d in current),
+        "under_review": sum(d["status"] == "under-review" for d in current),
+        "invalid": len(invalid),
+    }
+
+
+_REMOTE = re.compile(r"github\.com[:/]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$")
+
+
+def review_repo(state_root: Path) -> str | None:
+    """The orchestration repo's GitHub slug, from its `origin` remote (local git, no network)."""
+    try:
+        url = subprocess.run(["git", "-C", str(state_root), "remote", "get-url", "origin"],
+                             capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = _REMOTE.search(url)
+    return f"{m.group(1)}/{m.group(2)}" if m else None
+
+
+def render(state_root: Path, initiative: str, review: str | None = None) -> str:
+    """The decision page for one initiative. Decisions that fail the check are left out and
+    counted in a banner, so one bad file never hides the rest."""
+    from specfuse.orchestrator import decisions_page, status
+
+    folder = decision_dir(state_root, initiative)
+    valid, present, findings = load(folder)
+    findings += cross_check(valid, folder, present)
+    bad = {Path(f["file"]).stem for f in findings} & present
+    shown = [valid[k] for k in sorted(valid, key=_order) if k not in bad]
+    registry = state_root / "features" / f"{initiative}.md"
+    title = None
+    if registry.is_file():
+        _, body = status.read_registry(registry)
+        title = status._title(body)
+    return decisions_page.render_page(initiative, title, shown,
+                                      review_repo=review or review_repo(state_root),
+                                      invalid=len(bad))
+
+
+def _order(did: str) -> int:
+    return int(did.split("-", 1)[1])
+
+
 def next_id(folder: Path) -> str:
     """The next unused id: one past the highest D-NNN.json in the folder."""
     numbers = [int(m.group(1)) for p in (folder.iterdir() if folder.is_dir() else [])
@@ -151,7 +216,7 @@ def next_id(folder: Path) -> str:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="specfuse pm decisions",
-        description="Initiative decision logs (features/<INIT>-decisions/D-NNN.json). Read only.",
+        description="Initiative decision logs (features/<INIT>-decisions/D-NNN.json). Never writes to the state repo.",
     )
     sub = ap.add_subparsers(dest="command", required=True)
     chk = sub.add_parser("check", help="validate every decision against the schema and the cross-file rules")
@@ -159,7 +224,13 @@ def main(argv: list[str] | None = None) -> int:
     chk.add_argument("--json", action="store_true", help="print the findings as JSON")
     nxt = sub.add_parser("next-id", help="print the next unused decision id for an initiative")
     nxt.add_argument("--initiative", metavar="ID", required=True)
-    for p in (chk, nxt):
+    ren = sub.add_parser("render", help="write the initiative's decision page (self-contained HTML)")
+    ren.add_argument("--initiative", metavar="ID", required=True)
+    ren.add_argument("--out", metavar="PATH",
+                     help="where to write it; '-' for stdout (default: a file in the temp directory)")
+    ren.add_argument("--review-repo", metavar="OWNER/REPO",
+                     help="where decision-review issues go (default: the state root's origin remote)")
+    for p in (chk, nxt, ren):
         p.add_argument("--state-root", metavar="PATH", help="orchestration repo (default: discovered)")
     args = ap.parse_args(argv)
     try:
@@ -176,6 +247,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.initiative and args.initiative not in decision_dirs(state_root):
         sys.stderr.write(f"error: no decision log features/{args.initiative}-decisions/\n")
         return 2
+    if args.command == "render":
+        page = render(state_root, args.initiative, args.review_repo)
+        if args.out == "-":
+            sys.stdout.write(page)
+            return 0
+        out = Path(args.out) if args.out else Path(tempfile.gettempdir()) / "specfuse-decisions" / f"{args.initiative}.html"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(page, encoding="utf-8")
+        print(out)
+        return 0
     count, findings = check(state_root, args.initiative)
     if args.json:
         sys.stdout.write(json.dumps({"decisions": count, "findings": findings}, indent=2) + "\n")

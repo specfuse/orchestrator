@@ -32,7 +32,7 @@ from pathlib import Path
 
 import yaml
 
-from specfuse.orchestrator import locate, paths
+from specfuse.orchestrator import decisions, locate, paths
 
 SCHEMA_VERSION = 1
 TERMINAL_STATES = {"done", "abandoned"}
@@ -262,6 +262,7 @@ def initiative_view(path: Path, state_root: Path, repos_root: Path, *,
         "state_since": state_since(events, init_id, state),
         "next_step": _jsonable(fm.get("next_step")),
         "features": features,
+        "decisions": decisions.summary(state_root, init_id),
         "escalations": [e for e in (escalations or [])
                         if e["correlation_id"] and e["correlation_id"].split("/")[0] == init_id],
     }
@@ -365,6 +366,12 @@ def render_text(status: dict) -> str:
             loc = f["location"]
             where = f"  @ {loc['worktree']}" + ("" if loc["exists"] else " (gone)") if loc else ""
             lines.append(f"  {f['id']} {f['type'] or '?':16} {label:20} deps={deps:10}{where}")
+        dec = init.get("decisions")
+        if dec:
+            extra = "".join(f", {n} {what}" for n, what in ((dec["under_review"], "under review"),
+                                                             (dec["invalid"], "failing the check")) if n)
+            lines.append(f"  decisions: {dec['current']} current, {dec['agent_taken']} taken by agents "
+                         f"({dec['low_confidence']} low confidence){extra}")
         lines.append("")
     if status["escalations"]:
         lines.append("unanswered escalations:")

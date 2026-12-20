@@ -141,6 +141,14 @@ def repo(tmp_path, monkeypatch):
     ]
     (root / "events" / "INIT-2026-0036.jsonl").write_text(
         "\n".join(json.dumps(e) for e in events) + "\n")
+    log = root / "features" / "INIT-2026-0036-decisions"
+    log.mkdir()
+    example = json.loads((Path(__file__).resolve().parent.parent / "shared" / "schemas" / "examples"
+                          / "decision.json").read_text())
+    (log / "D-001.json").write_text(json.dumps({**example, "id": "D-001", "confidence": "low"}))
+    (log / "D-002.json").write_text(json.dumps({**example, "id": "D-002", "basis": "human-answer",
+                                                "decided_by": "human"}))
+    (log / "D-003.json").write_text(json.dumps({**example, "id": "D-003", "chosen": "nope"}))
     return root
 
 
@@ -329,3 +337,21 @@ def test_yaml_dates_become_strings(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("SPECFUSE_ORCH_STATE", raising=False)
     out = _json(root, capsys)
     assert out["initiatives"][0]["next_step"]["updated"] == "2026-12-19"
+
+
+# --------------------------------------------------------------------------- #
+# decision log counts (#164)
+# --------------------------------------------------------------------------- #
+
+def test_decision_counts(repo, capsys):
+    out = _json(repo, capsys, "--all")
+    by_id = {i["id"]: i for i in out["initiatives"]}
+    assert by_id["INIT-2026-0036"]["decisions"] == {
+        "log": "features/INIT-2026-0036-decisions", "total": 3, "current": 2, "agent_taken": 1,
+        "low_confidence": 1, "under_review": 0, "invalid": 1}
+    assert by_id["INIT-2026-0040"]["decisions"] is None
+
+
+def test_decision_counts_in_the_text_view(repo, capsys):
+    _, out = _status(repo, capsys=capsys)
+    assert "decisions: 2 current, 1 taken by agents (1 low confidence), 1 failing the check" in out
