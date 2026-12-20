@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://specfuse.dev/orchestrator/schemas/events/feature_label_changed.schema.json",
+  "title": "feature_label_changed event payload",
+  "$comment": "Authored for #155 (hub brief 2026-12-19, status contract item 5). Additive: a new event type. Deliberately distinct from feature_state_changed, which records initiative state transitions and keeps that meaning.",
+  "description": "One change of a feature issue's `state:*` label, so the time a feature spends in each state is computable. Envelope `correlation_id` is the feature (`INIT-YYYY-NNNN/FNN`), `source: pm`. The poller emits it when it flips a label itself (`observed_via: poller_write`, timestamp = the write), and on each pass records label changes made elsewhere (the loop, the merge watcher, a person) from the issue's GitHub timeline (`observed_via: github_timeline`, envelope timestamp = when GitHub recorded the change). Timeline events are recorded once each; one the poller already wrote is not recorded twice. Because a change is recorded when the poller sees it, the log is not in timestamp order: readers sort by `timestamp`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["feature", "from", "to", "observed_via"],
+  "properties": {
+    "feature": {
+      "type": "string",
+      "description": "The feature, `INIT-YYYY-NNNN/FNN` (duplicated from the envelope for payload self-containment).",
+      "pattern": "^INIT-\\d{4}-\\d{4}/F\\d{2}$"
+    },
+    "from": {
+      "description": "The `state:*` label before the change; null when the issue had none (the first label).",
+      "anyOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/state_label" }
+      ]
+    },
+    "to": {
+      "description": "The `state:*` label after the change.",
+      "$ref": "#/$defs/state_label"
+    },
+    "observed_via": {
+      "type": "string",
+      "description": "`poller_write`: the poller set the label. `github_timeline`: read from the issue's GitHub timeline.",
+      "enum": ["poller_write", "github_timeline"]
+    }
+  },
+  "$defs": {
+    "state_label": {
+      "type": "string",
+      "enum": [
+        "state:pending",
+        "state:ready",
+        "state:in-progress",
+        "state:in-review",
+        "state:blocked-spec",
+        "state:blocked-human",
+        "state:done",
+        "state:abandoned"
+      ]
+    }
+  }
+}
