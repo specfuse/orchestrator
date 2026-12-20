@@ -35,6 +35,7 @@ status question, or trigger one of the PM role's owned transitions.
      blocked (name the unmet `depends_on` target and its actual state).
    - The dependency graph or a single feature's dependency chain.
    - Verification/coverage status for a plan under `plan_review`.
+   - The decisions taken on an initiative: `specfuse pm decisions render --initiative <INIT>` (prints the page's path), or the counts in `specfuse pm status`.
    Resolve every factual claim about target-repo or feature state by inspecting
    the feature issue / registry entry itself at answer time -- the initiative
    registry is not ground truth for target-repo state.

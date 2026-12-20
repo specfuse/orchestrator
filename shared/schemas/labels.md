@@ -45,3 +45,11 @@ Mirror the autonomy levels from §3. The PM agent stamps one at plan approval; t
 | `autonomy:auto` | Agent executes end to end; merge automation gated on §10 | `#bfd4f2` |
 | `autonomy:review` | Agent executes; human approves merge | `#7f8fb0` |
 | `autonomy:supervised` | Agent proposes plan as a comment before writing code | `#3b4252` |
+
+## Orchestration repo labels
+
+On the orchestration repo itself, not on component repos. `specfuse pm decisions init` ensures it (idempotent `gh label create --force`).
+
+| Label | Meaning | Color (hex) |
+|---|---|---|
+| `decision-review` | A question or change request about a logged decision ([`docs/decision-log.md`](../../docs/decision-log.md)) | `#c5def5` |
