@@ -548,6 +548,98 @@ def set_state_label(feat: Feature, new_state: str, dry_run: bool) -> None:
 
 
 # --------------------------------------------------------------------------- #
+# feature label history (#155)
+# --------------------------------------------------------------------------- #
+
+FEATURE_LABEL_CHANGED = "feature_label_changed"
+# A label the poller wrote shows up in the issue timeline a moment later, stamped by
+# GitHub's clock; within this window it is the same change, not a second one.
+_SAME_CHANGE_WINDOW = dt.timedelta(minutes=2)
+
+
+def _parse_ts(ts: str) -> dt.datetime:
+    return dt.datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+
+
+def label_change_event(init: Initiative, fid: str, frm: str | None, to: str, via: str,
+                       version: str, at: str | None = None) -> dict:
+    """A `feature_label_changed` event; *at* (GitHub's time) overrides the envelope timestamp."""
+    cid = f"{init.correlation_id}/{fid}"
+    ev = event_skeleton(cid, FEATURE_LABEL_CHANGED, "pm", version,
+                        {"feature": cid, "from": frm, "to": to, "observed_via": via})
+    if at:
+        ev["timestamp"] = at
+    return ev
+
+
+def flip_state_label(init: Initiative, feat: Feature, new_state: str, dry_run: bool,
+                     version: str) -> None:
+    """Set *feat*'s `state:*` label and record the change (`observed_via: poller_write`)."""
+    old = feat.state_label
+    set_state_label(feat, new_state, dry_run)
+    emit_event(init, label_change_event(init, feat.fid, old, new_state, "poller_write", version),
+               dry_run)
+
+
+def label_timeline(repo: str, number: int) -> list[dict]:
+    """`[{"at", "label"}]`: every `state:*` label GitHub records being added to the issue,
+    oldest first."""
+    proc = subprocess.run(
+        ["gh", "api", "--paginate", f"repos/{repo}/issues/{number}/timeline",
+         "--jq", '.[] | select(.event == "labeled") | select(.label.name | startswith("state:"))'
+                 ' | {at: .created_at, label: .label.name}'],
+        capture_output=True, text=True,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"gh api timeline {repo}#{number} failed: {proc.stderr.strip()}")
+    out = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+    return sorted((x for x in out if x.get("label") in STATE_LABELS), key=lambda x: x["at"])
+
+
+def unrecorded_label_changes(timeline: list[dict], recorded: list[dict]) -> list[dict]:
+    """`[{"at", "from", "to"}]` for timeline label changes no `feature_label_changed` in
+    *recorded* (one feature's) already covers: same `to`, within `_SAME_CHANGE_WINDOW`."""
+    seen = [(_parse_ts(ev["timestamp"]), (ev.get("payload") or {}).get("to")) for ev in recorded]
+    out = []
+    prev: str | None = None
+    for item in timeline:
+        at = _parse_ts(item["at"])
+        if not any(to == item["label"] and abs(at - when) <= _SAME_CHANGE_WINDOW
+                   for when, to in seen):
+            out.append({"at": item["at"], "from": prev, "to": item["label"]})
+        prev = item["label"]
+    return out
+
+
+def reconcile_label_history(init: Initiative, version: str, dry_run: bool,
+                            timeline=label_timeline) -> int:
+    """Record label changes made outside the poller, from each feature issue's timeline.
+
+    Idempotent: a change already recorded (by this or by `flip_state_label`) is skipped.
+    A feature whose timeline cannot be read is reported and skipped; the pass goes on.
+    Returns how many events were emitted (or would be, in dry-run).
+    """
+    events = read_event_log(init)
+    emitted = 0
+    for fid, feat in sorted(init.features.items()):
+        if not (feat.issue_repo and feat.issue_number):
+            continue
+        cid = f"{init.correlation_id}/{fid}"
+        recorded = [ev for ev in events
+                    if ev.get("event_type") == FEATURE_LABEL_CHANGED and ev.get("correlation_id") == cid]
+        try:
+            items = timeline(feat.issue_repo, feat.issue_number)
+        except RuntimeError as exc:
+            print(f"    [warn] {cid}: label history not read: {exc}")
+            continue
+        for change in unrecorded_label_changes(items, recorded):
+            emit_event(init, label_change_event(init, fid, change["from"], change["to"],
+                                                "github_timeline", version, at=change["at"]), dry_run)
+            emitted += 1
+    return emitted
+
+
+# --------------------------------------------------------------------------- #
 # dispatch backend (seam — real impl lands with loop GitHub feature-pick, Track B)
 # --------------------------------------------------------------------------- #
 
@@ -675,6 +767,12 @@ def run_pass(init: Initiative, backend: DispatchBackend, dry_run: bool) -> None:
         deps = ",".join(f.depends_on) or "-"
         print(f"    {fid} {f.state_label or '?':16} deps={deps:12} {loc}")
 
+    # 0. Label history: record state:* changes made elsewhere since the last pass (#155).
+    print("  label history:")
+    n = reconcile_label_history(init, version, dry_run)
+    if not n:
+        print("    (no unrecorded label changes)")
+
     # 1. Dependency recomputation (single-writer pending -> ready)
     print("  recompute:")
     for fid, feat in sorted(init.features.items()):
@@ -688,7 +786,7 @@ def run_pass(init: Initiative, backend: DispatchBackend, dry_run: bool) -> None:
         deps_done = all(is_done(init.features[d]) for d in feat.depends_on)
         if not deps_done:
             continue
-        set_state_label(feat, "state:ready", dry_run)
+        flip_state_label(init, feat, "state:ready", dry_run, version)
         trigger = "no_dep_creation" if not feat.depends_on else "deps_done"
         emit_event(init, event_skeleton(
             f"{init.correlation_id}/{fid}", "task_ready", "pm", version,
