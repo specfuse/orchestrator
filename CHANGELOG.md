@@ -26,6 +26,8 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-20
+
 ### Added
 
 - The PM keeps the decision log (PM agent 1.7.0, new skill `decision-log`): it starts the log at plan approval with the new `specfuse pm decisions init --initiative ID [--no-label] [--review-repo OWNER/REPO]`, which creates `features/<INIT>-decisions/` and ensures the `decision-review` label on the orchestration repo (new in `shared/schemas/labels.md`); records each qualifying decision in the same change that records it elsewhere; carries component agents' PLAN decisions over at gate review; and records every question the human asks about a decision as a review, whether asked in the session or filed as an issue. The poller holds an initiative's `in_progress → done` while one of its decisions is `under-review`, and says so; an initiative without a log is unaffected (#164)
