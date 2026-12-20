@@ -193,7 +193,7 @@ jobs:
           cd orchestrator
           pip install specfuse
           python3 - "$CID" "$INIT" "$PR_URL" "$MERGE_SHA" "$GITHUB_REPOSITORY" "${ISSUE_NUM:-}" <<'PY'
-          import json, sys, datetime, subprocess, pathlib
+          import json, os, sys, datetime, subprocess, pathlib
           cid, init, pr, sha, repo, num = sys.argv[1:7]
           payload = {"pr_url": pr, "merge_commit_sha": sha}
           if num:
@@ -207,7 +207,8 @@ jobs:
               "payload": payload,
           }
           line = json.dumps(ev)
-          tmp = pathlib.Path("/tmp/mw_event.jsonl"); tmp.write_text(line + "\n")
+          tmp = pathlib.Path(os.environ.get("RUNNER_TEMP") or "/tmp") / "mw_event.jsonl"
+          tmp.write_text(line + "\n")
           r = subprocess.run(["specfuse", "validate-event", "--file", str(tmp)],
                              capture_output=True, text=True)
           if r.returncode != 0:
@@ -223,7 +224,12 @@ jobs:
           git add "events/${INIT}.jsonl"
           if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
           git commit -m "event: task_completed ${CID} (merge-watcher)"
-          # Tolerate concurrent merges racing on the event log
+          # Tolerate concurrent merges racing on the event log. The log is append-only, so a
+          # rejected push never needs a merge: drop the local commit, append the same validated
+          # line to the fresh tip, and push again (#162). `git pull --rebase` used to conflict
+          # on the file's last line when another merge appended first.
+          event_file="${RUNNER_TEMP:-/tmp}/mw_event.jsonl"
+          branch=$(git rev-parse --abbrev-ref HEAD)
           pushed=false
           # A push refused by a ruleset or branch protection is not a race: retrying cannot help (#130)
           push_err="${RUNNER_TEMP:-/tmp}/mw_push.err"
@@ -234,7 +240,18 @@ jobs:
               echo "::error::the orchestration repo's default branch refused the push under a ruleset or branch protection rule, so task_completed ${CID} was not delivered. Add the specfuse-merge-watcher GitHub App as a bypass actor on that rule (see shared/ci/README.md)."
               exit 1
             fi
-            echo "push rejected (attempt $attempt) — rebasing"; git pull --rebase --autostash
+            [ "$attempt" = 5 ] && break
+            backoff=${MW_BACKOFF_SECONDS:-2}
+            sleep $(( attempt * backoff + RANDOM % (backoff + 1) ))
+            echo "push rejected (attempt $attempt) — re-appending on the fresh tip"
+            git fetch -q origin "$branch"
+            git reset -q --hard "origin/$branch"
+            if grep -qxF -f "$event_file" "events/${INIT}.jsonl" 2>/dev/null; then
+              pushed=true; echo "already on origin/$branch"; break
+            fi
+            cat "$event_file" >> "events/${INIT}.jsonl"
+            git add "events/${INIT}.jsonl"
+            git commit -q -m "event: task_completed ${CID} (merge-watcher)"
           done
           if [ "$pushed" != true ]; then
             echo "::error::push rejected 5 times; task_completed ${CID} was not delivered"

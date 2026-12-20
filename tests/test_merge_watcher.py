@@ -1,8 +1,9 @@
 # Copyright 2026 Specfuse Contributors
 # Licensed under the Apache License, Version 2.0. See LICENSE.
-"""merge-watcher.yml's push-retry loop must fail the step when no push lands (#92)."""
+"""merge-watcher.yml: push retry (#92, #130, #162), orchestration repo, branch matching."""
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -40,14 +41,21 @@ def _run_loop(tmp_path: Path, push_results: list[int], push_stderr: str = "") ->
         f'  [ "$code" = 0 ] || printf %s "$PUSH_STDERR" >&2\n'
         "  exit $code\n"
         "fi\n"
+        'if [ "$1" = rev-parse ]; then echo main; fi\n'
+        # the remote tip never holds this run's event, so a reset empties the local log again
+        'if [ "$1" = reset ]; then : > events/INIT-2026-0012.jsonl; fi\n'
         "exit 0\n"
     )
     stub.chmod(0o755)
+    (tmp_path / "events").mkdir(exist_ok=True)
+    (tmp_path / "events" / "INIT-2026-0012.jsonl").write_text("")
+    (tmp_path / "mw_event.jsonl").write_text('{"event_type": "task_completed"}\n')
     script = "set -euo pipefail\n" + _push_loop()
     return subprocess.run(
         ["bash", "-c", script],
+        cwd=tmp_path,
         env={"PATH": f"{bindir}:/usr/bin:/bin", "RUNNER_TEMP": str(tmp_path), "CID": "INIT-2026-0012/F08",
-             "PUSH_STDERR": push_stderr},
+             "INIT": "INIT-2026-0012", "MW_BACKOFF_SECONDS": "0", "PUSH_STDERR": push_stderr},
         capture_output=True,
         text=True,
     )
@@ -88,7 +96,7 @@ def test_ruleset_rejection_fails_on_the_first_push_with_the_bypass_fix(tmp_path)
     result = _run_loop(tmp_path, [1, 1, 1, 1, 1], push_stderr=GH013)
     assert result.returncode != 0, result.stdout
     assert _pushes(tmp_path) == 1, "a ruleset rejection was retried as if it were a race"
-    assert "rebasing" not in result.stdout
+    assert "re-appending" not in result.stdout
     assert "bypass" in result.stdout and "INIT-2026-0012/F08" in result.stdout
 
 
@@ -99,7 +107,7 @@ def test_protected_branch_rejection_fails_on_the_first_push(tmp_path):
     assert _pushes(tmp_path) == 1
 
 
-def test_race_rejection_still_rebases_and_retries(tmp_path):
+def test_race_rejection_still_retries(tmp_path):
     err = " ! [rejected] main -> main (fetch first)\n"
     result = _run_loop(tmp_path, [1, 0], push_stderr=err)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -284,3 +292,83 @@ def test_nothing_closes_or_records_unless_the_merge_completes_the_feature():
     assert ids.index("complete") < flip
     for step in _steps()[flip:]:
         assert step["if"] == "steps.complete.outputs.complete == 'true'", step.get("name")
+
+
+# --- #162: concurrent merges racing on the event log ----------------------------------------
+
+def _git(cwd: Path, *args: str) -> str:
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout
+
+
+def _clone(remote: Path, dest: Path) -> Path:
+    _git(remote.parent, "clone", "-q", str(remote), str(dest))
+    _git(dest, "config", "user.name", "t")
+    _git(dest, "config", "user.email", "t@example.invalid")
+    _git(dest, "config", "commit.gpgsign", "false")
+    return dest
+
+
+def _append_commit(clone: Path, line: str) -> None:
+    with (clone / "events" / "INIT-2026-0036.jsonl").open("a") as f:
+        f.write(line + "\n")
+    _git(clone, "add", "events/INIT-2026-0036.jsonl")
+    _git(clone, "commit", "-q", "-m", line)
+
+
+@pytest.fixture
+def raced(tmp_path):
+    """Two watcher checkouts of one orchestration repo; the other merge's event lands first."""
+    if shutil.which("git") is None:
+        pytest.skip("needs git")
+    seed = tmp_path / "seed"
+    seed.mkdir()
+    _git(seed, "init", "-q", "-b", "main")
+    for k, v in (("user.name", "t"), ("user.email", "t@example.invalid"), ("commit.gpgsign", "false")):
+        _git(seed, "config", k, v)
+    (seed / "events").mkdir()
+    (seed / "events" / "INIT-2026-0036.jsonl").write_text('{"n": 0}\n')
+    _git(seed, "add", ".")
+    _git(seed, "commit", "-q", "-m", "seed")
+    remote = tmp_path / "remote.git"
+    _git(tmp_path, "clone", "-q", "--bare", str(seed), str(remote))
+    other, mine = _clone(remote, tmp_path / "other"), _clone(remote, tmp_path / "mine")
+    ours = '{"correlation_id": "INIT-2026-0036/F04"}'
+    theirs = '{"correlation_id": "INIT-2026-0036/F05"}'
+    _append_commit(other, theirs)
+    _append_commit(mine, ours)
+    _git(other, "push", "-q")
+    temp = tmp_path / "runner_temp"
+    temp.mkdir()
+    (temp / "mw_event.jsonl").write_text(ours + "\n")
+    return remote, mine, temp, ours, theirs
+
+
+def _run_real_loop(mine: Path, temp: Path) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["bash", "-c", "set -euo pipefail\n" + _push_loop()],
+        cwd=mine,
+        env={**os.environ, "RUNNER_TEMP": str(temp), "CID": "INIT-2026-0036/F04", "INIT": "INIT-2026-0036",
+             "MW_BACKOFF_SECONDS": "0"},
+        capture_output=True, text=True,
+    )
+
+
+def test_racing_append_lands_both_events_without_a_merge(raced):
+    remote, mine, temp, ours, theirs = raced
+    result = _run_real_loop(mine, temp)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "pushed" in result.stdout.splitlines()
+    log = _git(remote, "show", "main:events/INIT-2026-0036.jsonl").splitlines()
+    assert log == ['{"n": 0}', theirs, ours]
+
+
+def test_event_already_on_the_tip_is_not_appended_twice(raced):
+    remote, mine, temp, ours, theirs = raced
+    # A push that landed but reported failure: the tip already has our line.
+    elsewhere = _clone(remote, remote.parent / "elsewhere")
+    _append_commit(elsewhere, ours)
+    _git(elsewhere, "push", "-q")
+    result = _run_real_loop(mine, temp)
+    assert result.returncode == 0, result.stdout + result.stderr
+    log = _git(remote, "show", "main:events/INIT-2026-0036.jsonl").splitlines()
+    assert log.count(ours) == 1

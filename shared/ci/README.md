@@ -23,7 +23,8 @@ It reacts only *after* a PR is merged, so by definition all required checks have
    no event is recorded (#163).
 3. Flips the feature issue in this repo to `state:done` and closes it (`reason: completed`).
 4. Appends a validated `task_completed` event (`source: merge-watcher`) to the orchestration
-   repo's `events/<INITIATIVE>.jsonl` and pushes it (retries with rebase on concurrent merges).
+   repo's `events/<INITIATIVE>.jsonl` and pushes it. When a concurrent merge pushed first, it
+   re-appends the line to the fresh tip and pushes again (no merge, so no conflict).
 
 The orchestrator poller (`specfuse poller`) picks up from there: it sees the feature done
 (via the `state:done` label / closed issue) and recomputes dependents `pending → ready`.
@@ -73,9 +74,12 @@ else is preserved.
   watcher decides.
 - One feature ⇒ one issue; a feature may merge in several PRs, the last one completing it. Work-unit-level commits squashed onto the feature branch
   carry `Feature: …/FNN/TNN` trailers but the watcher operates at feature granularity.
-- Concurrent merges racing on the same `events/<INITIATIVE>.jsonl` are handled by push-retry
-  with `--rebase`; pathological contention is not (acceptable at current scale). If every
-  retry is rejected the step fails rather than reporting success.
+- Concurrent merges racing on the same `events/<INITIATIVE>.jsonl` are handled without a
+  merge: the log is append-only, so on a rejected push the watcher resets to the fresh tip,
+  appends the same validated line again (once: a line already there counts as delivered) and
+  retries, up to 5 pushes with a growing, jittered pause. `git pull --rebase` used to conflict
+  on the file's last line when two merges landed within seconds (#162). If every retry is
+  rejected the step fails rather than reporting success.
 - The event is pushed straight to the orchestration repo's default branch. A ruleset or
   branch protection rule on that branch refuses the push. That includes an org ruleset that
   requires a workflow to pass, because a direct push can never satisfy it. **Add the
