@@ -263,16 +263,33 @@ def membership_findings(frontmatter: dict, source: str, repo: Path | None) -> tu
     return errors, warnings
 
 
+def needs_human_findings(frontmatter: dict, source: str) -> list[str]:
+    """Warnings for a `next_step` a person owns that does not say, in structure, what they owe.
+
+    `owner: human` with no `needs_human` leaves coordinators parsing prose. A warning for
+    now, so registries written before the field existed keep validating; it becomes an
+    error once they are backfilled.
+    """
+    step = frontmatter.get("next_step")
+    if not isinstance(step, dict) or step.get("owner") != "human" or step.get("needs_human"):
+        return []
+    return [
+        f"{source}: next_step.owner is `human` but next_step.needs_human is missing — "
+        "add `needs_human: [{what, do, level: stops|call, since}]` so coordinators "
+        "need not parse summary/blocking_on (will become an error in a later release)"
+    ]
+
+
 def check(path: Path | str) -> tuple[list[str], list[str]]:
     """(errors, warnings) for a feature file: the schema, then the project's track and theme
-    membership."""
+    membership, then a `next_step` a person owns without `needs_human` (a warning)."""
     path = Path(path)
     validator = load_validator()
     content = read_content_from_file(path)
     frontmatter = extract_frontmatter(content, str(path))
     errors = errors_for(validator, frontmatter, str(path))
     member_errors, warnings = membership_findings(frontmatter, str(path), _orchestration_repo(path))
-    return errors + member_errors, warnings
+    return errors + member_errors, warnings + needs_human_findings(frontmatter, str(path))
 
 
 def validate(path: Path | str) -> list[str]:
@@ -348,6 +365,7 @@ def main() -> int:
         errors = errors_for(validator, frontmatter, source)
         member_errors, warnings = membership_findings(frontmatter, source, _orchestration_repo(None))
         errors += member_errors
+        warnings += needs_human_findings(frontmatter, source)
 
     for warning in warnings:
         sys.stderr.write(f"warning: {warning}\n")

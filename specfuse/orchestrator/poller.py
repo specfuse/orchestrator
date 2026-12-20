@@ -91,6 +91,11 @@ NEXT_STEP_DEFAULTS = {
         "summary": "Review `features/<INIT>-plan.md`; approve via `/plan-approve` (or request edits).",
         "owner": "human",
         "blocking_on": "human approval of plan",
+        "needs_human": [{
+            "what": "Review and approve the initiative plan",
+            "do": "/plan-approve",
+            "level": "stops",
+        }],
     },
     "generating": {
         "summary": "PM session — run `/codegen-run` for the involved repos.",
@@ -104,6 +109,11 @@ NEXT_STEP_DEFAULTS = {
         "summary": "Resolve the open `/inbox/` blocker, then `/initiative-status` back to `in_progress`.",
         "owner": "human",
         "blocking_on": "open inbox file (see most recent human_escalation event payload)",
+        "needs_human": [{
+            "what": "Resolve the open human-escalation inbox file blocking this initiative",
+            "do": "/initiative-status in_progress (after resolving the inbox file)",
+            "level": "stops",
+        }],
     },
 }
 
@@ -277,17 +287,27 @@ def _today_iso() -> str:
     return dt.date.today().isoformat()
 
 
+def _now_utc_iso() -> str:
+    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
 def _default_next_step(to_state: str) -> dict:
     """State-default next_step block for the transitions this poller owns.
 
     The PM skill catalog (initiative-status SKILL §Inputs) is the source of
     record; this function mirrors it so the runtime can satisfy the schema
-    without caller input. Always stamps `updated` to today.
+    without caller input. Always stamps `updated` to today, and each
+    `needs_human` item's `since` to now (UTC) — the moment the poller made the
+    person's action owed.
     """
     base = NEXT_STEP_DEFAULTS.get(to_state)
     if not base:
         raise RuntimeError(f"no default next_step for to_state={to_state!r}")
-    return {**base, "updated": _today_iso()}
+    step = {**base, "updated": _today_iso()}
+    if "needs_human" in base:
+        since = _now_utc_iso()
+        step["needs_human"] = [{**item, "since": since} for item in base["needs_human"]]
+    return step
 
 
 def _validate_frontmatter(path: Path) -> None:
@@ -303,17 +323,31 @@ def _yaml_dump_block(data: dict) -> str:
     PyYAML emits an unquoted date that re-parses as a date object and fails the
     JSON-schema string type check)."""
     out_lines = ["next_step:"]
-    for key in ("summary", "owner", "owner_repo", "blocking_on", "updated"):
+    for key in ("summary", "owner", "owner_repo", "blocking_on", "needs_human", "updated"):
         if key not in data:
             continue
         val = data[key]
         if key == "updated":
             out_lines.append(f'  updated: "{val}"')
+        elif key == "needs_human":
+            out_lines.append("  needs_human:")
+            for item in val:
+                first = True
+                for name in ("what", "do", "level", "since"):
+                    if name not in item:
+                        continue
+                    lead = "    - " if first else "      "
+                    out_lines.append(f'{lead}{name}: "{_yaml_escape(item[name])}"')
+                    first = False
         else:
             # double-quote summaries / blocking_on (may contain colons, backticks)
-            escaped = str(val).replace("\\", "\\\\").replace('"', '\\"')
-            out_lines.append(f'  {key}: "{escaped}"')
+            out_lines.append(f'  {key}: "{_yaml_escape(val)}"')
     return "\n".join(out_lines) + "\n"
+
+
+def _yaml_escape(val: object) -> str:
+    """Escape *val* for a double-quoted YAML scalar."""
+    return str(val).replace("\\", "\\\\").replace('"', '\\"')
 
 
 def _rewrite_registry(path: Path, new_state: str, next_step: dict | None) -> None:
