@@ -495,6 +495,12 @@ def build_parser() -> argparse.ArgumentParser:
              "(--json prints the documented contract, docs/status-json.md)",
         add_help=False,
     )
+    subparsers.add_parser(
+        "decisions",
+        help="initiative decision logs: check validates them, next-id allocates an id "
+             "(docs/decision-log.md)",
+        add_help=False,
+    )
 
     return parser
 
@@ -512,6 +518,10 @@ def main(argv: list[str] | None = None) -> int:
         from specfuse.orchestrator import status
 
         return status.main([*argv[1:], *remainder])
+    if args.command == "decisions":
+        from specfuse.orchestrator import decisions
+
+        return decisions.main([*argv[1:], *remainder])
     return _run_upgrade([*argv[1:], *remainder])
 
 
