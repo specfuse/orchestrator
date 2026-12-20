@@ -830,6 +830,24 @@ def run_pass(init: Initiative, backend: DispatchBackend, dry_run: bool) -> None:
         done_n = sum(1 for f in init.features.values() if is_done(f))
         print(f"    state={cur}; {done_n}/{len(init.features)} features done — no transition")
 
+    # 4. Generated feature-states table (#156): only in registries that carry the markers.
+    refresh_feature_table(init, dry_run)
+
+
+def refresh_feature_table(init: Initiative, dry_run: bool) -> None:
+    """Regenerate the registry's marked feature-states table from the event log and the
+    labels this pass read from GitHub. Never kept by hand; a registry opts in with markers."""
+    from specfuse.orchestrator import status  # status imports nothing from the poller at load
+
+    if init.registry_path is None:
+        return
+    live = {fid: {"state": f.state_label,
+                  "issue": f"{f.issue_repo}#{f.issue_number}" if f.issue_number else None}
+            for fid, f in init.features.items()}
+    if status.update_feature_table(init.registry_path, paths.state_root(), live=live, dry_run=dry_run):
+        print(f"    {'[dry-run] would regenerate' if dry_run else 'regenerated'} "
+              f"feature-states table in {init.registry_path.name}")
+
 
 def find_default_registry() -> Path:
     candidates = sorted((paths.state_root() / "features").glob("INIT-*.md"))

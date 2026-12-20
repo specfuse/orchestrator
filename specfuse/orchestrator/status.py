@@ -18,6 +18,7 @@ Usage:
     specfuse pm status --initiative INIT-2026-0036
     specfuse pm status --all                   # include done / abandoned initiatives
     specfuse pm status --github                # also read live labels from GitHub
+    specfuse pm status --feature-table         # the generated feature-states tables (#156)
 """
 
 from __future__ import annotations
@@ -91,6 +92,13 @@ def _title(body: str) -> str | None:
         if line.startswith("# "):
             return line[2:].strip()
     return None
+
+
+def _relative(path: Path, root: Path) -> str:
+    try:
+        return path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return str(path)
 
 
 def _jsonable(value):
@@ -215,12 +223,16 @@ def _github_labels(fm: dict, path: Path) -> dict[str, dict]:
 
 
 def initiative_view(path: Path, state_root: Path, repos_root: Path, *,
-                    github: bool = False, escalations: list[dict] | None = None) -> dict:
+                    github: bool = False, escalations: list[dict] | None = None,
+                    live: dict[str, dict] | None = None) -> dict:
+    """One initiative's view. *live* (`{fid: {"state", "issue"}}`) overlays labels already
+    read from GitHub, as the poller has them; *github* reads them here instead."""
     fm, body = read_registry(path)
     init_id = fm["correlation_id"]
     events = read_events(state_root, init_id)
     state = fm.get("state")
-    live = _github_labels(fm, path) if github else {}
+    if live is None:
+        live = _github_labels(fm, path) if github else {}
     features = []
     for entry in fm.get("feature_graph") or fm.get("task_graph") or []:
         fid = entry["id"]
@@ -245,7 +257,7 @@ def initiative_view(path: Path, state_root: Path, repos_root: Path, *,
     return {
         "id": init_id,
         "title": _title(body),
-        "registry": path.relative_to(state_root).as_posix(),
+        "registry": _relative(path, state_root),
         "state": state,
         "state_since": state_since(events, init_id, state),
         "next_step": _jsonable(fm.get("next_step")),
@@ -275,6 +287,57 @@ def build_status(state_root: Path, repos_root: Path, *, initiative: str | None =
         "initiatives": views,
         "escalations": escalations,
     }
+
+
+# --------------------------------------------------------------------------- #
+# generated feature-states table (#156)
+# --------------------------------------------------------------------------- #
+
+TABLE_BEGIN = "<!-- specfuse:feature-states:begin -->"
+TABLE_END = "<!-- specfuse:feature-states:end -->"
+_TABLE_RE = re.compile(re.escape(TABLE_BEGIN) + r".*?" + re.escape(TABLE_END), re.DOTALL)
+
+
+def render_feature_table(view: dict) -> str:
+    """The registry's feature-states table for one initiative view, between its markers."""
+    rows = [
+        TABLE_BEGIN,
+        "<!-- Generated from the event log and GitHub labels by the poller "
+        "(`specfuse pm status --feature-table`). Edits inside these markers are overwritten. -->",
+        "",
+        "| Feature | Type | Repo | Issue | State | Since | Depends on |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for f in view["features"]:
+        label = f["label"] or {}
+        state = (label.get("state") or "?").removeprefix("state:")
+        since = (label.get("since") or "-")[:10]
+        rows.append(f"| {f['id']} | {f['type'] or '?'} | {f['assigned_repo'] or '?'} | "
+                    f"{f['issue'] or '-'} | {state} | {since} | {', '.join(f['depends_on']) or '-'} |")
+    rows.append(TABLE_END)
+    return "\n".join(rows)
+
+
+def replace_feature_table(text: str, table: str) -> str | None:
+    """*text* with its marked block replaced by *table*; None when *text* has no markers
+    (a registry opts in by adding them)."""
+    if not _TABLE_RE.search(text):
+        return None
+    return _TABLE_RE.sub(lambda _m: table, text, count=1)
+
+
+def update_feature_table(path: Path, state_root: Path, *, live: dict[str, dict] | None = None,
+                         dry_run: bool = False) -> bool:
+    """Regenerate the marked table in the registry at *path*. Returns whether it changed
+    (or would, in dry-run). Registries without markers are left alone."""
+    text = path.read_text(encoding="utf-8")
+    view = initiative_view(path, state_root, state_root.parent, live=live or {})
+    new = replace_feature_table(text, render_feature_table(view))
+    if new is None or new == text:
+        return False
+    if not dry_run:
+        path.write_text(new, encoding="utf-8")
+    return True
 
 
 # --------------------------------------------------------------------------- #
@@ -325,6 +388,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--all", action="store_true", help="include done and abandoned initiatives")
     ap.add_argument("--github", action="store_true",
                     help="also read live feature labels and issues from GitHub (network)")
+    ap.add_argument("--feature-table", action="store_true",
+                    help="print each initiative's generated feature-states table (markdown)")
     ap.add_argument("--state-root", metavar="PATH", help="orchestration repo (default: discovered)")
     ap.add_argument("--repos-root", metavar="PATH",
                     help="parent of the component checkouts (default: the state root's parent)")
@@ -340,7 +405,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     status = build_status(state_root, repos_root, initiative=args.initiative,
                           include_closed=args.all, github=args.github)
-    if args.json:
+    if args.feature_table:
+        for view in status["initiatives"]:
+            sys.stdout.write(f"## {view['id']}\n\n{render_feature_table(view)}\n\n")
+    elif args.json:
         sys.stdout.write(json.dumps(status, indent=2) + "\n")
     else:
         sys.stdout.write(render_text(status))
