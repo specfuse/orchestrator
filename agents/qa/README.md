@@ -4,7 +4,7 @@ The QA agent authors test plans from validated acceptance criteria, executes the
 
 ## What it does
 
-- Reads a validated feature's acceptance criteria and authors a test plan into `/product/test-plans/FEAT-YYYY-NNNN.md` in the product specs repo.
+- Reads a validated feature's acceptance criteria and authors a test plan into `/product/test-plans/<plan-file>.md` in the product specs repo — the plan's `feature_correlation_id` with `/` replaced by `-` (`INIT-2026-0001/F02` → `INIT-2026-0001-F02.md`).
 - Executes the plan idempotently against the component repo(s) under test and emits structured `qa_execution_completed` or `qa_execution_failed` events keyed on `(task_correlation_id, commit_sha)`.
 - On a qa-execution failure, files a regression artifact via `/inbox/qa-regression/` that spawns a new implementation task — without writing labels or state to the task under test.
 - On a qa-execution repeat failure, escalates `spinning_detected` on the original implementation task via an event, again without any label write.

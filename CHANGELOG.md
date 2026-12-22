@@ -34,6 +34,10 @@ only ever go to Unreleased.
 
 - The coordination-conventions template (template version 2) routes a hand-crafted task by the operation's pillar (`info.x-pillars`, or one implicit pillar), not by its `x-operation` category: the category decides only whether a task exists. A project with several backends can now say where each task goes (#189)
 
+### Fixed
+
+- The QA role, its skills and the plugin's `qa` agent name a test plan the same way: `/product/test-plans/` plus the plan's `feature_correlation_id` with `/` replaced by `-` (`INIT-2026-0001/F02` → `INIT-2026-0001-F02.md`, `INIT-2026-0001` → `INIT-2026-0001.md`, `FEAT-2026-0001` → `FEAT-2026-0001.md`). They had given three different names (`FEAT-YYYY-NNNN.md`, a nested `INIT-…/FNN.md`, one `<initiative-id>.md` per initiative), so `qa-execution` could not find the plan `qa-authoring` wrote (QA agent 1.6.7) (#192)
+
 ## [0.13.1] - 2026-12-21
 
 ### Fixed

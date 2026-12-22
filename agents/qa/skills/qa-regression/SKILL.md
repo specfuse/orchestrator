@@ -32,7 +32,7 @@ Per invocation:
 1. The **triggering event** — either a `qa_execution_failed` or a `qa_execution_completed` line on some feature's event log (object or file pointer, deployment-dependent). Same "skill is a function, trigger is external" posture as [`../../../pm/skills/dependency-recomputation/SKILL.md`](../../../pm/skills/dependency-recomputation/SKILL.md); see §"Trigger — external invocation" below.
 2. The **feature registry** at `/features/<feature_correlation_id>.md` in the orchestration repo — its frontmatter (`correlation_id`, `task_graph`, `involved_repos`) carries the authoritative `depends_on` / `assigned_repo` mapping this skill resolves `implementation_task_correlation_id` against.
 3. The **feature event log** at `/events/<root_correlation_id>.jsonl` — read end-to-end each invocation (no caching) to perform the idempotence and linked-fix-attempt checks.
-4. The **failing test plan** at `/product/test-plans/<feature_correlation_id>.md` in the product specs repo — read on the first-failure path to extract the test's `expected` predicate and `commands` for inclusion in the inbox artifact body.
+4. The **failing test plan** at `/product/test-plans/<plan-file>.md` in the product specs repo (`<plan-file>` is the feature correlation ID with every `/` replaced by `-`, per [`../qa-authoring/SKILL.md`](../qa-authoring/SKILL.md) §"Plan file name": `INIT-2026-0001/F02` → `INIT-2026-0001-F02.md`) — read on the first-failure path to extract the test's `expected` predicate and `commands` for inclusion in the inbox artifact body.
 5. [`../../CLAUDE.md`](../../CLAUDE.md), this skill, and [`/shared/rules/`](../../../../shared/rules/) — reloaded per [`/shared/rules/role-switch-hygiene.md`](../../../../shared/rules/role-switch-hygiene.md).
 
 The skill does **not** read or write to the component repo(s) under test, does **not** open a GitHub issue against the implementation task, and does **not** modify any existing inbox file outside its own writes under `/inbox/qa-regression/` and (on the repeat-failure path) `/inbox/human-escalation/`.
@@ -103,7 +103,7 @@ Entered when the triggering event is a `qa_execution_failed`. For each entry in 
 - **No prior filing** — proceed to 4A.2 (first-failure write).
 - **Prior filing exists** — this is a repeat failure candidate. Jump to Step 4B (repeat-failure path) for this test_id.
 
-**4A.2 — Read the plan file.** Read `/product/test-plans/<feature_correlation_id>.md` in the product specs repo. Parse the YAML frontmatter (the plan schema is governed by [`test-plan.schema.json`](../../../../shared/schemas/test-plan.schema.json); the skill relies on that validation having already been performed by qa-authoring and qa-execution). Locate the test entry whose `test_id` matches the failing one. Capture its `expected`, `commands`, and `covers` fields for the inbox artifact body.
+**4A.2 — Read the plan file.** Read `/product/test-plans/<plan-file>.md` in the product specs repo. Parse the YAML frontmatter (the plan schema is governed by [`test-plan.schema.json`](../../../../shared/schemas/test-plan.schema.json); the skill relies on that validation having already been performed by qa-authoring and qa-execution). Locate the test entry whose `test_id` matches the failing one. Capture its `expected`, `commands`, and `covers` fields for the inbox artifact body.
 
 **4A.3 — Resolve the target repo.** From the feature registry's `task_graph`, read the original implementation task's `assigned_repo` field. That is the repo the spawned regression-fix task will target.
 
@@ -116,7 +116,7 @@ test_id: <test_id>
 regressed_implementation_task_correlation_id: <feature>/<impl_TNN>
 failing_qa_execution_event_ts: <triggering event's timestamp>
 failing_commit_sha: <triggering event's payload.commit_sha>
-test_plan_path: /product/test-plans/<feature_correlation_id>.md
+test_plan_path: /product/test-plans/<correlation_id_feature with every / replaced by ->.md
 target_repo: <assigned_repo from the original impl task>
 ---
 ```
