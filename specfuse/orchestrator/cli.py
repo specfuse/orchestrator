@@ -575,6 +575,12 @@ def build_parser() -> argparse.ArgumentParser:
         add_help=False,
     )
     subparsers.add_parser(
+        "drift",
+        help="generated code against the specs: check reports the generated groups whose "
+             "stamp is behind the specs repo (read only, never fetches)",
+        add_help=False,
+    )
+    subparsers.add_parser(
         "decisions",
         help="initiative decision logs: check validates them, next-id allocates an id "
              "(docs/decision-log.md)",
@@ -601,6 +607,10 @@ def main(argv: list[str] | None = None) -> int:
         from specfuse.orchestrator import handoff
 
         return handoff.main([*argv[1:], *remainder])
+    if args.command == "drift":
+        from specfuse.orchestrator import drift
+
+        return drift.main([*argv[1:], *remainder])
     if args.command == "decisions":
         from specfuse.orchestrator import decisions
 

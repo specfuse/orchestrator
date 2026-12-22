@@ -119,6 +119,17 @@ Open a Claude Code session with `agents/qa/CLAUDE.md` as the role prompt. Tell i
 - **Q4 invariant audit.** During a regression cycle, verify the QA agent files a *new* implementation task — it must not edit the original failing implementation task's labels, state, or body. The retrospective (Phase 4 §"Q4 cross-attribution audit") shows the audit pattern.
 - **First-pass clean is normal.** If qa-execution passes on first pass, that's the happy path. The qa-regression skill is for the unhappy path; you do not need to manufacture a regression to exercise it on every feature.
 
+## Generated code behind the specs
+
+Spec changes that land outside an initiative (fixes, small follow-ups) leave generated code behind with nothing to say so. Fetch the specs clone and the component clones, then:
+
+```sh
+specfuse pm drift check --specs-repo PATH [--specs-ref origin/main] --repo PATH [--repo PATH ...] \
+  [--input PATH ...] [--generator-version X] [--covered-by-open-prs] [--json]
+```
+
+It lists every generated group (`specfuse-stamp.<Group>.json`) of every repo as `current`, `behind` (with the number of changed input files and a few of them, or the generator-version mismatch), `unknown` (its `specsCommit` is not in the specs clone: fetch it) or `covered` (an open PR already changes a stamp). `--input` takes the generator inputs your handoff contract names (spec root, generator project config); without it any specs change counts. Read only, never fetches; only `--covered-by-open-prs` asks GitHub, through `gh`, and a `gh` failure is a warning, not cover. Exit 0 clean, 1 when anything is behind or unknown, 2 on a usage error. See [architecture §9.1](orchestrator-architecture.md#91-generated-code-rules).
+
 ## Inbox handling
 
 The orchestration repo's `/inbox/` has two compartments:
