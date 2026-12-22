@@ -27,14 +27,20 @@ forward to `specfuse.orchestrator.init.main`, the pre-existing
 ownership-manifest-driven substrate installer — a distinct concern (installing
 the orchestrator's substrate into *other* repos) predating this feature.
 
+`init <dir>` and `upgrade <dir>` also install the orchestration repo's own CI,
+`.github/workflows/specfuse-validate.yml` from `shared/ci/orchestration/` (#191): it checks
+the event lines and registry frontmatter a pull request adds. The file is orchestrator-owned
+while it carries the `# specfuse:managed` marker line and is replaced on every run; once the
+operator deletes that line it is theirs and is left alone (`_ORCHESTRATION_WORKFLOWS`).
+
 `upgrade [--dry-run] <dir>` (FEAT-2026-0002/T04, gate 2; options #144) copies the frozen substrate tree
 from the installed wheel (`paths.substrate()`) into the consumer's `shared/`
 mount, overwriting managed files in place. The mount name is derived from
 `_RULES_SENTINEL` so it can never drift out of step with the `.claude/CLAUDE.md`
 `@shared/rules/...` wiring `_write_claude_md` writes in `init`. The consumer's
 user-owned state (`STATE_DIRS` + `roadmap.md`) is never modified: beyond the substrate
-mount and the `.claude/` wiring, `upgrade` only creates the `project/` seed files
-(`_PROJECT_SEEDS`) that are missing, and never modifies one that exists.
+mount, the `.claude/` wiring and the managed workflow, `upgrade` only creates the `project/`
+seed files (`_PROJECT_SEEDS`) that are missing, and never modifies one that exists.
 """
 
 from __future__ import annotations
@@ -165,7 +171,10 @@ this state, pick the step matching the shape from step 2 — this is optional,
 not a precondition for using the loop:
 
 - Dedicated repo: `git init` (if not already done) + `git remote add origin
-  <url>` + push, or `gh repo create` if you want GitHub to host it.
+  <url>` + push, or `gh repo create` if you want GitHub to host it. On GitHub,
+  `.github/workflows/specfuse-validate.yml` then checks the event lines and
+  registry frontmatter each pull request adds; make it a required check if
+  you like (`shared/ci/README.md`).
 - Subdir of an existing repo: commit this directory into that repo's existing
   history — no new remote needed.
 - Local-first: nothing to do; keep working locally for as long as you like.
@@ -363,6 +372,46 @@ def _write_project_seeds(target_dir: Path) -> None:
         dest.write_text(template.read_text(encoding="utf-8"), encoding="utf-8")
 
 
+# The orchestration repo's own CI, from the packaged substrate (`shared/ci/orchestration/`):
+# (workflow name there, path in the orchestration repo). Not the component-repo CI next to it
+# in `shared/ci/` (merge-watcher.yml), which `init --target component` installs elsewhere.
+# Orchestrator-owned while the file holds `_MANAGED_MARKER`: `init` and `upgrade` create it
+# when missing and replace it when it differs. Without the marker, the operator took the file
+# over, and it is left alone (#191).
+_ORCHESTRATION_WORKFLOWS: tuple[tuple[str, str], ...] = (
+    ("specfuse-validate.yml", ".github/workflows/specfuse-validate.yml"),
+)
+_MANAGED_MARKER = "# specfuse:managed"
+
+
+def _workflow_changes(target_dir: Path) -> list[tuple[str, Path, Path]]:
+    """("create" | "update" | "keep", packaged workflow, destination) for each
+    `_ORCHESTRATION_WORKFLOWS` file that is missing, stale, or taken over by the operator."""
+    changes = []
+    for name, rel in _ORCHESTRATION_WORKFLOWS:
+        src, dest = paths.substrate("ci", "orchestration", name), target_dir / rel
+        if not dest.is_file():
+            changes.append(("create", src, dest))
+            continue
+        current = dest.read_text(encoding="utf-8")
+        if not any(line.startswith(_MANAGED_MARKER) for line in current.splitlines()):
+            changes.append(("keep", src, dest))
+        elif current != src.read_text(encoding="utf-8"):
+            changes.append(("update", src, dest))
+    return changes
+
+
+def _write_orchestration_workflows(target_dir: Path) -> None:
+    """Install or refresh the managed workflows; leave alone one without the marker."""
+    for verb, src, dest in _workflow_changes(target_dir):
+        if verb == "keep":
+            print(f"keep: {dest} (no `{_MANAGED_MARKER}` line, so it is yours; "
+                  f"the shipped version is {src.name} under shared/ci/orchestration/)")
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+
+
 def _run_init(argv: list[str]) -> int:
     # `--target`/`--all`/`-h`/`--help` route to the pre-existing substrate
     # installer (specfuse.orchestrator.init); a bare directory is the new
@@ -405,6 +454,7 @@ def _run_init(argv: list[str]) -> int:
     _write_settings_json(target_dir)
     _write_next_steps(target_dir)
     _write_project_seeds(target_dir)
+    _write_orchestration_workflows(target_dir)
     return 0
 
 
@@ -461,11 +511,13 @@ def provision_substrate(target_dir: Path) -> Path:
 
     Writes only under the substrate mount (`target_dir/<mount>`, mount name
     derived from `_RULES_SENTINEL`); never touches `STATE_DIRS` or
-    `roadmap.md`. Returns the mount directory.
+    `roadmap.md`. Stamps the mount with the wheel version, which the
+    `specfuse-validate` workflow installs (#191). Returns the mount directory.
     """
     mount = target_dir / _substrate_mount_name()
     mount.mkdir(parents=True, exist_ok=True)
     _copy_substrate_tree(mount)
+    (mount / _SUBSTRATE_VERSION_STAMP).write_text(__version__, encoding="utf-8")
     return mount
 
 
@@ -483,14 +535,18 @@ def self_provision_if_stale(state_root: Path) -> bool:
     if stamp.is_file() and stamp.read_text(encoding="utf-8").strip() == __version__:
         return False
     provision_substrate(state_root)
-    stamp.write_text(__version__, encoding="utf-8")
     return True
 
 
 def _upgrade_plan(target_dir: Path) -> list[str]:
     """One `would create: <path>` / `would update: <path>` line per file `upgrade` would write."""
-    lines = [f"would {verb}: {path}"
-             for verb, path in _substrate_changes(target_dir / _substrate_mount_name())]
+    mount = target_dir / _substrate_mount_name()
+    lines = [f"would {verb}: {path}" for verb, path in _substrate_changes(mount)]
+    stamp = mount / _SUBSTRATE_VERSION_STAMP
+    if not stamp.is_file():
+        lines.append(f"would create: {stamp}")
+    elif stamp.read_text(encoding="utf-8").strip() != __version__:
+        lines.append(f"would update: {stamp}")
     claude_md = target_dir / ".claude" / "CLAUDE.md"
     if _merged_claude_md(target_dir) is not None:
         lines.append(f"would {'update' if claude_md.exists() else 'create'}: {claude_md}")
@@ -498,6 +554,8 @@ def _upgrade_plan(target_dir: Path) -> list[str]:
     if _merged_settings(target_dir, upgrade=True)[1]:
         lines.append(f"would {'update' if settings.exists() else 'create'}: {settings}")
     lines.extend(f"would create: {dest}" for _template, dest in _missing_project_seeds(target_dir))
+    lines.extend(f"would {verb}: {dest}"
+                 for verb, _src, dest in _workflow_changes(target_dir) if verb != "keep")
     return lines
 
 
@@ -506,8 +564,10 @@ def _run_upgrade(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog=f"{_PROG} upgrade",
         description="Sync the frozen substrate from the installed wheel into an existing "
-                    "orchestration repo's shared/, merge the .claude/ wiring, and create "
-                    "missing project/ seed files (never modifies existing ones).",
+                    "orchestration repo's shared/, merge the .claude/ wiring, create "
+                    "missing project/ seed files (never modifies existing ones), and "
+                    "install or refresh .github/workflows/specfuse-validate.yml (left "
+                    "alone once its `# specfuse:managed` line is deleted).",
     )
     parser.add_argument("--dry-run", action="store_true",
                         help="list the files that would be written; write nothing")
@@ -531,6 +591,7 @@ def _run_upgrade(argv: list[str]) -> int:
     _write_claude_md(target_dir)
     _write_settings_json(target_dir, upgrade=True)
     _write_project_seeds(target_dir)
+    _write_orchestration_workflows(target_dir)
     return 0
 
 
@@ -586,6 +647,12 @@ def build_parser() -> argparse.ArgumentParser:
              "(docs/decision-log.md)",
         add_help=False,
     )
+    subparsers.add_parser(
+        "validate-changes",
+        help="validate the event lines a branch appends and the registry frontmatter it "
+             "changes, against --base (what the specfuse-validate workflow runs)",
+        add_help=False,
+    )
 
     return parser
 
@@ -615,6 +682,10 @@ def main(argv: list[str] | None = None) -> int:
         from specfuse.orchestrator import decisions
 
         return decisions.main([*argv[1:], *remainder])
+    if args.command == "validate-changes":
+        from specfuse.orchestrator import validate_changes
+
+        return validate_changes.main([*argv[1:], *remainder])
     return _run_upgrade([*argv[1:], *remainder])
 
 
