@@ -26,6 +26,11 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- `specfuse pm handoff check` accepts a manifest keyed by `INIT-YYYY-NNNN` (the dossier-only intake path, where the specs side mints first); 0.13.0 rejected every such manifest, at planning entry too. `receive-handoff` stops without minting on one (PM 1.7.3) (#186)
+- The QA skill's cross-component example and its fixture `shared/schemas/examples/qa_execution_completed_manifest.json` no longer pair the key `api` with a random-looking 40-hex SHA, which gitleaks' `generic-api-key` rule reports as a credential in every orchestration repo that provisions `shared/skills/` (QA 1.6.6) (#186)
+
 ## [0.13.0] - 2026-12-21
 
 ### Added

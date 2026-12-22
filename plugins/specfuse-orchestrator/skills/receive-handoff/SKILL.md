@@ -27,6 +27,9 @@ only writer of its own registry.
    - Fetch the specs repo and run `specfuse pm handoff check --manifest <path>`. Any
      finding (missing or blank section, bad header, open §7 blockers, stale) stops the
      receipt before anything is minted; report the findings, repair nothing.
+   - A manifest keyed by `INIT-YYYY-NNNN` came from the dossier-only path, where the specs
+     side already minted the initiative: confirm `/features/<INIT>.md` exists and stop
+     (nothing to mint; escalate if the entry is missing).
    - Mint the next `INIT-{year}-NNNN` from this repo's `/features/` only.
    - Propose `involved_repos` from the manifest's consumer-repo hint and have the operator
      confirm or correct it before anything is written.

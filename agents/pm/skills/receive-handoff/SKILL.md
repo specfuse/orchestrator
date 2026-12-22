@@ -1,4 +1,4 @@
-# PM agent — receive-handoff skill (v0.3)
+# PM agent — receive-handoff skill (v0.4)
 
 ## Purpose
 
@@ -48,9 +48,11 @@ Fetch the specs repo, then:
 specfuse pm handoff check --manifest <path>
 ```
 
-It checks what `project/specs-handoff-contract.md` makes the consumer's job, every time and without judgment: every section present, in order, and not blank (empty is the section's empty marker); a §1 `FEAT-` correlation ID matching the filename and a Source commit; §7 lists no open spec-level blocker; and the manifest is **fresh** (its Source commit is the specs repo's default-branch head, or every commit since touches only the paths the contract exempts).
+It checks what `project/specs-handoff-contract.md` makes the consumer's job, every time and without judgment: every section present, in order, and not blank (empty is the section's empty marker); a §1 correlation ID matching the filename and a Source commit; §7 lists no open spec-level blocker; and the manifest is **fresh** (its Source commit is the specs repo's default-branch head, or every commit since touches only the paths the contract exempts).
 
-Exit `0`: go on. Exit `1`: **STOP before minting** and give the operator the findings. A missing or blank section, or a bad header, goes back to the producer; a stale manifest needs `/prepare-handoff` re-run; open §7 blockers must be resolved in the specs repo first. Do not repair the manifest, infer a missing section, or register "provisionally": no silent re-derivation, and an `INIT-` id is not reusable. Read only: the check writes nothing in either repo.
+**An `INIT-` correlation ID means there is nothing to mint.** The check accepts a manifest keyed by `INIT-YYYY-NNNN`: on the dossier-only intake path the specs side's `initiative-intake` minted the initiative and wrote its registry entry before the manifest existed. Confirm `/features/<that INIT>.md` exists and STOP: this skill does not apply, and the manifest is read at planning entry (`task-decomposition`). If the entry does not exist, escalate: the manifest names an initiative this repo never registered.
+
+Exit `0` on a `FEAT-` manifest: go on. Exit `1`: **STOP before minting** and give the operator the findings. A missing or blank section, or a bad header, goes back to the producer; a stale manifest needs `/prepare-handoff` re-run; open §7 blockers must be resolved in the specs repo first. Do not repair the manifest, infer a missing section, or register "provisionally": no silent re-derivation, and an `INIT-` id is not reusable. Read only: the check writes nothing in either repo.
 
 ### Step 2 — Mint the ordinal
 

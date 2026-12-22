@@ -1,10 +1,12 @@
 # PM agent version
 
-Current version: **1.7.2**
+Current version: **1.7.3**
 
 **Frozen as the Phase 2 baseline on 2026-04-23 (WU 2.15).** Changes during Phase 3+ require architectural justification. Source of record: [`docs/walkthroughs/phase-2/retrospective.md`](../../docs/walkthroughs/phase-2/retrospective.md) §"Phase 2 freeze declaration".
 
 ## Changelog
+
+- `1.7.3` — `specfuse pm handoff check` accepts a manifest keyed by `INIT-YYYY-NNNN` (it required `FEAT-`), and `skills/receive-handoff/SKILL.md` (v0.3 → v0.4) stops without minting on one: on the dossier-only intake path the specs side mints the initiative first and keys the manifest by it, so the entry already exists. **Architectural justification:** both intake paths are legal (feature-frontmatter schema, architecture §5.1), but the 1.7.2 check rejected every manifest from the dossier path, including at planning entry, where it is the PM's own gate. Found running the check over a consuming project's published manifests. No new transition or owner. Patch-level bump.
 
 - `1.7.2` — The PM runs the specs handoff contract's consumer gates mechanically. New `specfuse pm handoff check --manifest PATH` (read only): every section the contract names present, in order and not blank; a §1 `FEAT-` correlation ID matching the filename and a Source commit; no open spec-level blocker in §7; and freshness against the specs repo's default branch, with the contract's exempt paths. `receive-handoff` (v0.2 → v0.3) runs it in a new Step 1b and stops before minting on any finding; `task-decomposition` (v1.2 → v1.3) runs it again at planning entry on an entry with `specs_source`, a finding there being a `spec_level_blocker`. **Architectural justification:** the contract (#173) commits the orchestrator to "no silent re-derivation" and to running the freshness check and the §7 rule "every time, without judgment", at receipt and at planning entry; prose alone left them to judgment, and a stale manifest or one with open blockers could be minted and planned. No new transition or owner: the checks gate transitions the PM already owns. Patch-level bump.
 

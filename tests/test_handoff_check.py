@@ -124,12 +124,21 @@ def test_out_of_order_sections_are_a_finding(specs):
     assert "section_order" in _kinds(manifest)
 
 
-def test_correlation_id_must_be_a_feat_matching_the_filename(specs):
+def test_correlation_id_must_match_the_filename(specs):
     _, manifest = specs
-    manifest.write_text(_manifest_text(cid="INIT-2026-0001", source="HEAD"))
-    assert "header_field" in _kinds(manifest)
     manifest.write_text(_manifest_text(cid="FEAT-2026-0009", source="HEAD"))
     assert "header_field" in _kinds(manifest)
+    manifest.write_text(_manifest_text(cid="T-1", source="HEAD"))
+    assert "header_field" in _kinds(manifest)
+
+
+def test_an_init_keyed_manifest_from_the_dossier_path_is_accepted(specs):
+    repo, _ = specs
+    manifest = repo / "api" / "docs" / "handoffs" / "INIT-2026-0004.md"
+    manifest.write_text(_manifest_text(cid="INIT-2026-0004", source="HEAD"))
+    findings, info = handoff.check(manifest)
+    assert [f.kind for f in findings] == []
+    assert info["correlation_id"] == "INIT-2026-0004"
 
 
 def test_open_blockers_in_section_7_stop_planning(specs):
