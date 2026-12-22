@@ -1,4 +1,4 @@
-# PM agent — receive-handoff skill (v0.4)
+# PM agent — receive-handoff skill (v0.5)
 
 ## Purpose
 
@@ -48,7 +48,7 @@ Fetch the specs repo, then:
 specfuse pm handoff check --manifest <path>
 ```
 
-It checks what `project/specs-handoff-contract.md` makes the consumer's job, every time and without judgment: every section present, in order, and not blank (empty is the section's empty marker); a §1 correlation ID matching the filename and a Source commit; §7 lists no open spec-level blocker; and the manifest is **fresh** (its Source commit is the specs repo's default-branch head, or every commit since touches only the paths the contract exempts).
+It checks what `project/specs-handoff-contract.md` makes the consumer's job, every time and without judgment: every section present, in order, and not blank (empty is the section's empty marker); a §1 correlation ID matching the filename and a Source commit; §7 lists no open spec-level blocker; and the manifest is **fresh** (its Source commit is the specs repo's default-branch head, or every commit since touches none of the contract's `Freshness inputs:`, or, when it names none, only the paths it exempts).
 
 **An `INIT-` correlation ID means there is nothing to mint.** The check accepts a manifest keyed by `INIT-YYYY-NNNN`: on the dossier-only intake path the specs side's `initiative-intake` minted the initiative and wrote its registry entry before the manifest existed. Confirm `/features/<that INIT>.md` exists and STOP: this skill does not apply, and the manifest is read at planning entry (`task-decomposition`). If the entry does not exist, escalate: the manifest names an initiative this repo never registered.
 

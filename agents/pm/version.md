@@ -1,10 +1,12 @@
 # PM agent version
 
-Current version: **1.7.3**
+Current version: **1.7.4**
 
 **Frozen as the Phase 2 baseline on 2026-04-23 (WU 2.15).** Changes during Phase 3+ require architectural justification. Source of record: [`docs/walkthroughs/phase-2/retrospective.md`](../../docs/walkthroughs/phase-2/retrospective.md) §"Phase 2 freeze declaration".
 
 ## Changelog
+
+- `1.7.4` — `specfuse pm handoff check` reads the contract's optional `Freshness inputs:` paragraph: when it is filled in, only commits touching a listed path (a directory, a file, or a glob) make a manifest stale, and the exempt paths are not used. `skills/receive-handoff/SKILL.md` (v0.4 → v0.5) states the rule. **Architectural justification:** a specs repo that also holds agent state and tooling config touched paths outside the exempt list daily, so every manifest read stale and the gate stopped carrying information (#190). A contract without the paragraph behaves exactly as before. No new transition or owner. Patch-level bump.
 
 - `1.7.3` — `specfuse pm handoff check` accepts a manifest keyed by `INIT-YYYY-NNNN` (it required `FEAT-`), and `skills/receive-handoff/SKILL.md` (v0.3 → v0.4) stops without minting on one: on the dossier-only intake path the specs side mints the initiative first and keys the manifest by it, so the entry already exists. **Architectural justification:** both intake paths are legal (feature-frontmatter schema, architecture §5.1), but the 1.7.2 check rejected every manifest from the dossier path, including at planning entry, where it is the PM's own gate. Found running the check over a consuming project's published manifests. No new transition or owner. Patch-level bump.
 
