@@ -43,7 +43,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from specfuse.orchestrator import locate, paths, poller
+from specfuse.orchestrator import herdr, locate, paths, poller
 from specfuse.orchestrator.cli import self_provision_if_stale
 
 try:
@@ -499,7 +499,7 @@ def run_poller(registry: Path, repos_root: Path, dry_run: bool) -> int:
     print(f"\n{'='*60}")
     print("POLLER PASS")
     print(f"{'='*60}")
-    result = subprocess.run(cmd)
+    result = subprocess.run(cmd, env=herdr.child_env())
     return result.returncode
 
 
@@ -518,8 +518,49 @@ def run_loop(repo_path: Path, feature_dir_name: str, dry_run: bool) -> int:
     print(f"\n{'='*60}")
     print(f"LOOP  {repo_path.name} / {feature_dir_name}")
     print(f"{'='*60}")
-    result = subprocess.run(cmd, cwd=str(repo_path))
+    result = subprocess.run(cmd, cwd=str(repo_path), env=herdr.child_env())
     return result.returncode
+
+
+# --------------------------------------------------------------------------- #
+# Herdr (#175)
+# --------------------------------------------------------------------------- #
+
+# Feature statuses whose loop stopped for a person. The runner keeps child drivers quiet
+# (it owns the terminal), so it shows what each would have reported: `blocked` for every
+# stop but completion. Once seen, a stop keeps the initiative blocked until the runner exits.
+STOPPED_STATUSES = {"blocked", "awaiting_review", "awaiting_review_now",
+                    "unarmed", "unarmed_now", "loop_error"}
+
+
+class HerdrLine:
+    """The runner's one line in Herdr: the initiative's state, not the last child's."""
+
+    def __init__(self, registry: Path, state_root: Path, correlation_id: str, dry_run: bool):
+        self.registry = registry
+        self.state_root = state_root
+        self.reporter = herdr.Reporter(correlation_id, active=not dry_run)
+        self.stopped: set[str] = set()
+
+    def note(self, feature_status: dict[str, str]) -> None:
+        self.stopped |= {fid for fid, s in feature_status.items() if s in STOPPED_STATUSES}
+
+    def update(self, feature_status: dict[str, str] | None = None) -> None:
+        """Report while driving: `working`, or `blocked` once anything stopped."""
+        self.note(feature_status or {})
+        state = herdr.initiative_state(self.registry, self.state_root,
+                                       stopped=self.stopped, driving=True)
+        self.reporter.report(state or (herdr.BLOCKED if self.stopped else herdr.WORKING))
+
+    def finish(self, rc: int | None) -> None:
+        """Report the state the runner leaves behind, then hold it if the operator asked."""
+        if rc is None or rc != 0:
+            state = herdr.BLOCKED
+        else:
+            state = herdr.initiative_state(self.registry, self.state_root, stopped=self.stopped)
+        self.reporter.report(state)
+        if rc is not None and herdr.hold_requested():
+            self.reporter.hold()
 
 
 # --------------------------------------------------------------------------- #
@@ -555,9 +596,24 @@ def main() -> int:
     if args.dry_run:
         print("(dry-run mode — no writes)")
 
+    # Own the terminal before any child starts, so the drivers stay quiet in Herdr (#175).
+    herdr.claim()
+    line = HerdrLine(registry, paths.state_root(), correlation_id, args.dry_run)
+    rc = None
+    try:
+        rc = drive(args, registry, repos_root, correlation_id, involved_repos, line)
+        return rc
+    finally:
+        line.finish(rc)
+
+
+def drive(args: argparse.Namespace, registry: Path, repos_root: Path, correlation_id: str,
+          involved_repos: list[str], line: HerdrLine) -> int:
+    """Poller pass + one loop pass per cycle; returns the runner's exit code."""
     # Outer loop: poller + one loop pass per cycle.
     # Exits on any non-clean state; re-run after human intervention.
     while True:
+        line.update()
         # 1. Poller pass — adopt newly-ready impl features, flip pending→ready labels.
         rc = run_poller(registry, repos_root, args.dry_run)
         if rc != 0:
@@ -606,6 +662,7 @@ def main() -> int:
 
             for entry in sorted(impl_by_repo.get(repo_slug, []), key=lambda e: e["id"]):
                 fid = entry["id"]
+                line.update(feature_status)
                 wt_path, wt_status = feature_worktree(repos_root, repo_slug, correlation_id, fid,
                                                       args.dry_run)
                 if wt_path is None:
@@ -702,6 +759,7 @@ def main() -> int:
                 else:
                     feature_status[fid] = "pending"
 
+        line.note(feature_status)
         done_total = sum(1 for s in feature_status.values() if s in ("done", "complete_now"))
         all_impl_done = bool(impl_entries) and done_total == len(impl_entries)
         emit_summary(correlation_id, impl_entries, feature_status, qa_ready,
