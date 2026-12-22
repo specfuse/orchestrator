@@ -4,7 +4,7 @@
 
 ## Purpose
 
-This skill turns a validated feature specification into an executable test plan file at `/product/test-plans/FEAT-YYYY-NNNN.md` in the product specs repo. It is the first skill in the QA pipeline: every downstream QA skill (`qa-execution`, `qa-regression`, `qa-curation`) consumes the plan this one produces. The test plan's machine-readable shape is therefore a **hard internal contract** for Phase 3.
+This skill turns a validated feature specification into an executable test plan file at `/product/test-plans/<plan-file>.md` in the product specs repo (§"Plan file name" below). It is the first skill in the QA pipeline: every downstream QA skill (`qa-execution`, `qa-regression`, `qa-curation`) consumes the plan this one produces. The test plan's machine-readable shape is therefore a **hard internal contract** for Phase 3.
 
 The skill does not run tests, does not file regression artifacts, and does not curate the regression suite. It authors the plan only; its siblings take it from there.
 
@@ -15,7 +15,7 @@ In scope:
 - Reading the feature registry and the product specs listed under `## Related specs` to understand what the feature delivers and which acceptance-criteria fragments need coverage.
 - Enumerating the behaviors a test plan must cover — one test per behavior by default, honoring the feature-scope override on `qa_authoring` cardinality (WU 2.10).
 - Minting stable, kebab-case `test_id`s that `qa-regression` and `qa-curation` downstream can key off.
-- Writing the plan file to `/product/test-plans/FEAT-YYYY-NNNN.md` as YAML frontmatter (validated against the stub schema) plus optional prose.
+- Writing the plan file to `/product/test-plans/<plan-file>.md` as YAML frontmatter (validated against the stub schema) plus optional prose.
 - Validating the plan against [`test-plan.schema.json`](../../../../shared/schemas/test-plan.schema.json) before reporting.
 - Emitting `test_plan_authored` with payload `{plan_path, test_count}` to the feature's event log.
 
@@ -40,11 +40,21 @@ The skill does **not** read the component repos' source at authoring time. The p
 
 ## Outputs
 
-- A test plan file at `/product/test-plans/<feature_correlation_id>.md` in the product specs repo. The file has YAML frontmatter conforming to [`test-plan.schema.json`](../../../../shared/schemas/test-plan.schema.json), optionally followed by a prose body explaining coverage choices.
+- A test plan file at `/product/test-plans/<plan-file>.md` in the product specs repo (§"Plan file name" below). The file has YAML frontmatter conforming to [`test-plan.schema.json`](../../../../shared/schemas/test-plan.schema.json), optionally followed by a prose body explaining coverage choices.
 - A `test_plan_authored` event appended to `/events/<root_correlation_id>.jsonl` in the orchestration repo. Payload shape: `{plan_path, test_count}` per [`events/test_plan_authored.schema.json`](../../../../shared/schemas/events/test_plan_authored.schema.json).
 - Standard QA-task-lifecycle events the skill is responsible for emitting on its own task: `task_started` on pickup and `task_completed` on successful completion (or `task_blocked` on escalation).
 
 No component-repo writes. No `/product/` writes outside `/product/test-plans/`. No label or state writes on any task other than the `qa_authoring` task this instance owns.
+
+### Plan file name
+
+`<plan-file>` is the plan's `feature_correlation_id` with every `/` replaced by `-`; the file is `<plan-file>.md`. The plan is one flat file directly under `/product/test-plans/`, never a nested directory:
+
+- `INIT-2026-0001/F02` (a dispatched feature) → `/product/test-plans/INIT-2026-0001-F02.md`
+- `INIT-2026-0001` (an initiative-wide plan) → `/product/test-plans/INIT-2026-0001.md`
+- `FEAT-2026-0001` (a legacy or component-local feature) → `/product/test-plans/FEAT-2026-0001.md`, unchanged
+
+`qa-execution`, `qa-regression` and `qa-curation` derive the same path from the same ID, and `plan_path` in `test_plan_authored` and `qa_execution_*` is that path. The worked examples below use the legacy `FEAT-` form, whose file name is the ID itself (#192).
 
 ## The authoring procedure
 
@@ -133,7 +143,7 @@ If any check fails and cannot be corrected by re-drafting, escalate `spec_level_
 
 After all checks pass:
 
-1. Write the plan file to `/product/test-plans/<feature_correlation_id>.md` in the product specs repo. The file has two parts:
+1. Write the plan file to `/product/test-plans/<plan-file>.md` in the product specs repo (§"Plan file name": `INIT-2026-0001/F02` → `INIT-2026-0001-F02.md`). The file has two parts:
    - **YAML frontmatter** — the machine-readable plan object, delimited by `---` lines.
    - **Prose body (optional)** — narrative explaining coverage choices, merged behaviors, or notable gaps. Not schema-governed; human-readable only.
    If a plan file already exists for this feature (re-authoring after a spec change), overwrite it. Do not merge — the prior plan is superseded by this authoring pass.
@@ -144,7 +154,7 @@ After all checks pass:
    - `event_type`: `test_plan_authored`.
    - `source`: `qa`.
    - `source_version`: produced by `python3 -m specfuse.orchestrator._version` at emission time — never eye-cached from [`version.md`](../../version.md).
-   - `payload`: `{"plan_path": "/product/test-plans/<feature_correlation_id>.md", "test_count": <length of tests array>}`.
+   - `payload`: `{"plan_path": "/product/test-plans/<plan-file>.md", "test_count": <length of tests array>}`.
 4. Pipe the event through `specfuse validate-event`. Require exit `0` before appending.
 5. Append the event to `/events/<root_correlation_id>.jsonl` in the orchestration repo.
 6. Re-read the appended line and confirm it matches what was constructed.
@@ -199,7 +209,7 @@ A replayed invocation on the same `qa_authoring` task should not produce a dupli
 
 - **Branch-name uniqueness.** The branch `qa-authoring/<task_correlation_id>` is derived from the task correlation ID. A second invocation on the same task finds the branch already present and aborts with "idempotent skip: authoring branch already exists at `<branch>`; PR state = `<gh pr view state>`".
 - **Task-label check.** A second invocation on a task already at `state:in-review` treats the prior invocation as successful and emits nothing further (no duplicate `task_completed`, no duplicate `test_plan_authored` — the per-type schema plus event-log read of the feature's prior `test_plan_authored` event acts as the emission guard, per [`verify-before-report.md`](../../../../shared/rules/verify-before-report.md) §3 idempotence discipline).
-- **Plan-file-already-written branch.** If the plan file at `/product/test-plans/<feature_correlation_id>.md` already exists on `main` with frontmatter matching the current draft, the re-authoring is a no-op; the skill emits `task_completed` with `no_change: true` in a comment on the task issue and does not open a PR.
+- **Plan-file-already-written branch.** If the plan file at `/product/test-plans/<plan-file>.md` already exists on `main` with frontmatter matching the current draft, the re-authoring is a no-op; the skill emits `task_completed` with `no_change: true` in a comment on the task issue and does not open a PR.
 
 ## Verification
 
@@ -215,7 +225,7 @@ Beyond the skill's local checks, the universal checks from [`/shared/rules/verif
 - Re-read the produced artifact (the plan file) after writing (step 7 above).
 - Round-trip the `test_plan_authored` event through `specfuse validate-event` with exit `0`.
 - Confirm `source_version` is produced by `python3 -m specfuse.orchestrator._version qa` at emission time.
-- Confirm the written path (`/product/test-plans/<feature_correlation_id>.md`) is not in [`never-touch.md`](../../../../shared/rules/never-touch.md). It is not; `/product/test-plans/` is explicitly QA-owned per [`../../CLAUDE.md`](../../CLAUDE.md).
+- Confirm the written path (`/product/test-plans/<plan-file>.md`, named per §"Plan file name") is not in [`never-touch.md`](../../../../shared/rules/never-touch.md). It is not; `/product/test-plans/` is explicitly QA-owned per [`../../CLAUDE.md`](../../CLAUDE.md).
 - Confirm every state transition performed is one this role owns on this task type.
 
 Failure handling follows [`verify-before-report.md`](../../../../shared/rules/verify-before-report.md) §3: locally correctable → retry, spinning at 3 cycles → escalate `spinning_detected` on the `qa_authoring` task (not on any implementation task), unrecoverable → escalate `spec_level_blocker`.
@@ -387,7 +397,7 @@ What Phase 4 does **not** change:
 
 When the Specfuse generator emits code scaffolds (Phase 5), it also emits **test plan skeletons** keyed off the OpenAPI/Arazzo surface it generated. The QA agent's role in authoring shifts from "draft from scratch" to "fill in and verify the skeleton". Concretely:
 
-- The generator emits a skeleton plan file at `/product/test-plans/<feature>.md` with `tests[]` entries pre-populated for every generated operation's success and failure paths — `test_id` minted deterministically from the operation's OperationId, `covers` pointing at the OpenAPI response, `commands` and `expected` left as `TODO` placeholders for the QA agent to fill.
+- The generator emits a skeleton plan file at `/product/test-plans/<plan-file>.md` with `tests[]` entries pre-populated for every generated operation's success and failure paths — `test_id` minted deterministically from the operation's OperationId, `covers` pointing at the OpenAPI response, `commands` and `expected` left as `TODO` placeholders for the QA agent to fill.
 - The qa-authoring skill at Phase 5 becomes a **verification + completion** skill: confirm the skeleton's coverage matches the feature's acceptance criteria (same check as Phase 3's step 6), fill in `commands` and `expected` for each skeletal test, and add hand-authored tests for behaviors the skeleton did not enumerate.
 - The `test-plan.schema.json` contract is unchanged. Phase 5 changes **who drafts the first pass** of the tests, not the shape of the artifact.
 
@@ -415,7 +425,7 @@ A plan's `test_id` does not stay confined to this skill's artifact — a downstr
 - It does **not** run the authored plan. Execution is [`../qa-execution/SKILL.md`](../qa-execution/SKILL.md) (WU 3.3).
 - It does **not** file regressions. Regression handling is [`../qa-regression/SKILL.md`](../qa-regression/SKILL.md) (WU 3.4).
 - It does **not** curate the suite. Curation is [`../qa-curation/SKILL.md`](../qa-curation/SKILL.md) (WU 3.5).
-- It does **not** write to any path other than `/product/test-plans/<feature>.md` (product specs repo) and `/events/<root_correlation_id>.jsonl` (orchestration repo). Writes elsewhere belong to other roles; see [`../../CLAUDE.md`](../../CLAUDE.md) §"Output artifacts and where they go".
+- It does **not** write to any path other than `/product/test-plans/<plan-file>.md` (product specs repo) and `/events/<root_correlation_id>.jsonl` (orchestration repo). Writes elsewhere belong to other roles; see [`../../CLAUDE.md`](../../CLAUDE.md) §"Output artifacts and where they go".
 - It does **not** flip labels or state on any task other than its own `qa_authoring` task. See [`../../CLAUDE.md`](../../CLAUDE.md) §"Cross-task regression semantics" — the invariant applies here even though regressions are out of scope for this skill.
 - It does **not** guess. Every escalation point in the procedure is `spec_level_blocker` — the spec or scope information is insufficient, and the human (or specs agent) must resolve it before authoring continues.
 - It does **not** query the Specfuse generator or any Arazzo tooling. Phase 4 and Phase 5 introduce those integrations; v1 is a stub.

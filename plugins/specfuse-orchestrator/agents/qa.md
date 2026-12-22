@@ -10,7 +10,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 # qa -- Orchestrator Agent Definition
 
-Flattened from `agents/qa/CLAUDE.md` (role config v1.6.6, Phase 3 frozen baseline). Preserves
+Flattened from `agents/qa/CLAUDE.md` (role config v1.6.7, Phase 3 frozen baseline). Preserves
 the QA role's behavior for distribution as a Claude Code agent; the canonical, versioned
 source of truth remains `agents/qa/CLAUDE.md` in the orchestrator repo — if this file and
 that one drift, the source under `agents/qa/CLAUDE.md` wins.
@@ -70,8 +70,12 @@ the resolution event (and an escalation-resolved event if the repeat-failure pat
 
 ## Output artifacts
 
-Test plans at `/product/test-plans/<initiative-id>.md`, one plan per initiative, validated
-against the project's test-plan schema before authoring is reported complete. Curated
+Test plans at `/product/test-plans/<plan-file>.md`: the plan's `feature_correlation_id` with
+every `/` replaced by `-` (`INIT-2026-0001/F02` → `INIT-2026-0001-F02.md`, an initiative-wide
+plan `INIT-2026-0001` → `INIT-2026-0001.md`, a legacy `FEAT-2026-0001` → `FEAT-2026-0001.md`),
+one flat file per plan, never a nested directory; authoring writes and execution reads that
+path. One plan per `feature_correlation_id`, validated against the project's test-plan
+schema before authoring is reported complete. Curated
 regression-suite changes landed through reviewable PRs, never destructive inline edits.
 Regression artifacts written to the orchestration repo's QA-regression inbox — the substrate
 that spawns a new implementation task; QA never opens that task issue directly and never sets

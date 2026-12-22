@@ -1,7 +1,7 @@
 <!--
 QA regression inbox file. v0.2.
 
-Written by the QA agent under `/inbox/qa-regression/<FEAT>-<TESTID>.md` in
+Written by the QA agent under `/inbox/qa-regression/<plan-file>-<TESTID>.md` (`<plan-file>`: the feature ID with `/` replaced by `-`) in
 response to the first `qa_execution_failed` event for a given
 `(implementation_task_correlation_id, test_id)` pair. The file is consumed by
 the PM inbox handler (or the human) to spawn a NEW `implementation` task
@@ -36,7 +36,7 @@ test_id: <kebab-case test_id from the plan>
 regressed_implementation_task_correlation_id: <FEAT-YYYY-NNNN/TNN>
 failing_qa_execution_event_ts: <ISO-8601>
 failing_commit_sha: <40-char git SHA>
-test_plan_path: /product/test-plans/<FEAT-YYYY-NNNN>.md
+test_plan_path: /product/test-plans/<correlation_id_feature with every / replaced by ->.md
 target_repo: <owner/repo>
 ---
 

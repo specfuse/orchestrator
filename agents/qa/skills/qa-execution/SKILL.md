@@ -38,7 +38,7 @@ The skill reads, in order:
 1. The `qa_execution` task issue assigned to it. The issue title's task-level correlation ID (`FEAT-YYYY-NNNN/TNN`) carries the feature correlation ID. **Model B:** when the issue is a QA feature (`INIT-YYYY-NNNN/FNN`, labelled `specfuse:qa-feature`) it has no work units — that feature ID is both the feature correlation ID and this run's `task_correlation_id`. Do not invent a `/TNN` segment.
 2. The feature registry at `/features/<feature_correlation_id>.md` — its frontmatter (task graph, `involved_repos`, `assigned_repo` of the qa_execution task).
 3. The feature's event log at `/events/<root_correlation_id>.jsonl` — scanned end-to-end for prior `qa_execution_completed` or `qa_execution_failed` entries matching `(task_correlation_id, manifest_hash)` (falling back to `(task_correlation_id, commit_sha)` when this run has no `stack_manifest`) (step 3 below).
-4. The test plan at `/product/test-plans/<feature_correlation_id>.md` in the product specs repo — its YAML frontmatter validated against [`test-plan.schema.json`](../../../../shared/schemas/test-plan.schema.json) before the per-test loop begins.
+4. The test plan at `/product/test-plans/<plan-file>.md` in the product specs repo (path derived in step 2) — its YAML frontmatter validated against [`test-plan.schema.json`](../../../../shared/schemas/test-plan.schema.json) before the per-test loop begins.
 5. The assigned component repo — its `main` HEAD commit SHA (for the idempotence key and the emitted event), and its current working state (for running the plan's `commands`).
 6. This skill's own file and [`../../CLAUDE.md`](../../CLAUDE.md) — reloaded per [`/shared/rules/role-switch-hygiene.md`](../../../../shared/rules/role-switch-hygiene.md).
 
@@ -64,7 +64,7 @@ Read the feature registry. Locate the qa_execution task's `assigned_repo` field 
 
 Determine `commit_sha`: the `main` HEAD SHA of `<assigned_repo>` at execution time. Use the 40-character full SHA; short SHAs are rejected by the event schemas. On a cross-repo feature, each `qa_execution` task resolves its own `commit_sha` independently (the SHA of its assigned repo only).
 
-Derive the plan path: `/product/test-plans/<feature_correlation_id>.md` in the product specs repo.
+Derive the plan path: `/product/test-plans/<plan-file>.md` in the product specs repo, where `<plan-file>` is the feature correlation ID with every `/` replaced by `-` — the name `qa-authoring` writes the plan under ([`../qa-authoring/SKILL.md`](../qa-authoring/SKILL.md) §"Plan file name"): `INIT-2026-0001/F02` → `INIT-2026-0001-F02.md`, an initiative-wide plan `INIT-2026-0001` → `INIT-2026-0001.md`, a legacy `FEAT-2026-0001` → `FEAT-2026-0001.md`. Never a nested `INIT-2026-0001/F02.md`. Do not search for the plan under another name: if no file exists at the derived path, escalate `spec_level_blocker` with reason "no test plan at `<plan_path>`" (#192).
 
 Read the plan file. Parse the YAML frontmatter and round-trip it against [`test-plan.schema.json`](../../../../shared/schemas/test-plan.schema.json) using `ajv`, Python `jsonschema`, or equivalent. A plan that fails validation is a skill-level contract break — escalate `spec_level_blocker` with reason "plan file at `<plan_path>` fails `test-plan.schema.json` validation"; do **not** attempt to run a malformed plan.
 

@@ -54,7 +54,7 @@ Per invocation, depending on mode:
 ### Drafting mode
 
 - A new branch `qa-curation/<qa_curation_task_correlation_id>` in the product specs repo (e.g. `qa-curation/FEAT-2026-0070-T05`).
-- A PR against the specs repo's `main` branch containing the proposed diffs to one or more `/product/test-plans/FEAT-YYYY-NNNN.md` files. Ready for review (not a draft PR).
+- A PR against the specs repo's `main` branch containing the proposed diffs to one or more `/product/test-plans/<plan-file>.md` files (named per [`../qa-authoring/SKILL.md`](../qa-authoring/SKILL.md) §"Plan file name"). Ready for review (not a draft PR).
 - A PR body formatted as a **curation report**: one section per candidate (accepted or refused), with rationale, evidence, and for consolidation candidates a co-failure table. The curation report is the human's review surface.
 - One GitHub label rotation on the `qa_curation` task issue: `state:in-progress` removed, `state:in-review` added.
 - One `task_started` event (on task pickup) and one `task_completed` event (on successful PR open) on the qa_curation task's feature event log, both with task-level correlation ID. Standard QA-task-lifecycle events per [`../../CLAUDE.md`](../../CLAUDE.md) §"Output artifacts".
@@ -346,7 +346,7 @@ Before returning from any invocation, the skill confirms the following. **The fi
 - The bounded-growth discipline held: the drafting pass scanned at most 50 plan files (recorded in `scan_summary.plans_scanned` on the emitted event). A pass that scanned more is a skill bug and fails this check.
 - Every refused candidate is recorded in `refused_candidates[]` on the emitted payload with a concrete `reason` that quotes the source evidence (filed event timestamp, impl task correlation ID for open-regression refusals; schema validation error for the schema-validation-failed branch). A refusal without a concrete reason fails this check.
 - The `regression_suite_curated` event's envelope `correlation_id` is task-level on the qa_curation task (`FEAT-YYYY-NNNN/TNN` pattern per [`/shared/rules/correlation-ids.md`](../../../../shared/rules/correlation-ids.md)). A feature-level correlation_id fails this check.
-- The event's `payload.affected_feature_correlation_ids[]` contains every feature whose plan file was modified by the merged PR, with no duplicates. Cross-validated against the PR's `gh pr view --json files` output: every changed `/product/test-plans/FEAT-YYYY-NNNN.md` path's FEAT identifier appears in the array.
+- The event's `payload.affected_feature_correlation_ids[]` contains every feature whose plan file was modified by the merged PR, with no duplicates. Cross-validated against the PR's `gh pr view --json files` output: every changed `/product/test-plans/<plan-file>.md` file's `feature_correlation_id` (read from its frontmatter: `INIT-2026-0001-F02.md` holds `INIT-2026-0001/F02`) appears in the array.
 - On every emission path: every event round-trips through `specfuse validate-event` with exit `0` (envelope + per-type payload for `regression_suite_curated`), was appended to the feature event log, and was re-read as a valid JSONL line.
 - `source_version` on the emitted event was produced by `python3 -m specfuse.orchestrator._version` at emission time, not eye-cached from `version.md`.
 - Every file modified on the curation branch is re-read after write; its post-write content matches the intended frontmatter and the test-plan schema validates it.

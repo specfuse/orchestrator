@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from pathlib import Path
 
 import jsonschema
@@ -144,3 +145,79 @@ def test_event_plan_path_matches_test_plan_authored(schema_path):
     executed = json.loads(schema_path.read_text())
     assert (executed["properties"]["plan_path"]["pattern"]
             == authored["properties"]["plan_path"]["pattern"])
+
+
+# The test-plan file name (#192): the plan's feature_correlation_id with every
+# "/" replaced by "-", one flat file under /product/test-plans/.
+PLAN_FILE_NAMES = {
+    "INIT-2026-0001/F02": "INIT-2026-0001-F02.md",
+    "INIT-2026-0001": "INIT-2026-0001.md",
+    "FEAT-2026-0001": "FEAT-2026-0001.md",
+}
+
+# Every surface that states where a QA plan lives: role, skills, plugin agent.
+QA_PLAN_RULE_SURFACES = [
+    REPO_ROOT / "agents" / "qa" / "CLAUDE.md",
+    REPO_ROOT / "agents" / "qa" / "README.md",
+    *sorted((REPO_ROOT / "agents" / "qa" / "skills").glob("*/SKILL.md")),
+    REPO_ROOT / "plugins" / "specfuse-orchestrator" / "agents" / "qa.md",
+]
+
+# The three rules that disagreed before #192.
+STALE_PLAN_PATHS = (
+    "test-plans/FEAT-YYYY-NNNN.md",
+    "test-plans/<feature_correlation_id>.md",
+    "test-plans/<initiative-id>.md",
+    "test-plans/<feature>.md",
+)
+
+
+@pytest.mark.parametrize("feature_correlation_id,file_name", sorted(PLAN_FILE_NAMES.items()))
+def test_plan_file_name_is_correlation_id_with_slashes_dashed(
+    validator, example_plan, feature_correlation_id, file_name
+):
+    """A plan for each ID form validates, and its path is one every QA event accepts (#192)."""
+    assert feature_correlation_id.replace("/", "-") + ".md" == file_name
+    plan = copy.deepcopy(example_plan)
+    plan["feature_correlation_id"] = feature_correlation_id
+    validator.validate(plan)
+    plan_path = f"/product/test-plans/{file_name}"
+    for name in ("test_plan_authored", "qa_execution_completed", "qa_execution_failed"):
+        schema = json.loads((EVENTS_DIR / f"{name}.schema.json").read_text())
+        assert re.fullmatch(schema["properties"]["plan_path"]["pattern"], plan_path), (name, plan_path)
+
+
+@pytest.mark.parametrize("path", QA_PLAN_RULE_SURFACES, ids=lambda p: str(p.relative_to(REPO_ROOT)))
+def test_qa_surfaces_state_one_plan_file_rule(path):
+    """Role, skills and plugin agree on the plan file name; none states a superseded rule (#192)."""
+    text = path.read_text(encoding="utf-8")
+    stale = [rule for rule in STALE_PLAN_PATHS if rule in text]
+    assert not stale, f"{path.relative_to(REPO_ROOT)} still names a plan {stale}; use <plan-file>.md (#192)"
+
+
+@pytest.mark.parametrize("rel", [
+    "agents/qa/CLAUDE.md",
+    "agents/qa/skills/qa-authoring/SKILL.md",
+    "agents/qa/skills/qa-execution/SKILL.md",
+    "plugins/specfuse-orchestrator/agents/qa.md",
+])
+def test_qa_plan_rule_carries_its_examples(rel):
+    """Where the rule is stated, the INIT-…/FNN and initiative-wide examples are given (#192)."""
+    text = (REPO_ROOT / rel).read_text(encoding="utf-8")
+    for feature_correlation_id, file_name in PLAN_FILE_NAMES.items():
+        assert f"`{feature_correlation_id}`" in text and f"{file_name}`" in text, (rel, file_name)
+
+
+def test_regression_inbox_file_takes_the_dashed_feature_id():
+    """#197: the inbox artifact is named like a plan, `/` replaced by `-`, never nested."""
+    import json
+    import re
+    from pathlib import Path
+
+    schema = json.loads((Path(__file__).resolve().parents[1] / "shared" / "schemas" / "events"
+                         / "qa_regression_filed.schema.json").read_text(encoding="utf-8"))
+    pattern = re.compile(schema["properties"]["regression_inbox_file"]["pattern"])
+    assert pattern.match("inbox/qa-regression/INIT-2026-0001-F02-login-fails.md")
+    assert pattern.match("inbox/qa-regression/INIT-2026-0001-login-fails.md")
+    assert pattern.match("inbox/qa-regression/FEAT-2026-0061-export-429.md")
+    assert not pattern.match("inbox/qa-regression/INIT-2026-0001/F02-login-fails.md")

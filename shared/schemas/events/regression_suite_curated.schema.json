@@ -42,7 +42,7 @@
     },
     "affected_feature_correlation_ids": {
       "type": "array",
-      "description": "Feature-level correlation IDs whose `/product/test-plans/FEAT-YYYY-NNNN.md` file was modified by the merged PR. At least one; more than one when a cross-feature consolidation merges tests from multiple plans. A consumer reading this event can locate every plan-file diff via `git log --follow -- product/test-plans/FEAT-YYYY-NNNN.md` scoped to the PR's merge commit.",
+      "description": "Feature-level correlation IDs whose plan file (`/product/test-plans/<plan-file>.md`, the ID with `/` replaced by `-`) was modified by the merged PR. At least one; more than one when a cross-feature consolidation merges tests from multiple plans. A consumer reading this event can locate every plan-file diff via `git log --follow -- product/test-plans/<plan-file>.md` scoped to the PR's merge commit.",
       "minItems": 1,
       "items": {
         "type": "string",

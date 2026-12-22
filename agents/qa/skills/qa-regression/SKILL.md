@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This skill reacts to `qa_execution_failed` and `qa_execution_completed` events on any feature's event log. On a first failure for a given `(implementation_task_correlation_id, test_id)` pair, it files a regression artifact at `/inbox/qa-regression/<FEAT>-<TESTID>.md` — the substrate from which a NEW `implementation` task is spawned against the component repo under test — and emits `qa_regression_filed`. On a repeat failure after a linked fix attempt, it escalates `spinning_detected` on the ORIGINAL implementation task via a `human_escalation` event, without filing a second regression artifact. On a subsequent `qa_execution_completed` that certifies the failing test now passes at a post-dating commit, it emits `qa_regression_resolved`, and — if the regression had been escalated — additionally emits `escalation_resolved` (`resolution_kind: qa_regression_resolved`).
+This skill reacts to `qa_execution_failed` and `qa_execution_completed` events on any feature's event log. On a first failure for a given `(implementation_task_correlation_id, test_id)` pair, it files a regression artifact at `/inbox/qa-regression/<plan-file>-<TESTID>.md` — the substrate from which a NEW `implementation` task is spawned against the component repo under test — and emits `qa_regression_filed`. On a repeat failure after a linked fix attempt, it escalates `spinning_detected` on the ORIGINAL implementation task via a `human_escalation` event, without filing a second regression artifact. On a subsequent `qa_execution_completed` that certifies the failing test now passes at a post-dating commit, it emits `qa_regression_resolved`, and — if the regression had been escalated — additionally emits `escalation_resolved` (`resolution_kind: qa_regression_resolved`).
 
 The skill is the machine-readable implementation of the **Q4 cross-task regression invariant** codified in [`../../CLAUDE.md`](../../CLAUDE.md) §"Cross-task regression semantics": the QA agent never writes labels or state to a task it does not own. The implementation task under test is untouched by every path below; follow-on implementation work flows through the inbox artifact; follow-on escalations flow through the human-escalation inbox.
 
@@ -32,7 +32,7 @@ Per invocation:
 1. The **triggering event** — either a `qa_execution_failed` or a `qa_execution_completed` line on some feature's event log (object or file pointer, deployment-dependent). Same "skill is a function, trigger is external" posture as [`../../../pm/skills/dependency-recomputation/SKILL.md`](../../../pm/skills/dependency-recomputation/SKILL.md); see §"Trigger — external invocation" below.
 2. The **feature registry** at `/features/<feature_correlation_id>.md` in the orchestration repo — its frontmatter (`correlation_id`, `task_graph`, `involved_repos`) carries the authoritative `depends_on` / `assigned_repo` mapping this skill resolves `implementation_task_correlation_id` against.
 3. The **feature event log** at `/events/<root_correlation_id>.jsonl` — read end-to-end each invocation (no caching) to perform the idempotence and linked-fix-attempt checks.
-4. The **failing test plan** at `/product/test-plans/<feature_correlation_id>.md` in the product specs repo — read on the first-failure path to extract the test's `expected` predicate and `commands` for inclusion in the inbox artifact body.
+4. The **failing test plan** at `/product/test-plans/<plan-file>.md` in the product specs repo (`<plan-file>` is the feature correlation ID with every `/` replaced by `-`, per [`../qa-authoring/SKILL.md`](../qa-authoring/SKILL.md) §"Plan file name": `INIT-2026-0001/F02` → `INIT-2026-0001-F02.md`) — read on the first-failure path to extract the test's `expected` predicate and `commands` for inclusion in the inbox artifact body.
 5. [`../../CLAUDE.md`](../../CLAUDE.md), this skill, and [`/shared/rules/`](../../../../shared/rules/) — reloaded per [`/shared/rules/role-switch-hygiene.md`](../../../../shared/rules/role-switch-hygiene.md).
 
 The skill does **not** read or write to the component repo(s) under test, does **not** open a GitHub issue against the implementation task, and does **not** modify any existing inbox file outside its own writes under `/inbox/qa-regression/` and (on the repeat-failure path) `/inbox/human-escalation/`.
@@ -41,7 +41,7 @@ The skill does **not** read or write to the component repo(s) under test, does *
 
 Per invocation, depending on path:
 
-- **First-failure path** — one regression inbox artifact written to `/inbox/qa-regression/<feature_correlation_id>-<test_id>.md`, one `qa_regression_filed` event appended to the feature event log.
+- **First-failure path** — one regression inbox artifact written to `/inbox/qa-regression/<plan-file>-<test_id>.md` (`<plan-file>`: the feature correlation ID with every `/` replaced by `-`, as in [`qa-authoring`](../qa-authoring/SKILL.md) §"Plan file name"; `INIT-2026-0001/F02` → `INIT-2026-0001-F02-<test_id>.md`), one `qa_regression_filed` event appended to the feature event log.
 - **Repeat-failure path** — one `human_escalation` inbox file written to `/inbox/human-escalation/<feature_correlation_id>-<TNN>-qa-regression-spinning.md`, one `human_escalation` event (reason `spinning_detected`, correlation_id task-level on the original implementation task) appended.
 - **Resolution path** — one `qa_regression_resolved` event appended. If the paired regression had been escalated, additionally one `escalation_resolved` event (`resolution_kind: qa_regression_resolved`) appended.
 - **Idempotent-skip paths** — zero writes; the invocation returns cleanly.
@@ -103,11 +103,11 @@ Entered when the triggering event is a `qa_execution_failed`. For each entry in 
 - **No prior filing** — proceed to 4A.2 (first-failure write).
 - **Prior filing exists** — this is a repeat failure candidate. Jump to Step 4B (repeat-failure path) for this test_id.
 
-**4A.2 — Read the plan file.** Read `/product/test-plans/<feature_correlation_id>.md` in the product specs repo. Parse the YAML frontmatter (the plan schema is governed by [`test-plan.schema.json`](../../../../shared/schemas/test-plan.schema.json); the skill relies on that validation having already been performed by qa-authoring and qa-execution). Locate the test entry whose `test_id` matches the failing one. Capture its `expected`, `commands`, and `covers` fields for the inbox artifact body.
+**4A.2 — Read the plan file.** Read `/product/test-plans/<plan-file>.md` in the product specs repo. Parse the YAML frontmatter (the plan schema is governed by [`test-plan.schema.json`](../../../../shared/schemas/test-plan.schema.json); the skill relies on that validation having already been performed by qa-authoring and qa-execution). Locate the test entry whose `test_id` matches the failing one. Capture its `expected`, `commands`, and `covers` fields for the inbox artifact body.
 
 **4A.3 — Resolve the target repo.** From the feature registry's `task_graph`, read the original implementation task's `assigned_repo` field. That is the repo the spawned regression-fix task will target.
 
-**4A.4 — Write the inbox artifact.** Compose the file at `/inbox/qa-regression/<feature_correlation_id>-<test_id>.md` using the [`qa-regression-issue.md`](../../../../shared/templates/qa-regression-issue.md) template (v0.2). Frontmatter fields:
+**4A.4 — Write the inbox artifact.** Compose the file at `/inbox/qa-regression/<plan-file>-<test_id>.md` using the [`qa-regression-issue.md`](../../../../shared/templates/qa-regression-issue.md) template (v0.2). Frontmatter fields:
 
 ```yaml
 ---
@@ -116,7 +116,7 @@ test_id: <test_id>
 regressed_implementation_task_correlation_id: <feature>/<impl_TNN>
 failing_qa_execution_event_ts: <triggering event's timestamp>
 failing_commit_sha: <triggering event's payload.commit_sha>
-test_plan_path: /product/test-plans/<feature_correlation_id>.md
+test_plan_path: /product/test-plans/<correlation_id_feature with every / replaced by ->.md
 target_repo: <assigned_repo from the original impl task>
 ---
 ```
@@ -139,7 +139,7 @@ Re-read the written file and confirm the frontmatter and body match what was com
     "test_id": "<test_id>",
     "failing_qa_execution_event_ts": "<triggering event ts>",
     "failing_commit_sha": "<triggering event payload.commit_sha>",
-    "regression_inbox_file": "inbox/qa-regression/<feature>-<test_id>.md"
+    "regression_inbox_file": "inbox/qa-regression/<plan-file>-<test_id>.md"
   }
 }
 ```
@@ -263,7 +263,7 @@ Before returning from any invocation, the skill confirms the following. **The fi
 - **No write to labels or state on any task other than the QA task itself.** Specifically: no write to labels or state on the ORIGINAL implementation task under test, no write to labels or state on any spawned regression-fix task, no write to labels or state on any other task the QA agent does not own. The skill's writes are confined to (a) files under `/inbox/qa-regression/` and `/inbox/human-escalation/`, (b) event lines appended to `/events/<root_correlation_id>.jsonl`. A review of every write path in this skill confirms no `gh issue edit` or label-mutation call exists on any task-level correlation ID other than the qa_execution task that triggered the invocation, and that qa_execution task's transitions are already owned by [`../qa-execution/SKILL.md`](../qa-execution/SKILL.md), not by this skill.
 - The triggering event's `event_type` was `qa_execution_failed` or `qa_execution_completed` and its payload round-tripped through its per-type schema at parse time.
 - The `implementation_task_correlation_id` resolved in step 3 via the Q4 algorithm is a task ID that appears in the feature registry's `task_graph`, with `type: implementation`.
-- On the first-failure path: the inbox artifact at `inbox/qa-regression/<feature>-<test_id>.md` was written AND re-read AND its frontmatter parses AND its frontmatter fields match the triggering event's payload.
+- On the first-failure path: the inbox artifact at `inbox/qa-regression/<plan-file>-<test_id>.md` was written AND re-read AND its frontmatter parses AND its frontmatter fields match the triggering event's payload.
 - On every emission path: every event round-trips through `specfuse validate-event` with exit `0` (envelope + per-type payload), was appended to the feature event log, and was re-read as a valid JSONL line.
 - `source_version` on every skill-emitted event (`qa_regression_filed`, `qa_regression_resolved`, `human_escalation`, `escalation_resolved`) was produced by `python3 -m specfuse.orchestrator._version` at emission time.
 - No secret-looking value appears in any written payload or inbox file per [`/shared/rules/security-boundaries.md`](../../../../shared/rules/security-boundaries.md) §"Log hygiene" (the `first_signal` carried from the upstream `qa_execution_failed` has already been redacted by qa-execution, but the skill re-checks before inclusion in the inbox body).
