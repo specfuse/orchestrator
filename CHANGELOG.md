@@ -26,6 +26,10 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+### Changed
+
+- The coordination-conventions template (template version 2) routes a hand-crafted task by the operation's pillar (`info.x-pillars`, or one implicit pillar), not by its `x-operation` category: the category decides only whether a task exists. A project with several backends can now say where each task goes (#189)
+
 ## [0.13.1] - 2026-12-21
 
 ### Fixed
