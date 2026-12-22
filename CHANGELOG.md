@@ -26,6 +26,8 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-21
+
 ### Fixed
 
 - `specfuse pm handoff check` accepts a manifest keyed by `INIT-YYYY-NNNN` (the dossier-only intake path, where the specs side mints first); 0.13.0 rejected every such manifest, at planning entry too. `receive-handoff` stops without minting on one (PM 1.7.3) (#186)
