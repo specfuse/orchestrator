@@ -167,3 +167,21 @@ def test_upgrade_dry_run_reports_the_legacy_migration(tmp_path, capsys):
     ))
     assert cli.main(["upgrade", "--dry-run", str(tmp_path)]) == 0
     assert f"would update: {claude_dir / 'settings.json'}" in capsys.readouterr().out
+
+
+def test_upgrade_keeps_a_project_own_legacy_hook_script(tmp_path):
+    """A repo that wrote its own scripts/hooks/deny-specs-edit.py keeps that entry;
+    the shipped hook is added beside it, so the stricter of the two decides."""
+    (tmp_path / "scripts" / "hooks").mkdir(parents=True)
+    (tmp_path / "scripts" / "hooks" / "deny-specs-edit.py").write_text("import sys; sys.exit(0)\n")
+    claude_dir = tmp_path / ".claude"
+    claude_dir.mkdir()
+    (claude_dir / "settings.json").write_text(json.dumps(
+        {"hooks": {"PreToolUse": [cli._LEGACY_DENY_HOOK_ENTRY]}}
+    ))
+
+    assert cli.main(["upgrade", str(tmp_path)]) == 0
+
+    pre_tool_use = json.loads((claude_dir / "settings.json").read_text())["hooks"]["PreToolUse"]
+    assert cli._LEGACY_DENY_HOOK_ENTRY in pre_tool_use
+    assert pre_tool_use.count(cli._DENY_HOOK_ENTRY) == 1
