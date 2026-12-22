@@ -148,6 +148,24 @@ A single feature can have several concurrent sessions: one specs (during draftin
 - **One feature per session.** Multi-feature sessions confuse correlation-ID threading.
 - **Logs are append-only.** `/events/FEAT-YYYY-NNNN.jsonl` is the source of truth for what happened. Do not edit historical events; if a bad event landed, write a corrective event with a clear payload, not a redaction.
 
+## Running the runner and the poller under Herdr
+
+[Herdr](https://herdr.dev) lists which terminals are working, blocked on you or done. `specfuse run` reports one line per feature there; `specfuse runner` and `specfuse poller --interval N` report one line per initiative, named `specfuse-pm:<INIT-ID>`, showing the initiative's state rather than the last child's:
+
+| Herdr | When |
+|---|---|
+| `blocked` | the registry's `next_step.needs_human` has a `level: stops` item; an escalation for the initiative is in `inbox/human-escalation/`; the initiative is in `plan_review` or `blocked`; a decision is `under-review`; a feature is labelled `state:blocked-*`; under the runner, a feature's loop stopped for a person (exit 1 or 2, a gate awaiting review, a crash) |
+| `working` | a feature is `state:in-progress`, the runner is driving (poller passes, worktree setup, a loop), or a `level: call` decision is owed with work going on |
+| `idle` | waiting on something external (PR review, the merge watcher) with nothing owed by a person |
+| `done` | the initiative is `done` or `abandoned` |
+
+- **The runner owns the terminal.** Before it starts any loop it sets `SPECFUSE_HERDR_OWNER` to its own pid, so the drivers it runs report nothing and cannot overwrite its line. A feature that stops keeps the initiative `blocked` until the runner exits, even when the next feature completes.
+- **Holding.** `SPECFUSE_HERDR_HOLD=1` is not passed to the drivers (a held driver would pause the whole runner); the runner holds at its own exit instead, showing its last state until you press Enter.
+- **The poller** reports after every pass of `--interval`, from the labels the pass just read. A one-shot `specfuse poller`, `specfuse pm status` and `specfuse pm decisions` report nothing; nor does `--dry-run`.
+- **Several initiatives.** Each runner or poller drives one initiative, so run each in its own Herdr terminal; the app name tells their lines apart.
+
+The rules are the loop's (see its `running-under-herdr` guide): on when `HC_TERMINAL_ID` is set (`SPECFUSE_HERDR=1` forces it on, `0` off), written to `/dev/tty` and never stdout, nothing without a controlling terminal. Reporting is a view only: it never fails a pass and nothing reads it back. Code: `specfuse/orchestrator/herdr.py`.
+
 ## Known carry items affecting operations
 
 These are documented friction points carried into Phase 5+ that you may encounter on a real project. None block the pipeline; each has a named home.

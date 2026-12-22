@@ -62,7 +62,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from specfuse.orchestrator import ids, paths
+from specfuse.orchestrator import herdr, ids, paths
 from specfuse.orchestrator._version import resolve_agent_version
 from specfuse.orchestrator.cli import self_provision_if_stale
 from specfuse.orchestrator.validate_event import validate as validate_event
@@ -865,6 +865,22 @@ def refresh_feature_table(init: Initiative, dry_run: bool) -> None:
               f"feature-states table in {init.registry_path.name}")
 
 
+def report_to_herdr(registry: Path, init: Initiative | None, reporter: herdr.Reporter | None,
+                    dry_run: bool) -> herdr.Reporter | None:
+    """Show the initiative's state in Herdr after a pass of `--interval` (#175). Uses the
+    labels the pass just read from GitHub when it completed. A view only: never raises."""
+    try:
+        if reporter is None:
+            reporter = herdr.Reporter(parse_frontmatter(registry)["correlation_id"],
+                                      active=not dry_run)
+        labels = ({fid: f.state_label for fid, f in init.features.items() if f.state_label}
+                  if init is not None else None)
+        reporter.report(herdr.initiative_state(registry, paths.state_root(), labels=labels))
+    except Exception:  # noqa: BLE001 — reporting never fails a pass
+        return reporter
+    return reporter
+
+
 def find_default_registry() -> Path:
     candidates = sorted((paths.state_root() / "features").glob("INIT-*.md"))
     candidates = [p for p in candidates if not p.name.endswith(("-plan.md", "-issues-dryrun.md"))]
@@ -896,19 +912,23 @@ def main() -> int:
     backend: DispatchBackend = (LoopDispatch(Path(args.repos_root)) if args.backend == "loop"
                                 else StubDispatch())
 
-    def one() -> None:
+    def one() -> Initiative:
         init = load_initiative(registry)
         print(f"poller pass @ {dt.datetime.now(dt.timezone.utc).isoformat()} "
               f"({registry.name}){' [dry-run]' if args.dry_run else ''}")
         run_pass(init, backend, args.dry_run)
+        return init
 
     if args.interval > 0:
         print(f"polling {registry.name} every {args.interval}s — Ctrl-C to stop")
+        reporter: herdr.Reporter | None = None
         while True:
+            init = None
             try:
-                one()
+                init = one()
             except Exception as e:  # noqa: BLE001 — driver keeps polling on transient errors
                 sys.stderr.write(f"pass error: {e}\n")
+            reporter = report_to_herdr(registry, init, reporter, args.dry_run)
             time.sleep(args.interval)
     else:
         one()
