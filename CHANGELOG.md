@@ -26,6 +26,10 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- `specfuse pm init` seeds the two specs-seam contracts the `specfuse-authoring` kit's `/prepare-handoff` and `handoff-composer` read from the orchestration repo and stop without: `project/specs-handoff-contract.md` (the manifest's eleven sections and their headings, formats and empty markers, the live predicate, the freshness rule, HC-1 to HC-8) and `project/coordination-conventions.md` (§1 to §10, including §2 operation classification, §4 `spec_level_blocker`, §7 async classification and a definition of §10, direction of reference), plus `project/README.md`, from new templates in `shared/templates/` with `TODO(project):` markers for project decisions. `specfuse pm upgrade` creates any of the three that is missing and never overwrites one (`--dry-run` lists it as `would create:`), so an existing orchestration repo gets them by upgrading; the current templates land in `shared/templates/` to diff against. The onboarding agent (0.2.0) and `/onboard` gain the step that fills the markers in (#173)
+
 ### Fixed
 
 - `specfuse pm init` and `pm upgrade` no longer wire a `deny-specs-edit` hook whose script does not exist, which blocked every edit in the orchestration repo: the script now ships in the substrate as `shared/hooks/deny-specs-edit.py` (refuses writes under a sibling repo's `/product/` except `/product/test-plans/`), `pm init` provisions the substrate, the hook allows the call with a warning if the script is missing, and `pm upgrade` replaces the old hook entry (#172)

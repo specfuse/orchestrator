@@ -1,10 +1,28 @@
 # Onboarding agent version
 
-Current version: **0.1.1**
+Current version: **0.2.0**
 
 **Phase 4.5 interlude — pre-real-project draft.** Skills are v0.1 working drafts intended to be exercised against a real project (greenfield or brownfield) and hardened based on what surfaces. Not frozen; expect changes.
 
 ## Changelog
+
+### 0.2.0 — 2026-12-21 (specs-seam contracts, #173)
+
+New responsibility and procedural step: fill in the project-specific placeholders of the
+two specs-seam contracts `specfuse pm init` now seeds in `/project/`
+(`specs-handoff-contract.md`, `coordination-conventions.md`, from
+`shared/templates/`). `repo-inventory` gains Step 4 (walk the `TODO(project):` markers
+with the human once the product reference repo is known; never renumber the sections
+the authoring kit cites); its verification and event steps become 5 and 6.
+`bootstrap-greenfield`'s checklist gains the matching Phase 3 item. The `/onboard` skill
+and the flattened plugin agent carry the same step.
+
+**Justification.** The authoring kit's `/prepare-handoff` and `handoff-composer` read both
+files from the orchestration repo and stop when they are absent, and say onboarding writes
+them; nothing did, so every project hand-wrote stand-ins that could drift from what the
+producer reads. Minor bump: a new procedural step and output surface, no change to an
+existing artifact's shape. The role is not frozen (Phase 4.5 draft), so no freeze
+exception is needed.
 
 ### 0.1.1 — 2026-08-08 (suite command migration)
 

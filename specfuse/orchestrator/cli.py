@@ -11,8 +11,11 @@ read from a path in the orchestrator source tree) so it ships with the wheel.
 add-if-absent), provisions the substrate under `shared/` (the rules CLAUDE.md
 loads and `shared/hooks/deny-specs-edit.py`, which the hook runs; #172), and
 writes `project/NEXT_STEPS.md` — the remainder of the
-`scripts/setup.sh` replacement. `gh repo create` and the interactive org/repo
-prompts stay out of scope (operator-run or a later flag).
+`scripts/setup.sh` replacement. It also seeds `project/README.md` and the two
+specs-seam contracts the authoring kit reads, `project/specs-handoff-contract.md`
+and `project/coordination-conventions.md`, from the packaged templates under
+`paths.substrate("templates")` (#173). `gh repo create` and the interactive
+org/repo prompts stay out of scope (operator-run or a later flag).
 
 `init` is local-first (FEAT-2026-0001/T01): it does NOT run `git init` unless
 `--git` is passed, and even then it skips `git init` when `<dir>` already sits
@@ -29,8 +32,9 @@ from the installed wheel (`paths.substrate()`) into the consumer's `shared/`
 mount, overwriting managed files in place. The mount name is derived from
 `_RULES_SENTINEL` so it can never drift out of step with the `.claude/CLAUDE.md`
 `@shared/rules/...` wiring `_write_claude_md` writes in `init`. The consumer's
-user-owned state dirs (`STATE_DIRS` + `roadmap.md`) are never touched — `upgrade`
-writes only under the substrate mount.
+user-owned state (`STATE_DIRS` + `roadmap.md`) is never modified: beyond the substrate
+mount and the `.claude/` wiring, `upgrade` only creates the `project/` seed files
+(`_PROJECT_SEEDS`) that are missing, and never modifies one that exists.
 """
 
 from __future__ import annotations
@@ -142,6 +146,15 @@ shapes fits, now or later:
 Open a Claude Code session at this repo and run `/onboard` — the onboarding
 agent inventories your repos and drafts a bootstrap checklist or integration
 plan.
+
+It also walks the two specs-seam contracts `init` seeded in `project/`:
+`specs-handoff-contract.md` (what a handoff manifest from your specs repo must
+contain) and `coordination-conventions.md` (the classification, blocker and
+direction-of-reference rules at that seam). Both come from the orchestrator's
+templates with `TODO(project):` markers where your project must decide
+something. The specs repo's authoring kit (`/prepare-handoff`) reads both from
+here and stops when either is missing, so fill them in before your first
+handoff.
 
 ## 4. Publish, whenever you're ready (optional)
 
@@ -318,6 +331,31 @@ def _write_next_steps(target_dir: Path) -> None:
     )
 
 
+# `project/` seed files copied from the packaged templates (`paths.substrate("templates", ...)`):
+# (template name, path under `project/`). Operator-owned once written: `init` and
+# `upgrade` create a missing one and never overwrite one that exists (#173).
+_PROJECT_SEEDS: tuple[tuple[str, str], ...] = (
+    ("project-README.md", "README.md"),
+    ("specs-handoff-contract.md", "specs-handoff-contract.md"),
+    ("coordination-conventions.md", "coordination-conventions.md"),
+)
+
+
+def _missing_project_seeds(target_dir: Path) -> list[tuple[Path, Path]]:
+    """(packaged template, destination) for each `_PROJECT_SEEDS` file absent under `project/`."""
+    project_dir = target_dir / "project"
+    return [(paths.substrate("templates", template), project_dir / name)
+            for template, name in _PROJECT_SEEDS
+            if not (project_dir / name).exists()]
+
+
+def _write_project_seeds(target_dir: Path) -> None:
+    """Seed `project/` from the packaged templates. Add-if-absent: never overwrites."""
+    for template, dest in _missing_project_seeds(target_dir):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(template.read_text(encoding="utf-8"), encoding="utf-8")
+
+
 def _run_init(argv: list[str]) -> int:
     # `--target`/`--all`/`-h`/`--help` route to the pre-existing substrate
     # installer (specfuse.orchestrator.init); a bare directory is the new
@@ -359,6 +397,7 @@ def _run_init(argv: list[str]) -> int:
     _write_claude_md(target_dir)
     _write_settings_json(target_dir)
     _write_next_steps(target_dir)
+    _write_project_seeds(target_dir)
     return 0
 
 
@@ -451,6 +490,7 @@ def _upgrade_plan(target_dir: Path) -> list[str]:
     settings = target_dir / ".claude" / "settings.json"
     if _merged_settings(target_dir, upgrade=True)[1]:
         lines.append(f"would {'update' if settings.exists() else 'create'}: {settings}")
+    lines.extend(f"would create: {dest}" for _template, dest in _missing_project_seeds(target_dir))
     return lines
 
 
@@ -459,7 +499,8 @@ def _run_upgrade(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog=f"{_PROG} upgrade",
         description="Sync the frozen substrate from the installed wheel into an existing "
-                    "orchestration repo's shared/, and merge the .claude/ wiring.",
+                    "orchestration repo's shared/, merge the .claude/ wiring, and create "
+                    "missing project/ seed files (never modifies existing ones).",
     )
     parser.add_argument("--dry-run", action="store_true",
                         help="list the files that would be written; write nothing")
@@ -482,6 +523,7 @@ def _run_upgrade(argv: list[str]) -> int:
     provision_substrate(target_dir)
     _write_claude_md(target_dir)
     _write_settings_json(target_dir, upgrade=True)
+    _write_project_seeds(target_dir)
     return 0
 
 

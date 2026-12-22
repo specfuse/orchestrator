@@ -1,4 +1,4 @@
-# SKILL: repo-inventory — v0.1.0
+# SKILL: repo-inventory — v0.2.0
 
 Inventory the project's repositories: for each one involved in the product, produce a durable readiness assessment under `/project/repos/<repo-slug>.md`, and maintain a top-level summary at `/project/manifest.md`.
 
@@ -63,13 +63,28 @@ After every inventory file is produced (or on incremental updates), append/updat
 
 Confirm the manifest's repo list matches the set of files under `/project/repos/`.
 
-### Step 4 — Verification
+### Step 4 — Fill in the specs-seam contracts
+
+`specfuse pm init` seeds two contracts in `/project/` from the orchestrator's templates: `specs-handoff-contract.md` (what a handoff manifest from the specs repo must contain: eleven sections, formats, freshness, HC-1 to HC-8) and `coordination-conventions.md` (§1 to §10: operation and async classification, `spec_level_blocker`, direction of reference, and the rest). The specs repo's `specfuse-authoring` kit (`/prepare-handoff`, `handoff-composer`) reads both from this repo and stops when either is missing. If one is missing (an orchestration repo scaffolded before these seeds existed), run `specfuse pm upgrade <this repo>`: it creates them and overwrites nothing.
+
+Once the product reference repo is known (Step 1) and walked:
+
+1. List the open decisions: `grep -n "TODO(project)" project/specs-handoff-contract.md project/coordination-conventions.md`.
+2. For each marker, propose an answer from what the walk showed (the specs repo's layout, its spec root, its handbooks, the generator project file, which component repo hosts workers) and confirm it with the human. Replace the marker with the decision, or with "not applicable" and a reason.
+3. **Do not renumber or rename sections**, and do not change the manifest headings in the contract: the authoring kit finds them by number and by name. A project rule that fits no section goes into the closest one, or is proposed upstream (conventions §9).
+4. Do not weaken the generic rules (§2, §4, §7, §10, HC-1 to HC-8) to fit a gap the walk found. A spec repo that does not yet satisfy them gets an onboarding action in its plan, not a softer contract.
+5. Bump each file's **Project revision** line.
+
+A greenfield project with no specs repo yet leaves the markers in place and records "fill in the specs-seam contracts" as an open item in the bootstrap checklist.
+
+### Step 5 — Verification
 
 - Re-read the manifest and every inventory file produced this session.
 - For each inventory file, confirm the orchestrator-readiness checklist has concrete answers (no "TBD" placeholders).
 - Confirm the manifest's repo list and the actual `/project/repos/` directory contents agree.
+- When Step 4 ran: re-read both contracts, confirm `grep "TODO(project)"` finds none, and confirm the section headings still match the templates in `shared/templates/`.
 
-### Step 5 — Optional event emission
+### Step 6 — Optional event emission
 
 If this is a major inventory pass (initial onboarding or substantial revision), append an `onboarding_artifact_produced` event to a project-level event log at `/events/PROJ-<slug>.jsonl` (synthetic correlation ID `PROJ-<slug>`). Envelope-only validation at v0.1; per-type schema is a future addition. Skip for incremental single-repo updates.
 

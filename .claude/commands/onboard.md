@@ -18,4 +18,6 @@ Determine which skill the situation calls for. Ask **one** disambiguating questi
 
 Read the chosen skill's `SKILL.md` start to finish before acting. Follow its procedure step by step. Re-read produced artifacts before reporting completion.
 
-If `project/` is currently empty (just the README), this is the first onboarding session for the project — say so and proceed accordingly. If artifacts already exist, read them first before deciding what to update vs. create fresh.
+If `project/` holds only what `specfuse pm init` seeded (the README, `NEXT_STEPS.md` and the two specs-seam contracts), this is the first onboarding session for the project — say so and proceed accordingly. If artifacts already exist, read them first before deciding what to update vs. create fresh.
+
+Whichever path runs, the two specs-seam contracts `specfuse pm init` seeded — `project/specs-handoff-contract.md` and `project/coordination-conventions.md` — need their `TODO(project):` markers filled in before the specs repo's first `/prepare-handoff`, which reads both and stops when either is missing. `agents/onboarding/skills/repo-inventory/SKILL.md` Step 4 walks them once the product reference repo is known.

@@ -1,4 +1,4 @@
-# SKILL: bootstrap-greenfield — v0.1.0
+# SKILL: bootstrap-greenfield — v0.1.1
 
 For a greenfield project (one with no pre-existing code, specs, or in-flight features), draft a setup checklist at `/project/bootstrap-checklist.md`. The checklist guides the operator from "I have an idea for a new product" to "the orchestrator is wired and ready for feature 1."
 
@@ -106,6 +106,7 @@ Append an `onboarding_artifact_produced` event to `/events/PROJ-<slug>.jsonl` fo
 - [ ] Add a root README explaining the split.
 - [ ] (Recommended) Establish the convention that product brainstorming and design-discussion notes also live under `/product/` (e.g., `/product/discovery/`) — that is where the team's product habit funnels into the specs agent's feature-intake.
 - [ ] Update the orchestration repo's `/project/manifest.md` with the product reference repo location.
+- [ ] Fill in the specs-seam contracts `specfuse pm init` seeded: `/project/specs-handoff-contract.md` and `/project/coordination-conventions.md` (`grep -n "TODO(project)"` lists the decisions; `repo-inventory` Step 4 walks them). The specs repo's `/prepare-handoff` reads both and stops when either is missing.
 
 ## Phase 4 — Component repo creation
 

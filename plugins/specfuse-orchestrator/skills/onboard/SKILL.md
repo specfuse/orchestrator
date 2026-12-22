@@ -49,10 +49,28 @@ onboarding existing repos (brownfield) or scaffolding a fresh project
    success alone), and keep the manifest, per-repo files, and integration plan
    referencing the same set of repos with consistent identifiers.
 
-4. If `project/` is currently empty (just the README), this is the first
+4. If `project/` holds only what `specfuse pm init` seeded (the README,
+   `NEXT_STEPS.md` and the two contracts), this is the first
    onboarding session for the project -- say so and proceed accordingly. If
    artifacts already exist, read them first before deciding what to update vs.
    create fresh.
+
+5. **Fill in the specs-seam contracts.** `specfuse pm init` seeds
+   `project/specs-handoff-contract.md` and `project/coordination-conventions.md` from
+   the orchestrator's templates; the specs repo's `specfuse-authoring` kit
+   (`/prepare-handoff`, `handoff-composer`) reads both from this repo and stops when
+   either is missing. If one is missing, have the human run
+   `specfuse pm upgrade <this repo>`: it creates the missing seeds and overwrites
+   nothing. Once the product reference repo is known and walked, list the open
+   decisions with `grep -n "TODO(project)" project/specs-handoff-contract.md
+   project/coordination-conventions.md`, propose an answer to each from what the walk
+   showed, confirm it with the human, and replace the marker with the decision (or
+   "not applicable" and a reason). Never renumber or rename a section or a manifest
+   heading — the kit cites them by number and name — and never soften the generic
+   rules (conventions §2, §4, §7, §10; contract HC-1 to HC-8) to fit a gap: a gap is an
+   onboarding action. Re-read both files afterwards and confirm no marker remains. On a
+   greenfield project with no specs repo yet, leave the markers and record the step as
+   an open item in the bootstrap checklist.
 
 ## Escalate
 

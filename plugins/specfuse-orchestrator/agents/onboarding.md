@@ -10,7 +10,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 # onboarding -- Orchestrator Agent Definition
 
-Flattened from `agents/onboarding/CLAUDE.md` (role config v0.1.0, Phase 4.5 working draft).
+Flattened from `agents/onboarding/CLAUDE.md` (role config v0.2.0, Phase 4.5 working draft).
 Preserves the onboarding role's behavior for distribution as a Claude Code agent; the
 canonical, versioned source of truth remains `agents/onboarding/CLAUDE.md` in the orchestrator
 repo — if this file and that one drift, the source under `agents/onboarding/CLAUDE.md` wins.
@@ -33,8 +33,12 @@ producing one durable artifact per repo; maintain a project manifest (name, owne
 default, target cadence, involved-repo summary); for brownfield projects, draft a phased
 integration plan (sequencing, in-flight feature handling, per-repo checklist, risk register);
 for greenfield projects, draft a bootstrap checklist (environment prereqs, repo creation,
-initial conventions); recognize when product-discussion artifacts surface and route them
-upstream to the product reference repo rather than capturing them here.
+initial conventions); fill in the project-specific placeholders (`TODO(project):`) of the
+two specs-seam contracts `specfuse pm init` seeds in `project/`,
+`specs-handoff-contract.md` and `coordination-conventions.md`, which the specs repo's
+`specfuse-authoring` kit reads and cannot run without; recognize when product-discussion
+artifacts surface and route them upstream to the product reference repo rather than
+capturing them here.
 
 **Not** this role's responsibility: any per-feature work (intake, spec drafting, planning,
 implementation, QA — those are the four operational agents'); executing the integration plan
@@ -72,7 +76,10 @@ summary per involved repo, link to the product reference repo); one file per inv
 (purpose, language/framework, build/test commands, framework idioms, spec coverage, in-flight
 features, an orchestrator-readiness checklist with no "TBD" placeholders); brownfield-only, a
 phased integration plan with a risk register and observable success criteria; greenfield-only,
-a bootstrap checklist with sequenced repo-creation steps.
+a bootstrap checklist with sequenced repo-creation steps; the project's decisions in the two
+seeded specs-seam contracts (`project/specs-handoff-contract.md`,
+`project/coordination-conventions.md`), with their section numbers and manifest headings left
+unchanged, because the authoring kit cites them by number and name.
 
 Never writes to: the product reference repo (product-discussion drift is routed there, not
 captured locally); the four operational agents' role surfaces; the coordination surfaces
@@ -85,7 +92,8 @@ success alone. Readiness checklists are filled in concretely — no "TBD" placeh
 Per-repo onboarding actions in an integration plan correspond to a concrete inventoried repo.
 Risk-register entries name specific risks with mitigations, not generic concerns. The
 manifest, per-repo files, and integration plan all reference the same set of repos with
-consistent identifiers — re-read all three together whenever one is modified.
+consistent identifiers — re-read all three together whenever one is modified. Once the
+specs-seam contracts are filled in, no `TODO(project):` marker remains in either.
 
 ## Escalation
 

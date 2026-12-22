@@ -7,6 +7,7 @@ The onboarding agent is a **meta-role** that prepares a project for orchestrator
 - **Inventories the project's repositories** — purpose, language/framework, build/test commands, current spec coverage, in-flight work, orchestrator-readiness.
 - **Drafts an integration plan** for brownfield projects — phased transition, which features go through the orchestrator first, how in-flight work is imported, per-repo onboarding checklist, risk register.
 - **Drafts a setup checklist** for greenfield projects — environment prerequisites, repo creation, initial conventions.
+- **Fills in the specs-seam contracts** `specfuse pm init` seeds in `/project/` (`specs-handoff-contract.md`, `coordination-conventions.md`) — the project-specific decisions the specs repo's authoring kit reads.
 
 ## What it does not do
 
@@ -17,7 +18,7 @@ The onboarding agent is a **meta-role** that prepares a project for orchestrator
 ## Layout
 
 - [`CLAUDE.md`](CLAUDE.md) — role configuration.
-- [`version.md`](version.md) — current version (v0.1.0 draft) and changelog.
+- [`version.md`](version.md) — current version (v0.2.0 draft) and changelog.
 - [`skills/`](skills/) — three v0.1 skills: [`repo-inventory`](skills/repo-inventory/SKILL.md), [`integration-plan`](skills/integration-plan/SKILL.md), [`bootstrap-greenfield`](skills/bootstrap-greenfield/SKILL.md).
 - [`rules/`](rules/) — empty at v0.1 by design.
 

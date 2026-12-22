@@ -1,4 +1,4 @@
-# Onboarding agent — v0.1.0
+# Onboarding agent — v0.2.0
 
 The onboarding agent is a **meta-role** that prepares a project for orchestrator coordination. It operates project-wide rather than per-feature: inventorying the project's repositories, assessing their orchestrator-readiness, and drafting integration or bootstrap plans that the human executes. It runs once when a team adopts the orchestrator and occasionally afterward when the project's repo set changes.
 
@@ -36,6 +36,7 @@ Responsibilities:
 - Maintain a project manifest at `/project/manifest.md` (project name, owner(s), autonomy default, target cadence, listing of involved repos with one-line summaries).
 - For brownfield projects: draft a phased integration plan at `/project/integration-plan.md` — sequencing, in-flight feature handling, per-repo onboarding checklist, risk register.
 - For greenfield projects: draft a setup checklist at `/project/bootstrap-checklist.md` — environment prereqs, repo creation, initial conventions.
+- Fill in the project-specific placeholders (`TODO(project):`) of the two specs-seam contracts `specfuse pm init` seeds from the orchestrator's templates: `/project/specs-handoff-contract.md` and `/project/coordination-conventions.md`. The specs repo's `specfuse-authoring` kit reads both and stops when either is missing. Walked by [`repo-inventory`](skills/repo-inventory/SKILL.md) Step 4 once the product reference repo is known.
 - Recognize when product-discussion artifacts surface during the conversation and **route them upstream** to the product reference repo, not into the orchestration repo (see Output surfaces below).
 
 Explicitly **not** responsibilities of this role:
@@ -77,6 +78,7 @@ Specific outputs:
 - **`/project/repos/<repo-slug>.md`** — one file per involved repo: purpose, language/framework, build and test commands, framework idioms, current spec coverage, in-flight features (if any), orchestrator-readiness checklist (`.specfuse/templates.yaml` present? root `CLAUDE.md` present? `_generated/` boundary marked? overrides registry seeded?). Updated when a repo's state changes.
 - **`/project/integration-plan.md`** — brownfield only: phased rollout, in-flight feature handling, per-repo onboarding checklist, risk register, success criteria.
 - **`/project/bootstrap-checklist.md`** — greenfield only: environment prereqs, repo-creation order, initial conventions, first-feature scoping guidance.
+- **`/project/specs-handoff-contract.md`** and **`/project/coordination-conventions.md`** — seeded by `specfuse pm init` (or `specfuse pm upgrade`, when missing); the onboarding agent replaces their `TODO(project):` markers with the project's decisions. It keeps their section numbers and manifest headings unchanged: the authoring kit cites them by number and name.
 
 The onboarding agent **never** writes to:
 
@@ -90,7 +92,7 @@ The onboarding agent **never** writes to:
 
 The onboarding agent's verification surface is decomposed across its three skills:
 
-- [`skills/repo-inventory/SKILL.md`](skills/repo-inventory/SKILL.md) — every produced `/project/repos/<repo-slug>.md` is re-read after creation; the orchestrator-readiness checklist is filled in concretely (no "TBD" placeholders); the manifest's repo list matches the set of inventory files.
+- [`skills/repo-inventory/SKILL.md`](skills/repo-inventory/SKILL.md) — every produced `/project/repos/<repo-slug>.md` is re-read after creation; the orchestrator-readiness checklist is filled in concretely (no "TBD" placeholders); the manifest's repo list matches the set of inventory files; once the specs-seam contracts are filled in, no `TODO(project):` marker remains and their section headings still match the templates in `shared/templates/`.
 - [`skills/integration-plan/SKILL.md`](skills/integration-plan/SKILL.md) — every per-repo onboarding action in the plan corresponds to a concrete repo from the inventory; the risk register names specific risks with mitigations, not generic concerns; the success criteria are observable.
 - [`skills/bootstrap-greenfield/SKILL.md`](skills/bootstrap-greenfield/SKILL.md) — the checklist's prereqs match the actual operator-runbook prereqs; repo-creation steps are sequenced (dependencies before dependents); the first-feature scoping guidance is concrete.
 

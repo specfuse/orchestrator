@@ -32,7 +32,7 @@ The tooling — drivers, CLI, agents, and the frozen substrate (schemas, rules, 
    | **Subdirectory** | `orchestration/` inside an existing repo | monorepos, "keep it near the code" |
    | **Local-first** | any plain folder | evaluation, offline, "just try it" — promote later |
 
-   `init` scaffolds the state directories, wires `.claude/` (marketplace + plugin), and writes a personalized `project/NEXT_STEPS.md`. It does **not** run `git init` or create a GitHub repo; if `<path>` is already inside a git repo it leaves git alone.
+   `init` scaffolds the state directories, wires `.claude/` (marketplace + plugin), writes a personalized `project/NEXT_STEPS.md`, and seeds `project/README.md` plus the two specs-seam contracts the specs repo's authoring kit reads: `project/specs-handoff-contract.md` and `project/coordination-conventions.md` (`/onboard` fills in their `TODO(project):` markers). It does **not** run `git init` or create a GitHub repo; if `<path>` is already inside a git repo it leaves git alone.
 4. **`/onboard`** in a Claude Code session at `<path>` — the agent captures your repo topology (mono / multi / single) and product layout.
 5. ***Optional, when ready:*** put the state under version control, give it its own GitHub repo, or wire the `merge-watcher` CI. Each is a documented one-liner in `NEXT_STEPS.md`, not a precondition — for example a dedicated repo:
    ```bash
@@ -83,7 +83,7 @@ specfuse pm upgrade <path>
 
 (`specfuse upgrade` is `uv tool upgrade specfuse` / `pipx upgrade specfuse` under the hood — because the umbrella hard-depends on each component, a new orchestrator release lands without waiting on an umbrella version bump.)
 
-`upgrade` re-syncs the substrate from the newly-installed wheel and refreshes the `.claude` wiring. `--dry-run` prints one `would create:` / `would update:` line per file and writes nothing; run it first and review. Your state (`features/`, `events/`, `project/`, `inbox/`, `overrides/`) is untouched, and so are the marketplace and plugin entries in `.claude/settings.json` once you have set them: upgrade adds them only when the keys are absent.
+`upgrade` re-syncs the substrate from the newly-installed wheel and refreshes the `.claude` wiring. `--dry-run` prints one `would create:` / `would update:` line per file and writes nothing; run it first and review. Your state (`features/`, `events/`, `project/`, `inbox/`, `overrides/`) is never modified: upgrade only creates a `project/` seed file (`README.md`, `specs-handoff-contract.md`, `coordination-conventions.md`) that is missing, and lists it as `would create:` under `--dry-run`. The current templates land in `shared/templates/`, so you can diff your copies against them. The marketplace and plugin entries in `.claude/settings.json` are untouched once you have set them: upgrade adds them only when the keys are absent.
 
 ## Slash commands you'll use
 
