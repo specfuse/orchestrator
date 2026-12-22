@@ -89,7 +89,9 @@ _DENY_HOOK_ENTRY: dict = {
     "hooks": [{"type": "command", "command": _DENY_HOOK_COMMAND}],
 }
 # What init/upgrade wired before #172: a script path nothing ever wrote, which
-# blocked every edit. `upgrade` replaces this exact entry with _DENY_HOOK_ENTRY.
+# blocked every edit. `upgrade` replaces this exact entry with _DENY_HOOK_ENTRY, unless
+# the repo has that script of its own.
+_LEGACY_DENY_HOOK_SCRIPT = Path("scripts") / "hooks" / "deny-specs-edit.py"
 _LEGACY_DENY_HOOK_ENTRY: dict = {
     "matcher": _DENY_HOOK_MATCHER,
     "hooks": [
@@ -278,7 +280,8 @@ def _merged_settings(target_dir: Path, *, upgrade: bool = False) -> tuple[dict, 
 
     Preserves any existing keys; adds the marketplace + enabledPlugins entries
     and the deny-specs-edit PreToolUse hook only if absent. The pre-#172 hook entry,
-    which pointed at a script nothing wrote, is replaced by the current one.
+    which pointed at a script nothing wrote, is replaced by the current one, unless the
+    repo has a script of its own at that path: then both stay.
 
     On `upgrade` the repo is one the operator already configured, so an
     `extraKnownMarketplaces` or `enabledPlugins` key it already has, even empty, is
@@ -301,7 +304,11 @@ def _merged_settings(target_dir: Path, *, upgrade: bool = False) -> tuple[dict, 
 
     hooks: dict = data.setdefault("hooks", {})
     pre_tool_use: list = hooks.setdefault("PreToolUse", [])
-    pre_tool_use[:] = [e for e in pre_tool_use if e != _LEGACY_DENY_HOOK_ENTRY]
+    # The legacy entry is dropped only when its script is missing: a repo that wrote its
+    # own scripts/hooks/deny-specs-edit.py (fork-era setup) keeps it, and the shipped hook
+    # runs alongside, so the stricter of the two decides.
+    if not (target_dir / _LEGACY_DENY_HOOK_SCRIPT).is_file():
+        pre_tool_use[:] = [e for e in pre_tool_use if e != _LEGACY_DENY_HOOK_ENTRY]
     if _DENY_HOOK_ENTRY not in pre_tool_use:
         pre_tool_use.append(_DENY_HOOK_ENTRY)
 
