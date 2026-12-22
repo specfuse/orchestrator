@@ -1,7 +1,7 @@
 # Coordination conventions
 
 > **Seeded by `specfuse pm init`** (or `specfuse pm upgrade`, when absent) from the
-> orchestrator's template `shared/templates/coordination-conventions.md` (template version 1).
+> orchestrator's template `shared/templates/coordination-conventions.md` (template version 2).
 >
 > - **Owner:** this orchestration repo. Edit it here, by PR. `specfuse pm upgrade` creates
 >   it only when it is missing and never overwrites it.
@@ -61,8 +61,25 @@ Each OpenAPI operation touched by a feature is classified mechanically from its 
 - The producer applies this rule in contract §3. The PM agent uses that column as its filter
   when decomposing and does not re-derive it: auto-generated operations contribute zero tasks;
   each hand-crafted operation contributes one.
-- TODO(project): the `category` values this project's vendor-extension handbook declares, and
-  for each non-aggregate value, which component repo implements it.
+- TODO(project): the `category` values this project's vendor-extension handbook declares.
+
+**Where a hand-crafted task goes.** The category decides *whether* an operation needs a task,
+never *where* it goes: in a project with several backends, one category spans all of them. The
+task goes to the repo that implements the operation's **pillar**, a group of whole domains that
+deploys as one unit:
+
+1. Find the operation's domain, and the pillar that owns it in the spec's `info.x-pillars`.
+2. Look the pillar up in the table below.
+3. A spec that declares no `info.x-pillars` is one implicit pillar: the table has one row.
+4. An AsyncAPI consumer (an event or scheduled-job handler) goes to the repo of the pillar
+   that owns its subscriber.
+
+| Pillar | Component repo |
+|---|---|
+| TODO(project): each pillar in `info.x-pillars`, or `(implicit)` when the spec declares none | TODO(project): the repo that implements it |
+
+Splitting a backend later means declaring `info.x-pillars` in the spec and adding rows here; the
+PM's routing stays mechanical.
 
 ## 3. Generated-code boundary
 
