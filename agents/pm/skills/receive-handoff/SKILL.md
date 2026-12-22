@@ -1,4 +1,4 @@
-# PM agent — receive-handoff skill (v0.1)
+# PM agent — receive-handoff skill (v0.2)
 
 ## Purpose
 
@@ -87,7 +87,17 @@ A schema failure here is a hard error — do not commit a registry entry that do
 
 > **Version floor.** `specs_source` and `specs_authored_by` were added to `feature-frontmatter.schema.json` for this skill. The CLI validates against the copy **vendored into the core wheel**, not against this repo's copy, so a core release carrying them is required before Step 5 passes. Until then the validator reports them as unevaluated properties. That is a real failure, not a warning to route around: if you hit it, the receiving side is ahead of the installed core.
 
-### Step 6 — Tell the operator what is left
+### Step 6 — Start the event log
+
+Append the initiative's first event to `/events/<root_correlation_id>.jsonl` (the new `INIT-YYYY-NNNN`), in the same commit as the registry entry:
+
+```json
+{"timestamp":"<UTC now, ISO-8601 Z>","correlation_id":"INIT-YYYY-NNNN","event_type":"initiative_created","source":"pm","source_version":"<the PM role version>","payload":{"initiative_title":"<the manifest's §1 title>","involved_repos":["<as confirmed in Step 3>"],"autonomy_default":"<as in the entry>","correlation_id":"INIT-YYYY-NNNN"}}
+```
+
+Validate it with `specfuse validate-event --file <the event file>` and append only on exit `0`, per [`verify-before-report.md`](../../../../shared/rules/verify-before-report.md) §3. The payload shape is [`initiative_created.schema.json`](../../../../shared/schemas/events/initiative_created.schema.json), the same event `initiative-intake` emits on the dossier path, so a reader of the log need not know which path created the initiative.
+
+### Step 7 — Tell the operator what is left
 
 This skill does not touch the specs repo. Print:
 

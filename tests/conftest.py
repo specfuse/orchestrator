@@ -3,7 +3,7 @@
 Two fixtures back most of tests/:
 
 - `substrate_ready` (autouse): regenerates `specfuse/orchestrator/_substrate/`
-  from `shared/` in place, mirroring `hatch_build.py`'s `SubstrateBuildHook`.
+  from `shared/` and `agents/<role>/skills/` in place, mirroring `hatch_build.py`'s `SubstrateBuildHook`.
   `_substrate/` is a gitignored build artifact absent from a fresh checkout;
   drivers that call `paths.substrate(...)` need it on disk to resolve schemas.
 - `installed_wheel` (session-scoped): builds the wheel and installs it into a
@@ -33,6 +33,9 @@ def substrate_ready():
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(REPO_ROOT / "shared", dest)
+    # The role skills, as hatch_build.py's mirror_role_skills lays them out.
+    for skills in sorted((REPO_ROOT / "agents").glob("*/skills")):
+        shutil.copytree(skills, dest / "skills" / skills.parent.name, dirs_exist_ok=True)
     yield dest
 
 

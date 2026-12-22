@@ -1,4 +1,4 @@
-"""Hatch build hook: mirror shared/** + the agent version markers into the package.
+"""Hatch build hook: mirror shared/**, the role skills and the agent version markers into the package.
 
 `shared/` is the single source of truth for rules, schemas, and templates; this
 hook mirrors it into `specfuse/orchestrator/_substrate/` so the wheel ships a
@@ -6,6 +6,11 @@ self-contained substrate without a committed duplicate. It also bakes the agent
 version markers (agents/<role>/version.md) into `_substrate/agent-versions.json`
 so drivers resolve `source_version` from the installed package — not from a
 vendored `agents/` copy in the consumer's state repo (adoption §5).
+
+Each role's skills (`agents/<role>/skills/<skill>/`) are mirrored into
+`_substrate/skills/<role>/<skill>/`, so `pm init` / `pm upgrade` provision them
+into the orchestration repo's `shared/skills/`, pinned to the wheel (#171, #174).
+`agents/` stays the single source; the mirror is never committed.
 """
 
 import json
@@ -16,6 +21,17 @@ from pathlib import Path
 from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 
 _VERSION_LINE_RE = re.compile(r"^Current version: \*\*([^*]+)\*\*$", re.MULTILINE)
+
+
+def mirror_role_skills(root: Path, dest: Path) -> list[str]:
+    """Copy every agents/<role>/skills/ into dest/skills/<role>/; the roles copied."""
+    roles = []
+    for skills in sorted((root / "agents").glob("*/skills")):
+        if not skills.is_dir():
+            continue
+        shutil.copytree(skills, dest / "skills" / skills.parent.name, dirs_exist_ok=True)
+        roles.append(skills.parent.name)
+    return roles
 
 
 def _agent_versions(root: Path) -> dict[str, str]:
@@ -38,6 +54,11 @@ class SubstrateBuildHook(BuildHookInterface):
         if dest.exists():
             shutil.rmtree(dest)
         shutil.copytree(src, dest)
+        if not mirror_role_skills(root, dest):
+            raise RuntimeError(
+                "role-skills mirror found no agents/<role>/skills/ — building from a "
+                "tree without agents/ would ship an orchestrator with no PM procedures."
+            )
 
         # Bake the agent version markers into the packaged substrate.
         versions = _agent_versions(root)

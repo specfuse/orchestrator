@@ -1,10 +1,12 @@
 # PM agent version
 
-Current version: **1.7.0**
+Current version: **1.7.1**
 
 **Frozen as the Phase 2 baseline on 2026-04-23 (WU 2.15).** Changes during Phase 3+ require architectural justification. Source of record: [`docs/walkthroughs/phase-2/retrospective.md`](../../docs/walkthroughs/phase-2/retrospective.md) §"Phase 2 freeze declaration".
 
 ## Changelog
+
+- `1.7.1` — #171, #174: the PM's skills ship. `agents/<role>/skills/` was in the sdist only, so an installed orchestrator had no `receive-handoff` (nor any other PM procedure) although the frontmatter schema and the authoring kit depend on it. The build now mirrors every role's `skills/` into the substrate as `shared/skills/<role>/`, which `pm init` / `pm upgrade` provision into the orchestration repo, pinned to the wheel like the rules; the plugin gains a `receive-handoff` skill and the flattened `agents/pm.md` names the procedures. `skills/receive-handoff/SKILL.md` (v0.1 → v0.2) gains Step 6, which starts the initiative's event log with `initiative_created` (`source: pm`), the event `initiative-intake` already emits on the dossier path. **Architectural justification:** no new transition or owner; the mint was already the PM's (1.6.x). The event closes a gap: an initiative minted from a manifest had a registry entry and no log, so the first event any reader saw was a later transition. Patch-level bump.
 
 - `1.7.0` — #164: new skill `skills/decision-log/SKILL.md` (v1.0) and a **Decision log** output artifact in `CLAUDE.md`: the PM starts `features/<INIT>-decisions/` at plan approval (`specfuse pm decisions init`, which also ensures the `decision-review` label), records each qualifying decision in the same change that records it elsewhere, carries component agents' PLAN decisions over at gate review, records every question the human asks about a logged decision as a review (in the session or through a `decision-review` issue), acts on a change only after the human confirms its cost, and supersedes rather than edits. `specfuse pm decisions check` joins role-specific verification. **Architectural justification:** once the human delegates with a standing instruction ("accept your recommendations"), most decisions are taken with no human in the loop, and the human had no reviewable record of them: decisions were scattered over the registry, the goal file, PLAN.md files and gate reviews as bare outcomes, and the copies contradicted each other (INIT-2026-0036 pilot, findings on #164). The log adds an artifact and a duty; it adds no state transition and changes no owner. The one behavioural coupling is the poller holding `in_progress → done` while a review is open, which only delays a transition the PM already owns. Minor bump: new skill.
 
