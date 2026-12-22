@@ -253,7 +253,7 @@ No duplicate event is written. The audit trail remains `task_started`, `qa_execu
 Fictional feature `FEAT-2026-0061` again, but this time the `qa_execution` task is a cross-component E2E run spanning two component repos (`acme/api-sample` and `acme/web-sample`) with no single primary `commit_sha` — the run carries `stack_manifest` instead. Fixture: [`/shared/schemas/examples/qa_execution_completed_manifest.json`](../../../../shared/schemas/examples/qa_execution_completed_manifest.json).
 
 1. Task flipped `ready → in-progress`. `task_started` emitted.
-2. Plan resolved. Step 2's `commit_sha` resolution is not applicable — this run's provenance is a `stack_manifest`, `{"api": "abc1234567890abcdef1234567890abcdef12345", "web": "2.1.0"}`, with a derived `manifest_hash` of `1111111111111111111111111111111111111111111111111111111111111111`.
+2. Plan resolved. Step 2's `commit_sha` resolution is not applicable — this run's provenance is a `stack_manifest`, `{"backend": "0000000000000000000000000000000000000abc", "web": "2.1.0"}`, with a derived `manifest_hash` of `1111111111111111111111111111111111111111111111111111111111111111`.
 3. Idempotence check: this run carries a `stack_manifest`, so the key is `(task_correlation_id, manifest_hash)` = `(FEAT-2026-0061/T04, 1111111111111111111111111111111111111111111111111111111111111111)`. No prior event in `/events/FEAT-2026-0061.jsonl` matches. Proceed.
 4. Per-test loop: all three tests pass against the manifest-pinned stack.
 5. Aggregate: all pass. Construct `qa_execution_completed` with `stack_manifest` and `manifest_hash` in place of `commit_sha` (matching the gate-1 fixture referenced above).

@@ -8,8 +8,9 @@ guarantees. Two of them are checks that must run "every time, without judgment",
 live here rather than in a skill's prose:
 
 - **No silent re-derivation.** Every section the contract names is present, in order, and
-  not blank (empty is explicit: the section's empty marker); §1 carries a `FEAT-` correlation
-  ID matching the filename and a Source commit.
+  not blank (empty is explicit: the section's empty marker); §1 carries a correlation ID
+  matching the filename and a Source commit. The ID is the authoring feature's `FEAT-` under
+  spec-before-mint, or the initiative's `INIT-` when the specs side minted it first.
 - **Mechanical gates.** The manifest is fresh (its Source commit is the specs repo's default
   branch head, or every commit since touches only paths the contract exempts), and §7 lists
   no open spec-level blocker.
@@ -37,7 +38,9 @@ _HEADING_SPEC = re.compile(r"^Manifest heading: `(## [^`]+)`(.*)$")
 _MARKER = re.compile(r"Empty marker:\s*`([^`]+)`")
 _FRESHNESS = re.compile(r"^## Freshness contract\s*$")
 _BRANCH_ROW = re.compile(r"^\|\s*Default branch of the specs repo\s*\|(.*)\|\s*$")
-_FEAT = re.compile(r"^FEAT-\d{4}-\d{4}$")
+# A manifest is keyed by the authoring feature (spec-before-mint) or, on the dossier-only
+# intake path where the specs side mints first, by the initiative itself.
+_MANIFEST_ID = re.compile(r"^(FEAT|INIT)-\d{4}-\d{4}$")
 _FIELD = re.compile(r"^\s*[-*]\s*\*\*([^*:]+):\*\*\s*(.*)$")
 _TICKED = re.compile(r"`([^`]+)`")
 
@@ -184,8 +187,9 @@ def check_structure(manifest: Path, contract: Contract) -> tuple[list[Finding], 
 
     header = header_fields(found.get(contract.sections[0].heading, [])) if contract.sections else {}
     cid = header.get("correlation id", "")
-    if not _FEAT.match(cid):
-        findings.append(Finding("header_field", f"§1 Correlation ID is `{cid or '(none)'}`, not FEAT-YYYY-NNNN"))
+    if not _MANIFEST_ID.match(cid):
+        findings.append(Finding("header_field", f"§1 Correlation ID is `{cid or '(none)'}`, "
+                                                "not FEAT-YYYY-NNNN or INIT-YYYY-NNNN"))
     elif cid != manifest.stem:
         findings.append(Finding("header_field", f"§1 Correlation ID {cid} does not match the filename {manifest.name}"))
     if not header.get("source commit"):
