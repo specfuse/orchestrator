@@ -26,6 +26,10 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- `specfuse pm init` and `pm upgrade` no longer wire a `deny-specs-edit` hook whose script does not exist, which blocked every edit in the orchestration repo: the script now ships in the substrate as `shared/hooks/deny-specs-edit.py` (refuses writes under a sibling repo's `/product/` except `/product/test-plans/`), `pm init` provisions the substrate, the hook allows the call with a warning if the script is missing, and `pm upgrade` replaces the old hook entry (#172)
+
 ## [0.12.0] - 2026-12-20
 
 ### Added

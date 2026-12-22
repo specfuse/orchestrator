@@ -8,7 +8,9 @@ read from a path in the orchestrator source tree) so it ships with the wheel.
 
 `init <dir>` additionally (FEAT-2026-0002/T03): wires `.claude/settings.json` +
 `.claude/CLAUDE.md` (marketplace, plugin, and deny-specs-edit hook — merge-safe,
-add-if-absent), and writes `project/NEXT_STEPS.md` — the remainder of the
+add-if-absent), provisions the substrate under `shared/` (the rules CLAUDE.md
+loads and `shared/hooks/deny-specs-edit.py`, which the hook runs; #172), and
+writes `project/NEXT_STEPS.md` — the remainder of the
 `scripts/setup.sh` replacement. `gh repo create` and the interactive org/repo
 prompts stay out of scope (operator-run or a later flag).
 
@@ -67,8 +69,25 @@ _MARKETPLACE_VALUE: dict = {
     },
 }
 _PLUGIN_KEY = "specfuse@specfuse"
+# The deny-specs-edit guard ships in the substrate (shared/hooks/), so `init` and
+# `upgrade` provision the script along with the rules it enforces (#172). The
+# command fails open: with the script missing it warns and allows the call, never
+# exit 2 (a PreToolUse exit 2 blocks every edit in the repo).
+_DENY_HOOK_MATCHER = "Edit|Write|MultiEdit|NotebookEdit"
+_DENY_HOOK_COMMAND = (
+    'f="$CLAUDE_PROJECT_DIR/shared/hooks/deny-specs-edit.py"; '
+    'if [ -f "$f" ]; then python3 "$f"; '
+    'else echo "specfuse: $f is missing, so the specs-edit guard is off; '
+    'run specfuse pm upgrade" >&2; fi'
+)
 _DENY_HOOK_ENTRY: dict = {
-    "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+    "matcher": _DENY_HOOK_MATCHER,
+    "hooks": [{"type": "command", "command": _DENY_HOOK_COMMAND}],
+}
+# What init/upgrade wired before #172: a script path nothing ever wrote, which
+# blocked every edit. `upgrade` replaces this exact entry with _DENY_HOOK_ENTRY.
+_LEGACY_DENY_HOOK_ENTRY: dict = {
+    "matcher": _DENY_HOOK_MATCHER,
     "hooks": [
         {
             "type": "command",
@@ -245,7 +264,8 @@ def _merged_settings(target_dir: Path, *, upgrade: bool = False) -> tuple[dict, 
     """(`.claude/settings.json` with the wiring merged in, whether that changes the file).
 
     Preserves any existing keys; adds the marketplace + enabledPlugins entries
-    and the deny-specs-edit PreToolUse hook only if absent.
+    and the deny-specs-edit PreToolUse hook only if absent. The pre-#172 hook entry,
+    which pointed at a script nothing wrote, is replaced by the current one.
 
     On `upgrade` the repo is one the operator already configured, so an
     `extraKnownMarketplaces` or `enabledPlugins` key it already has, even empty, is
@@ -268,6 +288,7 @@ def _merged_settings(target_dir: Path, *, upgrade: bool = False) -> tuple[dict, 
 
     hooks: dict = data.setdefault("hooks", {})
     pre_tool_use: list = hooks.setdefault("PreToolUse", [])
+    pre_tool_use[:] = [e for e in pre_tool_use if e != _LEGACY_DENY_HOOK_ENTRY]
     if _DENY_HOOK_ENTRY not in pre_tool_use:
         pre_tool_use.append(_DENY_HOOK_ENTRY)
 
@@ -332,6 +353,9 @@ def _run_init(argv: list[str]) -> int:
     if parsed.git:
         _git_init(target_dir)
     _scaffold_state_dirs(target_dir)
+    # The substrate holds the rules `.claude/CLAUDE.md` loads and the script the
+    # deny hook runs, so init provisions it rather than waiting for a driver run.
+    self_provision_if_stale(target_dir)
     _write_claude_md(target_dir)
     _write_settings_json(target_dir)
     _write_next_steps(target_dir)
