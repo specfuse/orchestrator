@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 #
-# Copyright 2026 RestoManager contributors.
+# Copyright 2026 Specfuse contributors.
 #
 """runner.py — initiative runner.
 

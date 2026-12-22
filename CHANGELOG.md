@@ -26,6 +26,8 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-21
+
 ### Added
 
 - `specfuse pm handoff check --manifest PATH [--specs-repo PATH] [--branch NAME] [--json]` runs the specs handoff contract's consumer gates on a published manifest, read only: every section present, in order and not blank; a §1 `FEAT-` correlation ID matching the filename and a Source commit; no open spec-level blocker in §7; and freshness against the specs repo's default branch, using the contract's exempt paths. Exit 0, or 1 with findings. A project contract written before the template (no `Manifest heading:` lines) is completed from the packaged template, with a note. The PM (1.7.2) runs it in `receive-handoff` before minting and in `task-decomposition` at planning entry
