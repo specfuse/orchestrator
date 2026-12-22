@@ -1,10 +1,12 @@
 # PM agent version
 
-Current version: **1.7.1**
+Current version: **1.7.2**
 
 **Frozen as the Phase 2 baseline on 2026-04-23 (WU 2.15).** Changes during Phase 3+ require architectural justification. Source of record: [`docs/walkthroughs/phase-2/retrospective.md`](../../docs/walkthroughs/phase-2/retrospective.md) §"Phase 2 freeze declaration".
 
 ## Changelog
+
+- `1.7.2` — The PM runs the specs handoff contract's consumer gates mechanically. New `specfuse pm handoff check --manifest PATH` (read only): every section the contract names present, in order and not blank; a §1 `FEAT-` correlation ID matching the filename and a Source commit; no open spec-level blocker in §7; and freshness against the specs repo's default branch, with the contract's exempt paths. `receive-handoff` (v0.2 → v0.3) runs it in a new Step 1b and stops before minting on any finding; `task-decomposition` (v1.2 → v1.3) runs it again at planning entry on an entry with `specs_source`, a finding there being a `spec_level_blocker`. **Architectural justification:** the contract (#173) commits the orchestrator to "no silent re-derivation" and to running the freshness check and the §7 rule "every time, without judgment", at receipt and at planning entry; prose alone left them to judgment, and a stale manifest or one with open blockers could be minted and planned. No new transition or owner: the checks gate transitions the PM already owns. Patch-level bump.
 
 - `1.7.1` — #171, #174: the PM's skills ship. `agents/<role>/skills/` was in the sdist only, so an installed orchestrator had no `receive-handoff` (nor any other PM procedure) although the frontmatter schema and the authoring kit depend on it. The build now mirrors every role's `skills/` into the substrate as `shared/skills/<role>/`, which `pm init` / `pm upgrade` provision into the orchestration repo, pinned to the wheel like the rules; the plugin gains a `receive-handoff` skill and the flattened `agents/pm.md` names the procedures. `skills/receive-handoff/SKILL.md` (v0.1 → v0.2) gains Step 6, which starts the initiative's event log with `initiative_created` (`source: pm`), the event `initiative-intake` already emits on the dossier path. **Architectural justification:** no new transition or owner; the mint was already the PM's (1.6.x). The event closes a gap: an initiative minted from a manifest had a registry entry and no log, so the first event any reader saw was a later transition. Patch-level bump.
 

@@ -41,7 +41,8 @@ any component-repo code path.
 ## Entry transitions owned
 
 - **Minting an `INIT-YYYY-NNNN` on receipt of a handoff manifest** (spec-before-mint): read
-  the manifest the operator names, mint the next ordinal from this repo's `/features/`,
+  the manifest the operator names, run `specfuse pm handoff check` on it (any finding
+  stops the receipt before minting), mint the next ordinal from this repo's `/features/`,
   confirm `involved_repos` with the operator, write the registry entry at `state: planning`
   with `specs_source` and `specs_authored_by` together, validate it with
   `specfuse validate-frontmatter` before committing, and print what is left in the specs
@@ -97,7 +98,9 @@ installed wheel: tell the operator to run `specfuse pm upgrade .`.
 
 ## Verification
 
-Before drafting: the feature graph round-trips through the registry schema, has no orphan
+At planning entry on an initiative with `specs_source`: `specfuse pm handoff check` on its
+manifest exits 0 (stale or open §7 blockers is a `spec_level_blocker`). Before drafting: the
+feature graph round-trips through the registry schema, has no orphan
 `depends_on` references, and no cycles. On every human edit to the plan: re-validate the same
 way. Before opening any issue: confirm no issue already exists for that feature-level
 correlation ID, and re-verify every factual claim about target-repo state at draft time —

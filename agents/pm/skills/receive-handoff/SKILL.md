@@ -1,4 +1,4 @@
-# PM agent — receive-handoff skill (v0.2)
+# PM agent — receive-handoff skill (v0.3)
 
 ## Purpose
 
@@ -39,6 +39,18 @@ Out of scope:
 Take the manifest path from the operator. Read §1 (identity, including the authoring feature id), §3–§6 (operations, async surface, entities, cross-domain dependencies) and §9 (the consumer-repo hint).
 
 If the path does not resolve, STOP and say so. Do not search for it: a manifest is published deliberately, and guessing which file was meant is how the wrong initiative gets minted.
+
+### Step 1b — Run the contract's mechanical gates
+
+Fetch the specs repo, then:
+
+```sh
+specfuse pm handoff check --manifest <path>
+```
+
+It checks what `project/specs-handoff-contract.md` makes the consumer's job, every time and without judgment: every section present, in order, and not blank (empty is the section's empty marker); a §1 `FEAT-` correlation ID matching the filename and a Source commit; §7 lists no open spec-level blocker; and the manifest is **fresh** (its Source commit is the specs repo's default-branch head, or every commit since touches only the paths the contract exempts).
+
+Exit `0`: go on. Exit `1`: **STOP before minting** and give the operator the findings. A missing or blank section, or a bad header, goes back to the producer; a stale manifest needs `/prepare-handoff` re-run; open §7 blockers must be resolved in the specs repo first. Do not repair the manifest, infer a missing section, or register "provisionally": no silent re-derivation, and an `INIT-` id is not reusable. Read only: the check writes nothing in either repo.
 
 ### Step 2 — Mint the ordinal
 
