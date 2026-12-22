@@ -1,4 +1,4 @@
-# PM agent — receive-handoff skill (v0.5)
+# PM agent — receive-handoff skill (v0.6)
 
 ## Purpose
 
@@ -52,7 +52,7 @@ It checks what `project/specs-handoff-contract.md` makes the consumer's job, eve
 
 **An `INIT-` correlation ID means there is nothing to mint.** The check accepts a manifest keyed by `INIT-YYYY-NNNN`: on the dossier-only intake path the specs side's `initiative-intake` minted the initiative and wrote its registry entry before the manifest existed. Confirm `/features/<that INIT>.md` exists and STOP: this skill does not apply, and the manifest is read at planning entry (`task-decomposition`). If the entry does not exist, escalate: the manifest names an initiative this repo never registered.
 
-Exit `0` on a `FEAT-` manifest: go on. Exit `1`: **STOP before minting** and give the operator the findings. A missing or blank section, or a bad header, goes back to the producer; a stale manifest needs `/prepare-handoff` re-run; open §7 blockers must be resolved in the specs repo first. Do not repair the manifest, infer a missing section, or register "provisionally": no silent re-derivation, and an `INIT-` id is not reusable. Read only: the check writes nothing in either repo.
+Exit `0` on a `FEAT-` manifest: go on. That includes a keyed `FEAT-<KEY>-YYYY-NNNN`, which a specs repo with a project key mints (`rules/correlation-ids.md`); the key belongs to the specs repo and never reaches the `INIT-` minted here. Exit `1`: **STOP before minting** and give the operator the findings. A missing or blank section, or a bad header, goes back to the producer; a stale manifest needs `/prepare-handoff` re-run; open §7 blockers must be resolved in the specs repo first. Do not repair the manifest, infer a missing section, or register "provisionally": no silent re-derivation, and an `INIT-` id is not reusable. Read only: the check writes nothing in either repo.
 
 ### Step 2 — Mint the ordinal
 
@@ -81,7 +81,7 @@ next_step:
   owner: pm-agent
   updated: <today>
 specs_source: <manifest path, repo-relative in the producing specs repo>
-specs_authored_by: FEAT-YYYY-NNNN
+specs_authored_by: <the manifest's §1 Correlation ID: FEAT-YYYY-NNNN, or FEAT-<KEY>-YYYY-NNNN in a keyed specs repo>
 ---
 ```
 

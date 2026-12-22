@@ -141,6 +141,31 @@ def test_an_init_keyed_manifest_from_the_dossier_path_is_accepted(specs):
     assert info["correlation_id"] == "INIT-2026-0004"
 
 
+def test_a_manifest_keyed_by_a_keyed_feature_id_is_accepted(specs):
+    """A specs repo with a project key mints FEAT-<KEY>-YYYY-NNNN and names manifests after it (#201)."""
+    repo, _ = specs
+    manifest = repo / "api" / "docs" / "handoffs" / "FEAT-ACME-2026-0001.md"
+    manifest.write_text(_manifest_text(cid="FEAT-ACME-2026-0001", source="HEAD"))
+    findings, info = handoff.check(manifest)
+    assert [f.kind for f in findings] == []
+    assert info["correlation_id"] == "FEAT-ACME-2026-0001"
+
+
+@pytest.mark.parametrize("cid", [
+    "FEAT-acme-2026-0001",     # key must be upper case
+    "FEAT-A-2026-0001",        # key is 2 to 6 characters
+    "FEAT-ACMEINC-2026-0001",  # ... not 7
+    "FEAT-1ACME-2026-0001",    # and starts with a letter
+    "INIT-ACME-2026-0001",     # an initiative takes no key
+    "FEAT-ACME-2026-0001/F01",
+])
+def test_malformed_keyed_ids_are_still_rejected(specs, cid):
+    repo, _ = specs
+    manifest = repo / "api" / "docs" / "handoffs" / f"{cid.replace('/', '-')}.md"
+    manifest.write_text(_manifest_text(cid=cid, source="HEAD"))
+    assert "header_field" in _kinds(manifest)
+
+
 def test_open_blockers_in_section_7_stop_planning(specs):
     _, manifest = specs
     seven = ("| Issue | Title | Assignee |\n|---|---|---|\n"

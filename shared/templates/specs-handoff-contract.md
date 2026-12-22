@@ -1,7 +1,7 @@
 # Specs handoff contract
 
 > **Seeded by `specfuse pm init`** (or `specfuse pm upgrade`, when absent) from the
-> orchestrator's template `shared/templates/specs-handoff-contract.md` (template version 2).
+> orchestrator's template `shared/templates/specs-handoff-contract.md` (template version 3).
 >
 > - **Owner:** this orchestration repo. Edit it here, by PR. `specfuse pm upgrade` creates
 >   it only when it is missing and never overwrites it.
@@ -69,8 +69,9 @@ One Markdown file per handoff, produced and committed by the specs side:
 <specs repo>/api/docs/handoffs/<correlation-id>.md
 ```
 
-- `<correlation-id>` is the **authoring loop feature's own id**, `FEAT-YYYY-NNNN`: the
-  feature that authored the specs. It matches the filename. The producer resolves it and
+- `<correlation-id>` is the **authoring loop feature's own id**, `FEAT-YYYY-NNNN`, or
+  `FEAT-<KEY>-YYYY-NNNN` when the specs repo sets a project key: the feature that authored
+  the specs. It matches the filename. The producer resolves it and
   never mints one; the orchestrator mints the `INIT-` on receipt.
 - Optional first-creation notes live beside it at `<correlation-id>.notes-draft.md` (see §11).
 - The PM agent reads this file and no other handoff-shaped artifact.
@@ -88,7 +89,8 @@ Manifest heading: `## 1. Feature header`
 
 A bulleted list:
 
-- **Correlation ID:** `FEAT-YYYY-NNNN`, matching the filename
+- **Correlation ID:** `FEAT-YYYY-NNNN` (or `FEAT-<KEY>-YYYY-NNNN` in a keyed specs repo),
+  matching the filename
 - **Feature title:** short and human-readable, at most 80 characters
 - **Source commit:** the specs repo's short SHA the manifest was produced against
   (`git rev-parse --short HEAD` at production time, after the in-scope spec changes are staged)
