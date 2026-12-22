@@ -1,7 +1,7 @@
 <!--
 QA regression inbox file. v0.2.
 
-Written by the QA agent under `/inbox/qa-regression/<FEAT>-<TESTID>.md` in
+Written by the QA agent under `/inbox/qa-regression/<plan-file>-<TESTID>.md` (`<plan-file>`: the feature ID with `/` replaced by `-`) in
 response to the first `qa_execution_failed` event for a given
 `(implementation_task_correlation_id, test_id)` pair. The file is consumed by
 the PM inbox handler (or the human) to spawn a NEW `implementation` task

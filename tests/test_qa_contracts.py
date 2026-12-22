@@ -206,3 +206,18 @@ def test_qa_plan_rule_carries_its_examples(rel):
     text = (REPO_ROOT / rel).read_text(encoding="utf-8")
     for feature_correlation_id, file_name in PLAN_FILE_NAMES.items():
         assert f"`{feature_correlation_id}`" in text and f"{file_name}`" in text, (rel, file_name)
+
+
+def test_regression_inbox_file_takes_the_dashed_feature_id():
+    """#197: the inbox artifact is named like a plan, `/` replaced by `-`, never nested."""
+    import json
+    import re
+    from pathlib import Path
+
+    schema = json.loads((Path(__file__).resolve().parents[1] / "shared" / "schemas" / "events"
+                         / "qa_regression_filed.schema.json").read_text(encoding="utf-8"))
+    pattern = re.compile(schema["properties"]["regression_inbox_file"]["pattern"])
+    assert pattern.match("inbox/qa-regression/INIT-2026-0001-F02-login-fails.md")
+    assert pattern.match("inbox/qa-regression/INIT-2026-0001-login-fails.md")
+    assert pattern.match("inbox/qa-regression/FEAT-2026-0061-export-429.md")
+    assert not pattern.match("inbox/qa-regression/INIT-2026-0001/F02-login-fails.md")
