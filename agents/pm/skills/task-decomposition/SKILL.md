@@ -1,4 +1,4 @@
-# PM agent — task decomposition skill (v1.2)
+# PM agent — task decomposition skill (v1.3)
 
 ## Purpose
 
@@ -56,6 +56,7 @@ Read the feature registry frontmatter and confirm:
 - `task_graph` is currently empty. If it is non-empty, the feature has already been decomposed once; this is a **re-decomposition pass** (the spec has changed since the first pass) and the skill must increment `decomposition_pass` in its emitted event. Re-decomposition overwrites the prior `task_graph` field — it is not a merge.
 - `involved_repos` lists at least one repo.
 - `autonomy_default` is set.
+- **When the entry has `specs_source`** (it was minted from a handoff manifest), the manifest still passes the contract's mechanical gates at planning entry: `specfuse pm handoff check --manifest <specs repo checkout>/<specs_source>` exits `0`. Fetch the specs repo first, so freshness is measured against its current default branch. A `stale` or `open_blockers` finding is a `spec_level_blocker` (escalate per [`escalation-protocol.md`](../../../../shared/rules/escalation-protocol.md); do not decompose); the producer re-runs `/prepare-handoff`. The contract requires this check "at receipt and again when planning starts" because the specs can move between the two.
 
 Read the prose body for the `## Description`, `## Scope`, `## Out of scope`, `## Related specs`, and `## Task routing` sections. Every spec path listed under `## Related specs` is read next.
 

@@ -562,6 +562,12 @@ def build_parser() -> argparse.ArgumentParser:
         add_help=False,
     )
     subparsers.add_parser(
+        "handoff",
+        help="handoff manifests: check runs the contract's mechanical gates before an "
+             "initiative is registered or planned (read only)",
+        add_help=False,
+    )
+    subparsers.add_parser(
         "decisions",
         help="initiative decision logs: check validates them, next-id allocates an id "
              "(docs/decision-log.md)",
@@ -584,6 +590,10 @@ def main(argv: list[str] | None = None) -> int:
         from specfuse.orchestrator import status
 
         return status.main([*argv[1:], *remainder])
+    if args.command == "handoff":
+        from specfuse.orchestrator import handoff
+
+        return handoff.main([*argv[1:], *remainder])
     if args.command == "decisions":
         from specfuse.orchestrator import decisions
 
