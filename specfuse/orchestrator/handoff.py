@@ -12,8 +12,9 @@ live here rather than in a skill's prose:
   matching the filename and a Source commit. The ID is the authoring feature's `FEAT-` under
   spec-before-mint, or the initiative's `INIT-` when the specs side minted it first.
 - **Mechanical gates.** The manifest is fresh (its Source commit is the specs repo's default
-  branch head, or every commit since touches only paths the contract exempts), and §7 lists
-  no open spec-level blocker.
+  branch head, or every commit since touches none of the contract's freshness inputs, or,
+  when the contract names none, only paths it exempts), and §7 lists no open spec-level
+  blocker.
 
 `receive-handoff` runs it before minting an `INIT-`, and `task-decomposition` again when
 planning starts. Read only: it never writes, in either repo. Exit 0 when the manifest
@@ -23,6 +24,7 @@ passes, 1 with findings, 2 on a usage error.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import re
 import subprocess
@@ -43,6 +45,7 @@ _BRANCH_ROW = re.compile(r"^\|\s*Default branch of the specs repo\s*\|(.*)\|\s*$
 _MANIFEST_ID = re.compile(r"^(FEAT|INIT)-\d{4}-\d{4}$")
 _FIELD = re.compile(r"^\s*[-*]\s*\*\*([^*:]+):\*\*\s*(.*)$")
 _TICKED = re.compile(r"`([^`]+)`")
+_INPUTS = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*)?Freshness inputs:")
 
 
 @dataclass
@@ -64,6 +67,9 @@ class Contract:
     default_branch: str | None
     source: Path
     notes: list[str] = field(default_factory=list)
+    # The paths that can change a manifest. When the contract names them, only commits that
+    # touch one make a manifest stale, and the exempt paths are not used.
+    freshness_inputs: list[str] = field(default_factory=list)
 
 
 # --------------------------------------------------------------------------- #
@@ -92,7 +98,7 @@ def load_contract(state_root: Path | None) -> Contract:
         contract.sections = template.sections
         contract.notes.append(f"{contract.source} names no `Manifest heading:` lines; "
                               "checked the sections of the packaged template instead")
-    if not contract.exempt_paths:
+    if not contract.exempt_paths and not contract.freshness_inputs:
         contract.exempt_paths = template.exempt_paths
         contract.notes.append(f"{contract.source} lists no freshness-exempt paths; "
                               "used the packaged template's")
@@ -112,6 +118,7 @@ def parse_contract(path: Path) -> Contract:
         sections.append(Section(m.group(1).strip(), mk.group(1) if mk else None))
 
     exempt: list[str] = []
+    inputs = _freshness_inputs(lines)
     in_fresh = False
     for line in lines:
         if _FRESHNESS.match(line):
@@ -133,7 +140,39 @@ def parse_contract(path: Path) -> Contract:
             ticked = _TICKED.findall(m.group(1))
             value = ticked[0] if ticked else m.group(1).strip()
             branch = value or None
-    return Contract(sections, exempt, branch, path)
+    return Contract(sections, exempt, branch, path, freshness_inputs=inputs)
+
+
+def _freshness_inputs(lines: list[str]) -> list[str]:
+    """The ticked paths of the `Freshness inputs:` paragraph in the Freshness contract
+    section, up to the next blank line. A paragraph still marked `TODO(project)` names none."""
+    in_fresh, para = False, None
+    for line in lines:
+        if _FRESHNESS.match(line):
+            in_fresh = True
+            continue
+        if not in_fresh:
+            continue
+        if line.startswith("## "):
+            break
+        if para is None and _INPUTS.match(line):
+            para = [line]
+        elif para is not None:
+            if not line.strip():
+                break
+            para.append(line)
+    if not para or any("TODO(project)" in line for line in para):
+        return []
+    return [t for line in para for t in _TICKED.findall(line) if t.strip() and " " not in t]
+
+
+def _matches(path: str, entry: str) -> bool:
+    """A path is under an entry when it is the entry, sits in the entry's directory, or
+    matches it as a glob (`api/docs/Handbook_*.md`)."""
+    if any(c in entry for c in "*?["):
+        return fnmatch.fnmatchcase(path, entry)
+    entry = entry.rstrip("/")
+    return path == entry or path.startswith(entry + "/")
 
 
 # --------------------------------------------------------------------------- #
@@ -254,13 +293,18 @@ def check_freshness(repo: Path, source: str, contract: Contract,
     if r.returncode != 0:
         return [Finding("freshness_unchecked", r.stderr.strip() or "git log failed")]
     touched = sorted({p for p in r.stdout.splitlines() if p.strip()})
-    offending = [p for p in touched
-                 if not any(p.startswith(e.rstrip("/") + "/") or p == e.rstrip("/")
-                            for e in contract.exempt_paths)]
+    if contract.freshness_inputs:
+        offending = [p for p in touched
+                     if any(_matches(p, e) for e in contract.freshness_inputs)]
+        what = "freshness inputs"
+    else:
+        offending = [p for p in touched
+                     if not any(_matches(p, e) for e in contract.exempt_paths)]
+        what = "spec-affecting paths"
     if not offending:
         return []
     shown = ", ".join(offending[:8]) + (f" and {len(offending) - 8} more" if len(offending) > 8 else "")
-    return [Finding("stale", f"{ref} changed spec-affecting paths since {source}: {shown}. "
+    return [Finding("stale", f"{ref} changed {what} since {source}: {shown}. "
                              "Re-run /prepare-handoff in the specs repo.")]
 
 

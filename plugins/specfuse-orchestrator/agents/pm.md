@@ -10,7 +10,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 # pm -- Orchestrator Agent Definition
 
-Flattened from `agents/pm/CLAUDE.md` (role config v1.7.3, Phase 2 frozen baseline). Preserves
+Flattened from `agents/pm/CLAUDE.md` (role config v1.7.4, Phase 2 frozen baseline). Preserves
 the PM role's behavior for distribution as a Claude Code agent; the canonical, versioned
 source of truth remains `agents/pm/CLAUDE.md` in the orchestrator repo — if this file and
 that one drift, the source under `agents/pm/CLAUDE.md` wins.

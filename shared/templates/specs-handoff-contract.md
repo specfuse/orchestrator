@@ -1,7 +1,7 @@
 # Specs handoff contract
 
 > **Seeded by `specfuse pm init`** (or `specfuse pm upgrade`, when absent) from the
-> orchestrator's template `shared/templates/specs-handoff-contract.md` (template version 1).
+> orchestrator's template `shared/templates/specs-handoff-contract.md` (template version 2).
 >
 > - **Owner:** this orchestration repo. Edit it here, by PR. `specfuse pm upgrade` creates
 >   it only when it is missing and never overwrites it.
@@ -298,6 +298,18 @@ Otherwise the manifest is **stale**: the PM agent treats it as a `spec_level_blo
 (conventions §4) until the producer re-runs `/prepare-handoff`. The check is mechanical:
 `git log --name-only <source-commit>..<default-branch>` in the specs repo, at receipt and again
 when planning starts. There is no "recent enough".
+
+A specs repo that also holds agent state, scripts or tooling config changes paths outside item 2
+every day, and every manifest goes stale with it. Such a project can name instead the paths that
+*can* change a manifest, in one paragraph that starts `Freshness inputs:`, each path in
+backticks; a glob such as `api/docs/Handbook_*.md` matches files. When the paragraph is filled
+in, item 2 becomes "touches none of the freshness inputs", and the paths it lists are the only
+ones that make a manifest stale. A path left off the list never does, so add a new spec location
+here the day it appears.
+
+Freshness inputs: TODO(project): optional. The spec root, the handbooks, the rendered scenario
+docs, the implementation prompts, the generator project config and the generator pin, each in
+backticks; or delete this paragraph to keep item 2's exempt paths.
 
 ## Producer guarantees
 

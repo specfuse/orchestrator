@@ -186,3 +186,67 @@ def test_check_writes_nothing(specs):
     before = _git(repo, "status", "--porcelain")
     handoff.check(manifest)
     assert _git(repo, "status", "--porcelain") == before
+
+
+def _contract_with_inputs(tmp_path, inputs_paragraph):
+    """A project contract: the template, with its Freshness inputs paragraph replaced."""
+    template = paths.substrate("templates", handoff.CONTRACT).read_text(encoding="utf-8")
+    start = template.index("Freshness inputs: TODO(project)")
+    end = template.index("\n\n", start)
+    state = tmp_path / "orch"
+    (state / "project").mkdir(parents=True)
+    (state / "project" / handoff.CONTRACT).write_text(
+        template[:start] + inputs_paragraph + template[end:], encoding="utf-8")
+    return state
+
+
+_INPUTS = ("Freshness inputs: `api/specs/v1/`, `api/docs/Handbook_*.md`,\n"
+           "`acme-project.json`.")
+
+
+def test_the_template_names_no_freshness_inputs():
+    contract = handoff.parse_contract(paths.substrate("templates", handoff.CONTRACT))
+    assert contract.freshness_inputs == []
+    assert contract.exempt_paths == ["api/docs/handoffs/", "docs/"]
+
+
+def test_freshness_inputs_are_parsed_across_lines(tmp_path):
+    state = _contract_with_inputs(tmp_path, _INPUTS)
+    contract = handoff.load_contract(state)
+    assert contract.freshness_inputs == ["api/specs/v1/", "api/docs/Handbook_*.md",
+                                         "acme-project.json"]
+    assert contract.notes == []
+
+
+def test_with_freshness_inputs_only_an_input_makes_it_stale(specs, tmp_path):
+    repo, manifest = specs
+    state = _contract_with_inputs(tmp_path, _INPUTS)
+    _commit(repo, ".agent/state.json")
+    _commit(repo, "scripts/tool.sh")
+    _commit(repo, "api/docs/Other.md")
+    assert _kinds(manifest, state_root=state) == []
+    _commit(repo, "api/docs/Handbook_API.md")
+    findings, _ = handoff.check(manifest, state_root=state)
+    assert [f.kind for f in findings] == ["stale"]
+    assert "freshness inputs" in findings[0].message
+    assert "api/docs/Handbook_API.md" in findings[0].message
+    assert "scripts/tool.sh" not in findings[0].message
+
+
+def test_a_root_file_input_makes_it_stale(specs, tmp_path):
+    repo, manifest = specs
+    state = _contract_with_inputs(tmp_path, _INPUTS)
+    _commit(repo, "acme-project.json")
+    assert _kinds(manifest, state_root=state) == ["stale"]
+
+
+def test_without_freshness_inputs_an_unlisted_path_still_makes_it_stale(specs):
+    repo, manifest = specs
+    _commit(repo, "scripts/tool.sh")
+    assert _kinds(manifest) == ["stale"]
+
+
+def test_a_todo_inputs_paragraph_names_no_inputs(tmp_path):
+    state = _contract_with_inputs(
+        tmp_path, "Freshness inputs: TODO(project): `api/specs/v1/` and the rest.")
+    assert handoff.load_contract(state).freshness_inputs == []

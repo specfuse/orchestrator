@@ -26,6 +26,10 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- `specfuse pm handoff check` honours an optional `Freshness inputs:` paragraph in the handoff contract: when filled in, only commits that touch a listed path (directory, file or glob) make a manifest stale. The contract template (template version 2) gains the paragraph; a contract without it keeps the exempt-path rule (#190)
+
 ### Changed
 
 - The coordination-conventions template (template version 2) routes a hand-crafted task by the operation's pillar (`info.x-pillars`, or one implicit pillar), not by its `x-operation` category: the category decides only whether a task exists. A project with several backends can now say where each task goes (#189)
