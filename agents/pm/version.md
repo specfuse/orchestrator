@@ -1,10 +1,12 @@
 # PM agent version
 
-Current version: **1.7.4**
+Current version: **1.7.5**
 
 **Frozen as the Phase 2 baseline on 2026-04-23 (WU 2.15).** Changes during Phase 3+ require architectural justification. Source of record: [`docs/walkthroughs/phase-2/retrospective.md`](../../docs/walkthroughs/phase-2/retrospective.md) §"Phase 2 freeze declaration".
 
 ## Changelog
+
+- `1.7.5` — `specfuse pm handoff check` accepts a manifest keyed by a keyed feature ID, `FEAT-<KEY>-YYYY-NNNN`, using the one pattern in `specfuse.orchestrator.ids` instead of its own. `skills/receive-handoff/SKILL.md` (v0.5 → v0.6) names both feature shapes, and the contract template (version 3) does too. **Architectural justification:** a specs repo with a project key names every manifest after a keyed ID, so the 1.7.4 check rejected all of them and `receive-handoff` could register nothing (#201). Every ID accepted before is still accepted. No new transition or owner. Patch-level bump.
 
 - `1.7.4` — `specfuse pm handoff check` reads the contract's optional `Freshness inputs:` paragraph: when it is filled in, only commits touching a listed path (a directory, a file, or a glob) make a manifest stale, and the exempt paths are not used. `skills/receive-handoff/SKILL.md` (v0.4 → v0.5) states the rule. **Architectural justification:** a specs repo that also holds agent state and tooling config touched paths outside the exempt list daily, so every manifest read stale and the gate stopped carrying information (#190). A contract without the paragraph behaves exactly as before. No new transition or owner. Patch-level bump.
 

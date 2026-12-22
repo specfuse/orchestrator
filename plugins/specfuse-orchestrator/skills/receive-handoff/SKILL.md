@@ -27,6 +27,8 @@ only writer of its own registry.
    - Fetch the specs repo and run `specfuse pm handoff check --manifest <path>`. Any
      finding (missing or blank section, bad header, open §7 blockers, stale) stops the
      receipt before anything is minted; report the findings, repair nothing.
+   - A `FEAT-` manifest may be keyed (`FEAT-<KEY>-YYYY-NNNN`, from a specs repo with a
+     project key); the check accepts it and the receipt goes on the same way.
    - A manifest keyed by `INIT-YYYY-NNNN` came from the dossier-only path, where the specs
      side already minted the initiative: confirm `/features/<INIT>.md` exists and stop
      (nothing to mint; escalate if the entry is missing).

@@ -32,7 +32,7 @@ import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from specfuse.orchestrator import paths
+from specfuse.orchestrator import ids, paths
 
 CONTRACT = "specs-handoff-contract.md"
 
@@ -41,8 +41,9 @@ _MARKER = re.compile(r"Empty marker:\s*`([^`]+)`")
 _FRESHNESS = re.compile(r"^## Freshness contract\s*$")
 _BRANCH_ROW = re.compile(r"^\|\s*Default branch of the specs repo\s*\|(.*)\|\s*$")
 # A manifest is keyed by the authoring feature (spec-before-mint) or, on the dossier-only
-# intake path where the specs side mints first, by the initiative itself.
-_MANIFEST_ID = re.compile(r"^(FEAT|INIT)-\d{4}-\d{4}$")
+# intake path where the specs side mints first, by the initiative itself. A feature ID may
+# carry the specs repo's project key (FEAT-<KEY>-YYYY-NNNN); see ids.py.
+_MANIFEST_ID = re.compile(rf"^{ids.ROOT_ID}$")
 _FIELD = re.compile(r"^\s*[-*]\s*\*\*([^*:]+):\*\*\s*(.*)$")
 _TICKED = re.compile(r"`([^`]+)`")
 _INPUTS = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*)?Freshness inputs:")
@@ -228,7 +229,8 @@ def check_structure(manifest: Path, contract: Contract) -> tuple[list[Finding], 
     cid = header.get("correlation id", "")
     if not _MANIFEST_ID.match(cid):
         findings.append(Finding("header_field", f"§1 Correlation ID is `{cid or '(none)'}`, "
-                                                "not FEAT-YYYY-NNNN or INIT-YYYY-NNNN"))
+                                                "not FEAT-YYYY-NNNN, FEAT-<KEY>-YYYY-NNNN "
+                                                "or INIT-YYYY-NNNN"))
     elif cid != manifest.stem:
         findings.append(Finding("header_field", f"§1 Correlation ID {cid} does not match the filename {manifest.name}"))
     if not header.get("source commit"):

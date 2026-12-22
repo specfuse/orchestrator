@@ -26,6 +26,10 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- `specfuse pm handoff check` accepts a manifest whose correlation ID is a keyed feature ID (`FEAT-<KEY>-YYYY-NNNN`); it rejected every manifest from a specs repo with a project key, so `receive-handoff` could register nothing there. The contract template (version 3) and `receive-handoff` name both feature shapes (#201)
+
 ## [0.14.0] - 2026-12-22
 
 ### Added
