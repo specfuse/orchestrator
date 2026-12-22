@@ -46,6 +46,7 @@ seed files (`_PROJECT_SEEDS`) that are missing, and never modifies one that exis
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import shutil
@@ -559,6 +560,21 @@ def _upgrade_plan(target_dir: Path) -> list[str]:
     return lines
 
 
+def _deny_hook_scope_warning(target_dir: Path) -> str | None:
+    """The shipped deny-specs-edit hook's own `scope_warning`: it is loaded from the
+    wheel's substrate, so the warning and the hook read the contract the same way (#202)."""
+    script = paths.substrate("hooks", "deny-specs-edit.py")
+    spec = importlib.util.spec_from_file_location("_specfuse_deny_specs_edit", script)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+        return module.scope_warning(target_dir)
+    except (OSError, AttributeError, SyntaxError):
+        return None
+
+
 def _run_upgrade(argv: list[str]) -> int:
     # A real parser, so a flag is never taken for the target directory (#144).
     parser = argparse.ArgumentParser(
@@ -585,6 +601,9 @@ def _run_upgrade(argv: list[str]) -> int:
         for line in plan:
             print(line)
         print(f"[dry-run] {len(plan)} file(s) would be written; nothing written")
+        warning = _deny_hook_scope_warning(target_dir)
+        if warning:
+            sys.stderr.write(warning + "\n")
         return 0
     target_dir.mkdir(parents=True, exist_ok=True)
     provision_substrate(target_dir)
@@ -592,6 +611,9 @@ def _run_upgrade(argv: list[str]) -> int:
     _write_settings_json(target_dir, upgrade=True)
     _write_project_seeds(target_dir)
     _write_orchestration_workflows(target_dir)
+    warning = _deny_hook_scope_warning(target_dir)
+    if warning:
+        sys.stderr.write(warning + "\n")
     return 0
 
 

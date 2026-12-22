@@ -185,3 +185,127 @@ def test_upgrade_keeps_a_project_own_legacy_hook_script(tmp_path):
     pre_tool_use = json.loads((claude_dir / "settings.json").read_text())["hooks"]["PreToolUse"]
     assert cli._LEGACY_DENY_HOOK_ENTRY in pre_tool_use
     assert pre_tool_use.count(cli._DENY_HOOK_ENTRY) == 1
+
+
+# --- The specs repo named by the contract (#202) -------------------------------------
+
+
+def _name_specs_repo(orch, value="`acme/acme-specs`"):
+    contract = orch / "project" / "specs-handoff-contract.md"
+    text = contract.read_text()
+    lines = [
+        f"| Specs repo | {value} |" if line.startswith("| Specs repo |") else line
+        for line in text.splitlines()
+    ]
+    assert lines != text.splitlines(), "the seeded contract has a Specs repo row"
+    contract.write_text("\n".join(lines) + "\n")
+
+
+def _git_repo(path, origin=None):
+    path.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    if origin:
+        subprocess.run(["git", "-C", str(path), "remote", "add", "origin", origin], check=True)
+    return path
+
+
+@pytest.fixture
+def kit_workspace(tmp_path):
+    """An orchestration repo whose contract names the specs repo, beside a specs repo
+    laid out by the authoring kit (no product/ apart from the test plans)."""
+    orch = tmp_path / "orchestrator"
+    assert cli.main(["init", str(orch)]) == 0
+    _name_specs_repo(orch)
+    specs = _git_repo(tmp_path / "acme-specs", "git@github.com:acme/acme-specs.git")
+    (specs / "api" / "specs" / "v1").mkdir(parents=True)
+    return orch, specs
+
+
+@pytest.mark.parametrize("rel", [
+    "api/specs/v1/README.md",
+    "api/docs/handoffs/FEAT-2026-0001.md",
+    "docs/adr/x.md",
+    "seeds/demo.sql",
+    "product/x.md",
+    "README.md",
+])
+def test_every_path_in_the_named_specs_repo_is_blocked(kit_workspace, rel):
+    orch, specs = kit_workspace
+    result = _run_hook(orch, _edit(specs / rel))
+    assert result.returncode == 2, rel
+    assert "acme/acme-specs" in result.stderr
+    assert "raise_spec_issue" in result.stderr
+
+
+def test_test_plans_stay_writable_in_the_named_specs_repo(kit_workspace):
+    orch, specs = kit_workspace
+    result = _run_hook(orch, _edit(specs / "product" / "test-plans" / "FEAT-2026-0001.md"))
+    assert result.returncode == 0, result.stderr
+
+
+def test_dotdot_cannot_escape_the_carve_out_in_the_named_specs_repo(kit_workspace):
+    orch, specs = kit_workspace
+    sneaky = specs / "product" / "test-plans" / ".." / ".." / "api" / "specs" / "v1" / "x.yaml"
+    assert _run_hook(orch, _edit(sneaky)).returncode == 2
+
+
+def test_specs_repo_is_found_by_its_origin_whatever_its_directory(kit_workspace, tmp_path):
+    orch, _ = kit_workspace
+    clone = _git_repo(tmp_path / "elsewhere", "https://github.com/acme/acme-specs.git")
+    assert _run_hook(orch, _edit(clone / "api" / "specs" / "v1" / "a.yaml")).returncode == 2
+
+
+def test_specs_repo_without_a_remote_is_found_by_its_directory_name(kit_workspace, tmp_path):
+    orch, _ = kit_workspace
+    plain = tmp_path / "nested" / "acme-specs"
+    (plain / ".git").mkdir(parents=True)  # not a real repo: git reports no remote
+    assert _run_hook(orch, _edit(plain / "api" / "specs" / "a.yaml")).returncode == 2
+
+
+def test_a_worktree_of_the_specs_repo_is_guarded(kit_workspace):
+    orch, specs = kit_workspace
+    (specs / "README.md").write_text("x\n")
+    for args in (["add", "-A"], ["-c", "user.email=t@example.invalid", "-c", "user.name=t",
+                                 "-c", "commit.gpgsign=false", "commit", "-qm", "x"]):
+        subprocess.run(["git", "-C", str(specs), *args], check=True)
+    tree = specs / ".claude" / "worktrees" / "agent-1"
+    subprocess.run(["git", "-C", str(specs), "worktree", "add", "-q", str(tree)], check=True)
+    assert _run_hook(orch, _edit(tree / "api" / "specs" / "v1" / "a.yaml")).returncode == 2
+    assert _run_hook(orch, _edit(tree / "product" / "test-plans" / "p.md")).returncode == 0
+
+
+def test_other_repos_stay_writable(kit_workspace, tmp_path):
+    orch, _ = kit_workspace
+    backend = _git_repo(tmp_path / "backend", "git@github.com:acme/backend.git")
+    assert _run_hook(orch, _edit(backend / "api" / "specs" / "x.yaml")).returncode == 0
+    lookalike = _git_repo(tmp_path / "acme-specs-fork", "git@github.com:other/acme-specs.git")
+    assert _run_hook(orch, _edit(lookalike / "api" / "x.yaml")).returncode == 0
+
+
+def test_a_todo_specs_repo_row_keeps_the_product_fallback(workspace, tmp_path):
+    orch, specs = workspace  # the seeded contract still says TODO(project)
+    kit = _git_repo(tmp_path / "acme-specs", "git@github.com:acme/acme-specs.git")
+    assert _run_hook(orch, _edit(kit / "api" / "specs" / "v1" / "a.yaml")).returncode == 0
+    assert _run_hook(orch, _edit(specs / "product" / "x.md")).returncode == 2
+
+
+@pytest.mark.parametrize("value", ["acme/acme-specs", "`acme/acme-specs` (the manifests' home)"])
+def test_the_specs_repo_row_is_read_ticked_or_not(kit_workspace, value):
+    orch, specs = kit_workspace
+    _name_specs_repo(orch, value)
+    assert _run_hook(orch, _edit(specs / "api" / "x.yaml")).returncode == 2
+
+
+def test_upgrade_warns_while_the_contract_names_no_specs_repo(tmp_path, capsys):
+    assert cli.main(["upgrade", str(tmp_path)]) == 0
+    err = capsys.readouterr().err
+    assert "deny-specs-edit" in err and "Specs repo" in err
+
+    _name_specs_repo(tmp_path)
+    assert cli.main(["upgrade", str(tmp_path)]) == 0
+    assert "deny-specs-edit" not in capsys.readouterr().err
+
+
+def test_upgrade_dry_run_warns_too(tmp_path, capsys):
+    assert cli.main(["upgrade", "--dry-run", str(tmp_path)]) == 0
+    assert "deny-specs-edit" in capsys.readouterr().err
