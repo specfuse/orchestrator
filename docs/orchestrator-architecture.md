@@ -326,6 +326,17 @@ Generated code lives in dedicated directories (`_generated`, `gen-src`, or equiv
 
 When a component or QA agent encounters a problem in generated code, it **raises a structured spec issue** rather than modifying the file. The issue flows through the inbox to the specs agent or the generator maintainer. Modification happens only under an authorized override.
 
+Generated code can fall behind the specs without anyone noticing: targeted regeneration runs inside initiatives, but most spec changes land outside them. The generator stamps every group it writes with what it was built from (`specfuse-stamp.<Group>.json`: `generatorVersion`, `group`, `specsCommit`), and `specfuse pm drift check` compares those stamps with the specs repo, read only, over local clones (it never fetches). A group is **behind** when the specs changed under the generator's inputs since its `specsCommit` (`--input`, the paths the project's handoff contract names as the spec root and generator project config; default the whole specs repo), or when its generator version differs from `--generator-version`; **unknown** when its `specsCommit` is not in the specs clone; **covered** (`--covered-by-open-prs`) when the repo already has an open PR changing a stamp. Exit 1 when anything is behind or unknown, so a scheduled job regenerates only then:
+
+```sh
+specfuse pm drift check --specs-repo ../product-specs --specs-ref origin/main \
+  --repo ../backend --repo ../app \
+  --input api/specs/v3 --input product-project.json \
+  --generator-version 0.31.0 [--covered-by-open-prs] [--json]
+```
+
+Stamps are read from each component repo's `origin/main` when it exists, else `HEAD`, through `git ls-tree` / `git show`, so an uncommitted change in the checkout does not count.
+
 ### 9.2 Template coverage at plan time
 
 The PM agent does not assume the generator can produce every artifact a feature needs. During planning, it checks template coverage against the generator: are there templates for every generated surface this feature requires?

@@ -29,6 +29,7 @@ only ever go to Unreleased.
 ### Added
 
 - `specfuse pm handoff check` honours an optional `Freshness inputs:` paragraph in the handoff contract: when filled in, only commits that touch a listed path (directory, file or glob) make a manifest stale. The contract template (template version 2) gains the paragraph; a contract without it keeps the exempt-path rule (#190)
+- `specfuse pm drift check --specs-repo PATH [--specs-ref origin/main] --repo PATH [--repo PATH ...] [--input PATH ...] [--generator-version X] [--covered-by-open-prs] [--json]` reports, read only and over local clones, every generated group whose stamp (`specfuse-stamp.<Group>.json`, read from the component repo's `origin/main`, else `HEAD`) is behind the specs: the specs changed under the given generator inputs since its `specsCommit` (count and sample of the changed files), or its generator version differs from the pinned one. A `specsCommit` missing from the specs clone is `unknown`; with `--covered-by-open-prs`, a repo with an open PR changing a stamp is `covered` instead of behind. Exit 0, 1 when anything is behind or unknown, 2 on a usage error (#193)
 
 ### Changed
 
