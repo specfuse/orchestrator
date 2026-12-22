@@ -48,7 +48,7 @@ configuration changes it too.
 
 | Parameter | Value |
 |---|---|
-| Specs repo | TODO(project): `<org>/<specs-repo>`, the repository the manifests are committed to |
+| Specs repo | TODO(project): `<org>/<specs-repo>`, the repository the manifests are committed to. The `deny-specs-edit` hook keeps orchestrator sessions out of it (`product/test-plans/` excepted) once this is filled in. |
 | Default branch of the specs repo | TODO(project): e.g. `main`. The freshness check runs against it. |
 | Spec root | `api/specs/v1/` (kit default). TODO(project): confirm or replace. |
 | Handoff directory | `api/docs/handoffs/` (kit default) |

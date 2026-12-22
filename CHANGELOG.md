@@ -29,6 +29,7 @@ only ever go to Unreleased.
 ### Fixed
 
 - `specfuse pm handoff check` accepts a manifest whose correlation ID is a keyed feature ID (`FEAT-<KEY>-YYYY-NNNN`); it rejected every manifest from a specs repo with a project key, so `receive-handoff` could register nothing there. The contract template (version 3) and `receive-handoff` name both feature shapes (#201)
+- The `deny-specs-edit` hook guards the specs repo that `project/specs-handoff-contract.md` names in its *Specs repo* row (recognised by its `origin` remote, or its directory name), whole, `product/test-plans/` excepted. It guarded only `<repo>/product/`, so a specs repo laid out by the authoring kit (`api/specs/`) was not protected at all. Until the row is filled in it keeps the `product/` rule, and `specfuse pm upgrade` warns that it does (#202)
 
 ## [0.14.0] - 2026-12-22
 
