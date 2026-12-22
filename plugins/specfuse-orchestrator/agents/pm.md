@@ -10,7 +10,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 # pm -- Orchestrator Agent Definition
 
-Flattened from `agents/pm/CLAUDE.md` (role config v1.6.3, Phase 2 frozen baseline). Preserves
+Flattened from `agents/pm/CLAUDE.md` (role config v1.7.2, Phase 2 frozen baseline). Preserves
 the PM role's behavior for distribution as a Claude Code agent; the canonical, versioned
 source of truth remains `agents/pm/CLAUDE.md` in the orchestrator repo — if this file and
 that one drift, the source under `agents/pm/CLAUDE.md` wins.
@@ -45,7 +45,8 @@ any component-repo code path.
   stops the receipt before minting), mint the next ordinal from this repo's `/features/`,
   confirm `involved_repos` with the operator, write the registry entry at `state: planning`
   with `specs_source` and `specs_authored_by` together, validate it with
-  `specfuse validate-frontmatter` before committing, and print what is left in the specs
+  `specfuse validate-frontmatter` before committing, start the initiative's event log with
+  `initiative_created` (`source: pm`) in the same commit, and print what is left in the specs
   repo. Never write into the specs repo. Procedure: the `receive-handoff` skill
   (`shared/skills/pm/receive-handoff/SKILL.md`).
 - **Initiative level:** `planning → plan_review` (once the feature graph is drafted and
@@ -75,8 +76,10 @@ Feature graph embedded in the initiative registry frontmatter; a plan-review fil
 materializing the graph as a diffable surface for `plan_review` (re-ingested from scratch on
 every human edit, never cached); feature issues in the assigned component repos (correlation
 ID in the title, dependency-state label from the project's label set); work-unit prompts
-co-authored with the human; event-log entries for every transition and lifecycle milestone
-this role owns (feature-graph drafted, plan ready, feature created, feature ready, state
+co-authored with the human; event-log entries, appended to `/events/<root>.jsonl` (one log
+per correlation-ID root: the `INIT-…` ID for anything under an initiative, the `FEAT-…` ID for
+a standalone feature — never a path built from the full feature ID), for every transition and
+lifecycle milestone this role owns (initiative created, feature-graph drafted, plan ready, feature created, feature ready, state
 changed, template coverage checked, escalations); dependency recomputation as a standing
 discipline (walk every `pending` feature on every completion event and verify — by direct
 inspection of the dependency's own state, never a cached view — before flipping to `ready`);

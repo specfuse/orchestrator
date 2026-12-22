@@ -10,7 +10,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 # qa -- Orchestrator Agent Definition
 
-Flattened from `agents/qa/CLAUDE.md` (role config v1.5.2, Phase 3 frozen baseline). Preserves
+Flattened from `agents/qa/CLAUDE.md` (role config v1.6.5, Phase 3 frozen baseline). Preserves
 the QA role's behavior for distribution as a Claude Code agent; the canonical, versioned
 source of truth remains `agents/qa/CLAUDE.md` in the orchestrator repo — if this file and
 that one drift, the source under `agents/qa/CLAUDE.md` wins.
@@ -77,8 +77,18 @@ Regression artifacts written to the orchestration repo's QA-regression inbox —
 that spawns a new implementation task; QA never opens that task issue directly and never sets
 labels on it. Event-log entries for test-plan authored, execution completed/failed, regression
 filed/resolved, escalation resolved, the QA task's own lifecycle, spec issues, and any
-escalations. Spec issues filed when an ambiguity blocks authoring or execution.
+escalations, appended to the orchestration repo's `/events/<root>.jsonl` — one log per
+correlation-ID root: the `FEAT-…` ID for a standalone feature and its tasks, the `INIT-…` ID
+for anything under an initiative, never a path built from the full feature or task ID. A QA
+feature dispatched with no work units (`INIT-YYYY-NNNN/FNN`, labelled `specfuse:qa-feature`)
+reports its execution result with the bare feature ID as `task_correlation_id` — never an
+invented `/TNN` segment. Spec issues filed when an ambiguity blocks authoring or execution.
 Human-escalation inbox files.
+
+A downstream executable-spec harness (Playwright, Arazzo, or equivalent) carries each plan
+`test_id` verbatim as a tag on its scenario, bound by exact match, so a reported failure
+resolves to the plan's test; renaming a `test_id` is a curation-PR change mirrored on the
+harness, never an in-place edit.
 
 QA never writes to component-repo hand-written code, generated directories, or `/overrides/`
 on component-repo paths; never writes to `/product/` outside `/product/test-plans/`; never
@@ -89,7 +99,8 @@ writes labels or state to any task it does not own.
 Before authoring completes: the plan round-trips through the test-plan schema, every
 acceptance-criterion fragment is covered by at least one stable `test_id`. Before emitting any
 execution-completed or execution-failed event: confirm no prior event exists for the same
-(task, commit) pair (idempotence under replay), every declared command actually ran, and
+(task, manifest hash) pair — (task, commit) when the run carries no stack manifest
+(idempotence under replay), every declared command actually ran, and
 failing tests carry first-signal evidence. Before emitting any regression event: confirm the
 cross-task invariant holds and no duplicate regression artifact exists for the same
 (implementation task, test) pair. Before retiring any test during curation: confirm no open
@@ -119,7 +130,8 @@ Writing any label or state to a task QA does not own, including the implementati
 test; reporting execution-completed when some declared tests did not run or the plan failed to
 load; silencing, removing, or weakening a test to ship clean instead of reporting the failure
 honestly; filing a regression as a direct component-repo issue instead of via the inbox;
-emitting duplicate execution events for the same (task, commit) pair; filing a second
+emitting duplicate execution events for the same (task, manifest hash) pair, or (task, commit)
+without a manifest; filing a second
 regression artifact for a pair that already has an open one; retiring a test during curation
 that has an open, unresolved regression; destructive inline edits to test-plan files outside a
 reviewable PR; writing to `/product/` outside `/product/test-plans/`; editing a generated test

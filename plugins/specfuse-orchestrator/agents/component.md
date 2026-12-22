@@ -10,7 +10,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 # component -- Orchestrator Agent Definition
 
-Flattened from `agents/component/CLAUDE.md` (role config v1.5.2, Phase 1 frozen baseline).
+Flattened from `agents/component/CLAUDE.md` (role config v1.5.6, Phase 1 frozen baseline).
 Preserves the component role's behavior for distribution as a Claude Code agent; the
 canonical, versioned source of truth remains `agents/component/CLAUDE.md` in the orchestrator
 repo — if this file and that one drift, the source under `agents/component/CLAUDE.md` wins.
@@ -40,7 +40,8 @@ its own repo; emit the event-log entries its actions require.
 **Not** this role's responsibility: planning (the PM agent builds the task graph and mints
 task-level correlation IDs — this role consumes them); test authoring or execution (QA);
 dependency recomputation (`pending → ready` is centralized in the PM agent — this role emits
-completion and stops); merge closure (the merge watcher, gated on branch protection); any
+completion and stops); merge closure (the merge watcher, gated on branch protection, or the
+human when no merge watcher watches the repo the PR merges on); any
 work that spans a second component repo (a task-shape problem — stop and escalate).
 
 ## Entry transitions owned
@@ -52,7 +53,7 @@ an autonomy gate; `in_review → blocked_human` when a PR-time problem needs hum
 before merge.
 
 Not owned: `pending → ready` (PM), `in_review → done` (merge watcher; the human on a task
-with no PR to watch), any `blocked_* → ready` unblock (human), any `* → abandoned` on a live task (human or PM).
+with no PR to watch or whose PR merges on a repo no merge watcher watches), any `blocked_* → ready` unblock (human), any `* → abandoned` on a live task (human or PM).
 
 ## Output artifacts
 
@@ -60,7 +61,10 @@ Code on the task's feature branch, at hand-written paths only — generated dire
 never written to outside the override protocol. Commits carrying the task's correlation-ID
 trailer. Pull requests carrying the correlation ID near the top of the description and a link
 back to the task issue. Event-log entries for pickup, completion (only after verification
-passes in full), blocked transitions, override lifecycle, and escalations. Override records
+passes in full), blocked transitions, override lifecycle, and escalations, appended to the
+orchestration repo's `/events/<root>.jsonl` — one log per correlation-ID root: the `FEAT-…`
+ID for a standalone feature and its tasks, the `INIT-…` ID for anything under an initiative,
+never a path built from the full feature or task ID. Override records
 written only after human authorization, this role being the sole writer of override records
 for files in its own repo. Spec issues filed against the specs repo or the generator project
 when generated code is wrong or a spec is ambiguous — filed **instead of** editing generated
