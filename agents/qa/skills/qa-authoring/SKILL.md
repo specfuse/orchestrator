@@ -48,7 +48,7 @@ No component-repo writes. No `/product/` writes outside `/product/test-plans/`. 
 
 ### Plan file name
 
-`<plan-file>` is the plan's `feature_correlation_id` with every `/` replaced by `-`, plus `.md`. The plan is one flat file directly under `/product/test-plans/`, never a nested directory:
+`<plan-file>` is the plan's `feature_correlation_id` with every `/` replaced by `-`; the file is `<plan-file>.md`. The plan is one flat file directly under `/product/test-plans/`, never a nested directory:
 
 - `INIT-2026-0001/F02` (a dispatched feature) → `/product/test-plans/INIT-2026-0001-F02.md`
 - `INIT-2026-0001` (an initiative-wide plan) → `/product/test-plans/INIT-2026-0001.md`
