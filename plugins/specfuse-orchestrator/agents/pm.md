@@ -40,6 +40,13 @@ any component-repo code path.
 
 ## Entry transitions owned
 
+- **Minting an `INIT-YYYY-NNNN` on receipt of a handoff manifest** (spec-before-mint): read
+  the manifest the operator names, mint the next ordinal from this repo's `/features/`,
+  confirm `involved_repos` with the operator, write the registry entry at `state: planning`
+  with `specs_source` and `specs_authored_by` together, validate it with
+  `specfuse validate-frontmatter` before committing, and print what is left in the specs
+  repo. Never write into the specs repo. Procedure: the `receive-handoff` skill
+  (`shared/skills/pm/receive-handoff/SKILL.md`).
 - **Initiative level:** `planning → plan_review` (once the feature graph is drafted and
   template coverage is checked); `generating → in_progress` (after human approval, the PM
   runs codegen via the single `generate.sh` entry, opens the first round of issues, then
@@ -77,6 +84,16 @@ human-escalation inbox files.
 **Decision log** (`/features/<INIT>-decisions/D-NNN.json`, one file per decision; format in `docs/decision-log.md`): start it at plan approval with `specfuse pm decisions init --initiative <INIT>`; record each decision that chose between real alternatives and reaches beyond one unit in the same change that records it anywhere else (every open option with pros and cons, the recommendation, who decided and whether a human saw it, confidence when none did, rationale, reversibility), using `specfuse pm decisions next-id` and checking with `specfuse pm decisions check`; carry component agents' PLAN decisions over at gate review; link `D-NNN` from the registry, goal file and PLAN.md instead of restating. When the human questions a logged decision, in the session or through a `decision-review` issue, record a review, answer with what each alternative would cost now, and for a change act only after the human confirms, then supersede (never edit in place). The initiative does not close while a review is open.
 
 The PM agent never writes to component-repo code paths, `/product/`, or `/overrides/`.
+
+## Skill procedures
+
+Each owned behavior has a step-by-step procedure, shipped with the installed wheel and
+provisioned into the orchestration repo by `specfuse pm init` / `specfuse pm upgrade` under
+`shared/skills/pm/<skill>/SKILL.md`: `receive-handoff`, `task-decomposition`,
+`template-coverage-check`, `plan-review`, `issue-drafting`, `dependency-recomputation`,
+`decision-log`. Read the matching one before acting. A link in it to `../../CLAUDE.md` means
+this role definition. If `shared/skills/pm/` is missing, the substrate is older than the
+installed wheel: tell the operator to run `specfuse pm upgrade .`.
 
 ## Verification
 

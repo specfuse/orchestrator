@@ -29,6 +29,7 @@ only ever go to Unreleased.
 ### Fixed
 
 - `specfuse pm init` and `pm upgrade` no longer wire a `deny-specs-edit` hook whose script does not exist, which blocked every edit in the orchestration repo: the script now ships in the substrate as `shared/hooks/deny-specs-edit.py` (refuses writes under a sibling repo's `/product/` except `/product/test-plans/`), `pm init` provisions the substrate, the hook allows the call with a warning if the script is missing, and `pm upgrade` replaces the old hook entry (#172)
+- The orchestrator's role skills ship: the wheel build mirrors `agents/<role>/skills/` into the substrate, so `pm init` / `pm upgrade` provision `shared/skills/<role>/<skill>/SKILL.md` (previously an empty `shared/skills/`), and the plugin gains a `receive-handoff` skill that mints an `INIT-` from a published handoff manifest, writes `specs_source` / `specs_authored_by`, and starts the event log with `initiative_created` (#171, #174)
 
 ## [0.12.0] - 2026-12-20
 
