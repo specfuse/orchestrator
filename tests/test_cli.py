@@ -408,3 +408,144 @@ def test_init_still_wires_the_marketplace_into_existing_settings(tmp_path):
     settings = json.loads(path.read_text())
     assert "specfuse" in settings["extraKnownMarketplaces"]
     assert settings["enabledPlugins"]["specfuse@specfuse"] is True
+
+
+# --- #173: project/ seeds the authoring kit reads ------------------------------------
+
+_SEEDS = ("README.md", "specs-handoff-contract.md", "coordination-conventions.md")
+
+# The manifest headings the authoring kit's handoff-composer emits, in order. The
+# contract must name each one exactly: the producer composes against them.
+_MANIFEST_HEADINGS = (
+    "## 1. Feature header",
+    "## 2. Scenarios in scope",
+    "## 3. Operations affected — pre-classified",
+    "## 4. Async surface affected — pre-classified",
+    "## 5. Entities affected — with AI access tier",
+    "## 6. Cross-domain dependencies",
+    "## 7. Open spec issues blocking planning",
+    "## 8. Validation and generation status",
+    "## 9. Suggested Tier-B targeting (advisory)",
+    "## 10. References — design notes and implementation prompts",
+    "## 11. Design notes (feature-scoped)",
+)
+
+# coordination-conventions.md §1..§10. The kit cites §2, §4, §7 and §10 by number and
+# name, so both are pinned.
+_CONVENTIONS_HEADINGS = (
+    "## 1. Parties and repositories",
+    "## 2. Operation classification",
+    "## 3. Generated-code boundary",
+    "## 4. Spec-level blockers (`spec_level_blocker`)",
+    "## 5. Specs-repo read and write surface",
+    "## 6. Deprecation cascade",
+    "## 7. Async classification",
+    "## 8. Generation tiers",
+    "## 9. Precedence and change control",
+    "## 10. Direction of reference",
+)
+
+
+def _template(name):
+    from specfuse.orchestrator import paths
+
+    return paths.substrate("templates", name).read_text(encoding="utf-8")
+
+
+def test_project_seed_templates_ship_in_the_substrate():
+    from specfuse.orchestrator import paths
+
+    for template, _dest in cli._PROJECT_SEEDS:
+        assert paths.substrate("templates", template).is_file(), template
+
+
+def test_init_writes_the_project_seeds(tmp_path):
+    assert cli.main(["init", str(tmp_path)]) == 0
+    project = tmp_path / "project"
+    for template, dest in cli._PROJECT_SEEDS:
+        assert (project / dest).read_text(encoding="utf-8") == _template(template)
+
+
+def test_init_does_not_overwrite_existing_project_seeds(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    for name in _SEEDS:
+        (project / name).write_text(f"mine: {name}\n")
+    assert cli.main(["init", str(tmp_path)]) == 0
+    for name in _SEEDS:
+        assert (project / name).read_text() == f"mine: {name}\n"
+
+
+def test_upgrade_creates_missing_project_seeds_and_keeps_existing_ones(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "specs-handoff-contract.md").write_text("my contract\n")
+    assert cli.main(["upgrade", str(tmp_path)]) == 0
+    assert (project / "specs-handoff-contract.md").read_text() == "my contract\n"
+    assert (project / "coordination-conventions.md").read_text(encoding="utf-8") == _template(
+        "coordination-conventions.md")
+    assert (project / "README.md").read_text(encoding="utf-8") == _template("project-README.md")
+
+
+def test_upgrade_dry_run_lists_missing_project_seeds_only(tmp_path, capsys):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "README.md").write_text("my readme\n")
+    assert cli.main(["upgrade", "--dry-run", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert f"would create: {project / 'specs-handoff-contract.md'}" in out
+    assert f"would create: {project / 'coordination-conventions.md'}" in out
+    assert str(project / "README.md") not in out
+    assert sorted(p.name for p in project.iterdir()) == ["README.md"]
+
+
+def test_upgrade_dry_run_after_init_lists_no_project_seed(tmp_path, capsys):
+    assert cli.main(["init", str(tmp_path)]) == 0
+    capsys.readouterr()
+    assert cli.main(["upgrade", "--dry-run", str(tmp_path)]) == 0
+    assert "project/" not in capsys.readouterr().out
+
+
+def test_handoff_contract_names_every_manifest_section_and_hard_constraint():
+    contract = _template("specs-handoff-contract.md")
+    positions = [contract.index(f"`{heading}`") for heading in _MANIFEST_HEADINGS]
+    assert positions == sorted(positions)
+    for n in range(1, 9):
+        assert f"**HC-{n}:" in contract
+    # What the producer looks up in the contract by name.
+    for phrase in ("Producer behavior: produce, don't check.", "Live iff",
+                   "Advisory rule.", "## Freshness contract", "Empty marker: `_None._`",
+                   "`_No operation changes._`", "`_No async surface changes._`",
+                   "`_No entity changes._`", "`Layer 1 validation: PASS`",
+                   "`Tier-A scenario regen: PASS`", "`Bundled spec freshness: regenerated"):
+        assert phrase in contract, phrase
+
+
+def test_coordination_conventions_define_sections_one_to_ten_in_order():
+    conventions = _template("coordination-conventions.md")
+    positions = [conventions.index(f"\n{heading}\n") for heading in _CONVENTIONS_HEADINGS]
+    assert positions == sorted(positions)
+    assert "\n## 11." not in conventions
+
+
+def test_seeded_contracts_say_who_owns_and_reads_them():
+    for name in ("specs-handoff-contract.md", "coordination-conventions.md"):
+        text = _template(name)
+        assert "Seeded by `specfuse pm init`" in text
+        assert "**Owner:** this orchestration repo" in text
+        assert "`specfuse-authoring` kit" in text
+        assert "TODO(project):" in text
+
+
+def test_this_repos_project_readme_is_the_template():
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parent.parent
+    assert (repo_root / "project" / "README.md").read_text(encoding="utf-8") == _template(
+        "project-README.md")
+
+
+def test_next_steps_mentions_the_two_contracts(tmp_path):
+    assert cli.main(["init", str(tmp_path)]) == 0
+    text = (tmp_path / "project" / "NEXT_STEPS.md").read_text()
+    assert "specs-handoff-contract.md" in text and "coordination-conventions.md" in text
