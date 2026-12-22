@@ -26,6 +26,8 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-22
+
 ### Added
 
 - `specfuse pm handoff check` honours an optional `Freshness inputs:` paragraph in the handoff contract: when filled in, only commits that touch a listed path (directory, file or glob) make a manifest stale. The contract template (template version 2) gains the paragraph; a contract without it keeps the exempt-path rule (#190)
