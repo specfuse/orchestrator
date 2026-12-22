@@ -1,0 +1,63 @@
+# specfuse:managed — `specfuse pm upgrade` replaces this file while this line is in it.
+# To keep local edits, delete this line: upgrade then leaves the file alone. Do not rename
+# the file to customize it: upgrade adds a fresh copy under this name.
+#
+# Specfuse orchestration-repo validation — installed in the ORCHESTRATION repo by
+# `specfuse pm init` / `specfuse pm upgrade` at .github/workflows/specfuse-validate.yml.
+#
+# On every pull request it validates what the PR adds to the orchestration state:
+#   - each line the PR adds to events/<ID>.jsonl, against event.schema.json and the per-type
+#     payload schemas. Lines already on the base branch are not read, so a log whose history
+#     predates this check never fails it;
+#   - the frontmatter of each registry file the PR adds or modifies (features/<ID>.md; the
+#     -plan.md and other companions are skipped), against feature-frontmatter.schema.json and
+#     the tracks and themes declared in project/.
+# It installs specfuse-orchestrator at the version that provisioned this repo
+# (shared/.substrate-version, written by `pm init` / `pm upgrade`), so agents and this check
+# read the same schemas; without that file it installs the latest release.
+#
+# No `paths:` filter on purpose: a required check that a filter skips stays pending forever.
+# To run the same check locally: specfuse pm validate-changes --base origin/main
+# See shared/ci/README.md.
+
+name: specfuse-validate
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      # GitHub's merge commit of the PR into its base: HEAD^1 is the base tip, so
+      # HEAD^1...HEAD is exactly what the PR brings.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install specfuse-orchestrator at the provisioned version
+        run: |
+          set -euo pipefail
+          stamp=shared/.substrate-version
+          version=$(tr -d '[:space:]' < "$stamp" 2>/dev/null || true)
+          if [ -n "$version" ] && python -m pip install --quiet "specfuse-orchestrator==$version"; then
+            echo "specfuse-orchestrator $version (from $stamp)"
+          else
+            echo "::warning::no installable version in $stamp; using the latest specfuse-orchestrator"
+            python -m pip install --quiet specfuse-orchestrator
+          fi
+          if ! python -c "import specfuse.orchestrator.validate_changes" 2>/dev/null; then
+            echo "::warning::specfuse-orchestrator $version predates validate-changes; using the latest release"
+            python -m pip install --quiet --upgrade specfuse-orchestrator
+          fi
+
+      - name: Validate added event lines and changed registry frontmatter
+        run: python -m specfuse.orchestrator.validate_changes --base HEAD^1 --head HEAD

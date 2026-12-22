@@ -22,7 +22,7 @@ The idea → spec → plan → implement → QA → done pipeline is operational
 
 **Five-minute path:** see [`GETTING_STARTED.md`](GETTING_STARTED.md). `uv tool install specfuse` (or `pipx install specfuse`) then `specfuse pm init my-product-orchestration` scaffolds a fresh, git-initialized orchestration repo (state directories, a starter `roadmap.md`, `.claude` plugin wiring, and a personalized next-steps doc). You then create and push the GitHub repo yourself (a manual `gh repo create` step — `init` does not do it). Then `/onboard` in a Claude Code session walks you through the rest.
 
-The orchestration repo is the **process-state store for one product** (singleton per product), created in your own org as `<your-org>/<your-product>-orchestration`. It's your own new git repo. To pull in future improvements, `specfuse upgrade` then `specfuse pm upgrade <dir>` re-syncs the substrate from the newly-installed wheel and refreshes the `.claude` wiring.
+The orchestration repo is the **process-state store for one product** (singleton per product), created in your own org as `<your-org>/<your-product>-orchestration`. It's your own new git repo. To pull in future improvements, `specfuse upgrade` then `specfuse pm upgrade <dir>` re-syncs the substrate from the newly-installed wheel, refreshes the `.claude` wiring and the `specfuse-validate` pull-request workflow (`shared/ci/README.md`).
 
 The orchestrator engages **downstream of product discussion**. Brainstorming, business decisions, and feature ideation belong in your project's **product reference repo** (the `/product/` subtree); the orchestrator picks up at feature-intake when an idea crystallizes into a feature.
 

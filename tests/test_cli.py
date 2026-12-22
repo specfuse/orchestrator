@@ -549,3 +549,71 @@ def test_next_steps_mentions_the_two_contracts(tmp_path):
     assert cli.main(["init", str(tmp_path)]) == 0
     text = (tmp_path / "project" / "NEXT_STEPS.md").read_text()
     assert "specs-handoff-contract.md" in text and "coordination-conventions.md" in text
+
+
+# --- #191: the orchestration repo's own CI workflow -----------------------------------
+
+_WORKFLOW = ".github/workflows/specfuse-validate.yml"
+
+
+def _shipped_workflow() -> str:
+    from specfuse.orchestrator import paths
+
+    return paths.substrate("ci", "orchestration", "specfuse-validate.yml").read_text(encoding="utf-8")
+
+
+def test_init_writes_the_validation_workflow(tmp_path):
+    assert cli.main(["init", str(tmp_path)]) == 0
+    assert (tmp_path / _WORKFLOW).read_text(encoding="utf-8") == _shipped_workflow()
+    assert _shipped_workflow().startswith(cli._MANAGED_MARKER)
+
+
+def test_init_does_not_install_the_component_ci(tmp_path):
+    assert cli.main(["init", str(tmp_path)]) == 0
+    assert sorted(p.name for p in (tmp_path / ".github" / "workflows").iterdir()) == [
+        "specfuse-validate.yml"]
+
+
+def test_upgrade_adds_the_workflow_to_a_repo_without_it(tmp_path):
+    assert cli.main(["init", str(tmp_path)]) == 0
+    (tmp_path / _WORKFLOW).unlink()
+    assert cli.main(["upgrade", str(tmp_path)]) == 0
+    assert (tmp_path / _WORKFLOW).read_text(encoding="utf-8") == _shipped_workflow()
+
+
+def test_upgrade_refreshes_a_managed_workflow(tmp_path):
+    dest = tmp_path / _WORKFLOW
+    dest.parent.mkdir(parents=True)
+    dest.write_text(f"{cli._MANAGED_MARKER} — an older release\nname: old\n")
+    assert cli.main(["upgrade", str(tmp_path)]) == 0
+    assert dest.read_text(encoding="utf-8") == _shipped_workflow()
+
+
+def test_upgrade_keeps_a_workflow_without_the_marker(tmp_path, capsys):
+    dest = tmp_path / _WORKFLOW
+    dest.parent.mkdir(parents=True)
+    dest.write_text("name: mine\n")
+    assert cli.main(["upgrade", str(tmp_path)]) == 0
+    assert dest.read_text() == "name: mine\n"
+    assert f"keep: {dest}" in capsys.readouterr().out
+    assert cli.main(["upgrade", "--dry-run", str(tmp_path)]) == 0
+    assert _WORKFLOW not in capsys.readouterr().out
+
+
+def test_upgrade_dry_run_lists_the_workflow(tmp_path, capsys):
+    assert cli.main(["upgrade", "--dry-run", str(tmp_path)]) == 0
+    assert f"would create: {tmp_path / _WORKFLOW}" in capsys.readouterr().out
+    assert not (tmp_path / ".github").exists()
+
+
+def test_upgrade_stamps_the_version_the_workflow_installs(tmp_path, capsys):
+    from specfuse.orchestrator import __version__
+
+    stamp = tmp_path / "shared" / cli._SUBSTRATE_VERSION_STAMP
+    assert cli.main(["init", str(tmp_path)]) == 0
+    stamp.write_text("0.0.1")  # provisioned by an older wheel
+    capsys.readouterr()
+    assert cli.main(["upgrade", "--dry-run", str(tmp_path)]) == 0
+    assert f"would update: {stamp}" in capsys.readouterr().out
+    assert cli.main(["upgrade", str(tmp_path)]) == 0
+    assert stamp.read_text(encoding="utf-8") == __version__

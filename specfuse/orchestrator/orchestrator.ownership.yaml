@@ -148,6 +148,20 @@ entries:
     install:
       - { target: component, path: .github/workflows/merge-watcher.yml }
 
+  - id: orchestration-repo-validation
+    category: orchestrator-owned
+    canonical_source: { repo: orchestrator, path: shared/ci/orchestration/specfuse-validate.yml }
+    authority: orchestrator-frozen
+    stability: stable
+    upgrader: orchestrator-init
+    note: >
+      ORCHESTRATION-REPO CI — NOT distributed to component or specs repos (install empty by
+      design). `specfuse pm init` / `pm upgrade` write it into the orchestration repo at
+      .github/workflows/specfuse-validate.yml (replaced while it keeps its
+      `# specfuse:managed` line). On each PR it validates the event lines added to
+      events/*.jsonl and the frontmatter of changed registry files (#191). See shared/ci/README.md.
+    install: []
+
   - id: shared-issue-templates
     category: orchestrator-owned
     canonical_source:

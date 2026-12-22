@@ -1,10 +1,64 @@
-# shared/ci — distributable CI for component repos
+# shared/ci — distributable CI
 
-Canonical CI artifacts the orchestrator owns and distributes into **component repos**. They
-are not run on the orchestration repo itself; they are templates installed elsewhere (by the
-Track C `init` scaffolding, or by hand until that lands).
+Canonical CI artifacts the orchestrator owns. None runs on this repo; each is installed
+elsewhere, and the folder says where:
 
-## merge-watcher.yml
+| File | Installed in | By | At |
+|---|---|---|---|
+| `merge-watcher.yml` | each **component repo** | `specfuse pm init --target component <repo>` | `.github/workflows/merge-watcher.yml` |
+| `orchestration/specfuse-validate.yml` | the **orchestration repo** | `specfuse pm init <dir>` / `specfuse pm upgrade <dir>` | `.github/workflows/specfuse-validate.yml` |
+
+`orchestration/` holds only what belongs in the orchestration repo, so the component
+installer (`shared/distribution/ownership-manifest.yaml`) never picks it up, and the
+merge watcher never lands in the orchestration repo. (`pm init` / `pm upgrade` also copy the
+whole substrate, this folder included, under the orchestration repo's `shared/`; those
+copies are reference, not workflows: GitHub runs only `.github/workflows/`.)
+
+## orchestration/specfuse-validate.yml
+
+Checks what a pull request adds to the orchestration repo's state, which agents write and no
+other check reads (#191). On every PR:
+
+1. Each line the PR **adds** to an event log, `events/<ID>.jsonl`, is validated against
+   `event.schema.json` and the per-type payload schemas, as `specfuse validate-event` does.
+   Lines already on the base branch are not read: history written before the check never
+   fails a PR, and a log is never re-judged line by line on every change.
+2. The frontmatter of each **registry** file the PR adds or modifies, `features/<ID>.md` with
+   `<ID>` an `INIT-` or `FEAT-` ID, is validated as `specfuse validate-frontmatter` does
+   (schema, then the tracks and themes in `project/`). Companions such as
+   `INIT-2026-0001-plan.md` and the `-decisions/` folders are skipped, as `pm status` skips
+   them. Warnings (a missing `needs_human`, `track` or `theme`) are printed and never fail.
+
+The work is `specfuse pm validate-changes --base <ref>` (module
+`specfuse.orchestrator.validate_changes`), which the workflow runs on GitHub's merge commit
+with `--base HEAD^1`. Run it locally before pushing: `specfuse pm validate-changes --base
+origin/main`. Errors are annotated on the PR's files.
+
+**Version.** The workflow installs `specfuse-orchestrator==<v>`, `<v>` read from
+`shared/.substrate-version`, the stamp `pm init` / `pm upgrade` write with the wheel version
+that provisioned the repo: agents and the check read the same schemas. With no stamp, or a
+version that predates the check, it installs the latest release and says so in a warning.
+Commit `shared/.substrate-version` with the rest of `shared/`.
+
+**No `paths:` filter**, on purpose: if you make the check required, a PR the filter skipped
+would wait on it forever. The job takes well under a minute.
+
+**Upgrades and local edits.** The file's first line is `# specfuse:managed`. While that line
+is there the file is the orchestrator's: `pm init` and `pm upgrade` replace it with the
+shipped version (`--dry-run` lists it as `would update:`). To keep local edits, delete that
+line: from then on both leave the file alone and print `keep:`. Edit it in place; a renamed
+copy is not recognized, and upgrade adds a fresh one under the original name. To turn the
+check off, disable the workflow in the repo's Actions tab rather than deleting the file,
+which upgrade would restore.
+
+**Repo shape.** GitHub runs workflows from the repository root only. The workflow assumes the
+orchestration state (`events/`, `features/`, `shared/`) is at that root, as in a dedicated
+orchestration repo. When the state is a subdirectory of another repo, `init` still writes the
+file under that subdirectory, where it does not run: move it to the root's
+`.github/workflows/`, read the stamp from `<subdir>/shared/.substrate-version`, and pass
+`--repo <subdir>`, and delete the marker line so upgrade leaves your copy alone.
+
+## merge-watcher.yml (component repos)
 
 The merge watcher: owns the `in_review → done` task/feature transition
 (orchestrator-architecture.md §6.3, §10). It is **not** the merge gate — branch protection is.
