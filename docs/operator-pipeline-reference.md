@@ -46,7 +46,8 @@ Inbox files move to `/inbox/spec-issue/processed/` after triage; they're never d
 The PM agent ([`agents/pm/CLAUDE.md`](../agents/pm/CLAUDE.md), v1.6.3 frozen) picks up at `planning` and converts the validated spec into a task graph plus open GitHub issues. Skills:
 
 - **task-decomposition** — reads the feature registry and `/product/` specs, produces a task graph with `pending`/`ready` states, types (`implementation`, `qa_authoring`, `qa_execution`, `qa_curation`, `qa_regression`), dependencies, and worked-example WU prompts. Emits `feature_state_changed(planning → plan_review)`.
-- **plan-review** — presents the plan for human approval. The human's `approve` answer flips state to `generating` and unblocks issue creation.
+  Before a candidate implementation task enters the graph it is checked against the assigned repo's default branch: the entry records what was found in `main_evidence` (paths and commit, or an explicit not-found with what was searched), and behaviour that already exists becomes one validate-and-pin task for the repo instead of a build task per surface (#223; [`default-branch-evidence.md`](default-branch-evidence.md)).
+- **plan-review** — shows that evidence in the plan's "How the graph was derived" and refuses a plan in which an implementation task has none (`specfuse pm evidence --initiative <ID> --check`), then presents the plan for human approval. The human's `approve` answer flips state to `generating` and unblocks issue creation.
 - **template-coverage-check** — sanity-checks that the plan's task types map to the available skill/template surface. Operator-directed; entry condition expects `state == planning` (Phase 3+4 finding F3.27/F4.7 — known low-severity friction).
 - **issue-drafting** — creates GitHub issues in the involved component repos using [`shared/templates/work-unit-issue.md`](../shared/templates/work-unit-issue.md). Threads the correlation ID through the title (`[FEAT-YYYY-NNNN T01]`), branch name suggestion, body, and labels. Emits `task_created` events.
 - **dependency-recomputation** — sole writer of task-level `pending → ready`. Re-runs whenever a task's dependencies' merge state changes (today: human-driven; Phase 5 plans a merge-watcher to automate this).
@@ -56,7 +57,7 @@ The PM agent ([`agents/pm/CLAUDE.md`](../agents/pm/CLAUDE.md), v1.6.3 frozen) pi
 Open a Claude Code session with `agents/pm/CLAUDE.md` as the role prompt. Tell it: *"Pick up FEAT-YYYY-NNNN."* Expect:
 
 1. Agent reads the registry, confirms `state: planning`, reads `/product/` specs.
-2. Agent proposes a task graph; review the proposed types and dependencies.
+2. Agent proposes a task graph; review the proposed types and dependencies, and in "How the graph was derived" whether each implementation task builds something new or validates and pins behaviour the component already ships.
 3. Agent invokes plan-review for your approval. If you approve, state flips to `generating`.
 4. Agent invokes issue-drafting to open issues in component repos. Watch the agent's `gh issue create` output and verify each issue lands.
 5. Agent recomputes dependencies; the entry tasks (no upstream deps) flip to `ready`. The first task opened triggers `generating → in_progress`.

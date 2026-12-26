@@ -9,7 +9,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -->
 
 Converted from the orchestrator repo's PM role (`agents/pm/CLAUDE.md`, role
-config v1.9.0); preserves that role's behavior for human-driven, conversational
+config v1.10.0); preserves that role's behavior for human-driven, conversational
 invocation as a plugin skill. Read-and-act router: the human asks in natural
 language, this skill loads the PM role and routes to the right sub-behavior.
 
@@ -42,6 +42,7 @@ status question, or trigger one of the PM role's owned transitions.
      in `specfuse pm status`. The decisions that changed a feature's brief:
      `specfuse pm decisions amending --initiative <INIT> --feature <FNN>`.
    - Which feature closes run the full suite and which run the gate's tests plus nearby areas: `specfuse pm verification --initiative <INIT>` (the registry's `verification` policy; the issue-drafting skill copies each feature's stamp into its close unit).
+   - What each implementation feature found on its repo's default branch, and whether it builds or validates and pins: `specfuse pm evidence --initiative <INIT>` (`main_evidence` on each graph entry; `--markdown` prints the plan's "How the graph was derived").
    - Which running features hold which shared execution resources (bench, database pools, standing test users): `specfuse pm status`, plus `--check-resources` for holders the orchestrator did not start (`project/resources.yml` check commands).
    Resolve every factual claim about target-repo or feature state by inspecting
    the feature issue / registry entry itself at answer time -- the initiative
@@ -54,7 +55,16 @@ status question, or trigger one of the PM role's owned transitions.
    - **Decompose**: a validated initiative spec into a feature graph; draft the
      graph, co-author each work-unit prompt with the human, then materialize the
      plan-review file (`planning -> plan_review`). Never self-approve the plan --
-     `plan_review -> generating` is the human's call.
+     `plan_review -> generating` is the human's call. Before a candidate
+     implementation feature enters the graph, look for its behaviour on the
+     assigned repo's default branch (the operation's hand-written override, the
+     events and behaviours it must produce) and record `main_evidence` on the
+     entry: paths and commit, or `not-found` with what was searched. Where the
+     behaviour exists, plan one validate-and-pin feature for the repo, not a build
+     feature per surface. `specfuse pm evidence --initiative <INIT> --check` must
+     exit 0 before the plan file is written and at every re-ingest
+     (`--from-plan`): it refuses a plan with an implementation feature that has
+     no evidence (the `task-decomposition` skill's Step 3a, the `plan-review` skill).
    - **Check readiness**: at intake and before plan approval, run
      `specfuse pm readiness --stage plan` and present the report -- the
      `readiness-check` skill. A go-with-risks the human accepts is a decision.

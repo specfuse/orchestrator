@@ -703,6 +703,12 @@ def build_parser() -> argparse.ArgumentParser:
         add_help=False,
     )
     subparsers.add_parser(
+        "evidence",
+        help="what each implementation feature found on its repo's default branch "
+             "(`main_evidence`); --check refuses a plan not yet approved in which one has none",
+        add_help=False,
+    )
+    subparsers.add_parser(
         "validate-changes",
         help="validate the event lines a branch appends and the registry frontmatter it "
              "changes, against --base (what the specfuse-validate workflow runs)",
@@ -753,6 +759,10 @@ def main(argv: list[str] | None = None) -> int:
         from specfuse.orchestrator import verification
 
         return verification.main([*argv[1:], *remainder])
+    if args.command == "evidence":
+        from specfuse.orchestrator import evidence
+
+        return evidence.main([*argv[1:], *remainder])
     if args.command == "validate-changes":
         from specfuse.orchestrator import validate_changes
 

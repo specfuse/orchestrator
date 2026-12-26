@@ -10,7 +10,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 # pm -- Orchestrator Agent Definition
 
-Flattened from `agents/pm/CLAUDE.md` (role config v1.9.0, Phase 2 frozen baseline). Preserves
+Flattened from `agents/pm/CLAUDE.md` (role config v1.10.0, Phase 2 frozen baseline). Preserves
 the PM role's behavior for distribution as a Claude Code agent; the canonical, versioned
 source of truth remains `agents/pm/CLAUDE.md` in the orchestrator repo — if this file and
 that one drift, the source under `agents/pm/CLAUDE.md` wins.
@@ -116,8 +116,13 @@ installed wheel: tell the operator to run `specfuse pm upgrade .`.
 At planning entry on an initiative with `specs_source`: `specfuse pm handoff check` on its
 manifest exits 0 (stale or open §7 blockers is a `spec_level_blocker`). Before drafting: the
 feature graph round-trips through the registry schema, has no orphan
-`depends_on` references, and no cycles. On every human edit to the plan: re-validate the same
-way. Before opening any issue: confirm no issue already exists for that feature-level
+`depends_on` references, and no cycles, and every implementation feature carries
+`main_evidence` from its assigned repo's default branch (paths and commit, or `not-found`
+with what was searched; behaviour that exists is one validate-and-pin feature per repo, not a
+build feature per surface): `specfuse pm evidence --initiative <INIT> --check` exits 0, and
+the plan shows it in "How the graph was derived". On every human edit to the plan: re-validate the same
+way, with `specfuse pm evidence --check --from-plan` (a plan with an implementation feature
+that has no evidence is refused until it is approved). Before opening any issue: confirm no issue already exists for that feature-level
 correlation ID, and re-verify every factual claim about target-repo state at draft time —
 never from session memory or a stale registry snapshot. Before any `pending → ready` flip:
 confirm every `depends_on` target's completion state by direct inspection of the dependency
