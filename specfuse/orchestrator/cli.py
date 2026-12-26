@@ -692,7 +692,8 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser(
         "answer",
         help="record a person's answer to a needs_human item verbatim and move it to the "
-             "answered history; `answer show` prints it with its reference",
+             "answered history; `answer standing` / `answer revoke` record or withdraw a standing "
+             "authorization; `answer show` prints either with its reference",
         add_help=False,
     )
     subparsers.add_parser(

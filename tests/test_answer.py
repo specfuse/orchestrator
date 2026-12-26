@@ -304,7 +304,8 @@ def test_show_json(answered, capsys):
     capsys.readouterr()
     assert _show(answered, "--ref", "INIT-2026-0042#needs_human/nh-1", "--json") == 0
     out = json.loads(capsys.readouterr().out)
-    assert out == {"ref": "INIT-2026-0042#needs_human/nh-1", "initiative": "INIT-2026-0042",
+    assert out == {"kind": "needs_human", "ref": "INIT-2026-0042#needs_human/nh-1",
+                   "initiative": "INIT-2026-0042",
                    "id": "nh-1", "what": "Say why F02/T01 may be re-armed",
                    "answer": {"text": VERBATIM, "at": "2026-12-20T09:00:00Z", "via": "chat"}}
 

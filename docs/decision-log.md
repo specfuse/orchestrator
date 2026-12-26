@@ -38,8 +38,47 @@ id matches the file name, option keys are unique and `recommended` and `chosen` 
 `supersedes` and `superseded_by` point at each other, every feature in `amends` is in the
 registry's `feature_graph` (skipped when the registry has none or cannot be read), and a
 decision is `under-review` exactly when one of its reviews is `open`. It also reports a log
-whose registry is missing and any file in the folder that is not `D-NNN.json`. It writes
-nothing.
+whose registry is missing and any file in the folder that is not `D-NNN.json`, and checks each
+`answer_ref` (see "The human's words behind a decision" below). It writes nothing.
+
+**Findings and warnings.** A finding fails the check (exit 1); a warning does not (exit 0 when
+there are only warnings). The text output prints each warning as `warning: <file>: <message>`
+after the findings, and the verdict line counts them (`3 decision(s) checked: OK, 1
+warning(s)`). `--json` prints `{"decisions": N, "findings": [...], "warnings": [...]}`: each
+warning has the same `{file, message}` shape as a finding, and `warnings` is a new key, so a
+consumer that reads only `decisions` and `findings` sees what it saw before (a warning was
+never a finding). `specfuse pm update` and `specfuse pm validate-changes` print the warnings
+and do not fail on them.
+
+## The human's words behind a decision
+
+A decision whose `basis` is `human-answer` or `standing-authorization` rests on something the
+human said. `answer_ref` points at that text, recorded verbatim in the initiative's registry
+(`specfuse pm answer`, [`operator-pipeline-reference.md`](operator-pipeline-reference.md)):
+
+| `basis` | `answer_ref` | What it points at |
+|---|---|---|
+| `human-answer` | `<INIT>#needs_human/<id>` | The human's recorded answer to the `needs_human` item that asked the question. |
+| `standing-authorization` | `<INIT>#standing/<id>` | The human's standing instruction, recorded with `specfuse pm answer standing`. |
+| `agent-own-call` | none | No human saw it. |
+
+`specfuse pm answer show --ref <answer_ref>` prints the text. `check` reports, as findings:
+
+- an `answer_ref` that does not resolve in the registry (skipped when the registry cannot be
+  read, which is already a finding of its own);
+- a `human-answer` decision that cites a standing authorization, or a
+  `standing-authorization` decision that cites a needs_human answer;
+- an `answer_ref` that names another initiative;
+- a standing authorization given after the decision's `date`, or revoked on or before it
+  (the date parts are compared: a revocation the same day counts).
+
+A `human-answer` or `standing-authorization` decision with no `answer_ref` is a **warning**
+only, so logs written before the field existed keep passing. Set it on every new one.
+
+A standing authorization has one scope, `re-arm-non-code-failure`: re-arming a work unit after
+a failure that is not the code's fault. Waivers, disabling the AI judge and the evidence of a
+human step are not covered by any standing instruction; a decision on one of those is a
+`human-answer` decision citing the recorded answer for that case.
 
 The log is the single place decisions are written. The registry, the goal file and a feature's
 PLAN.md link to a decision by id (`D-014`) instead of restating it; restated copies drifted in
@@ -163,6 +202,7 @@ The PM keeps the log ([`agents/pm/skills/decision-log/SKILL.md`](../agents/pm/sk
 | `decided_by` | yes | `human`, `pm`, `component-agent`, `qa-agent` or `specs-agent`. |
 | `phase` | no | `planning` (before plan approval) or `delivery` (after). |
 | `basis` | yes | `human-answer` (the human picked), `standing-authorization` (an agent took its own recommendation under the human's standing instruction), `agent-own-call` (an agent decided within its role without asking). The last two are the decisions no human saw. |
+| `answer_ref` | no (a warning when missing on `human-answer` or `standing-authorization`) | The human's words the decision rests on: `<INIT>#needs_human/<id>` for `human-answer`, `<INIT>#standing/<id>` for `standing-authorization`. See "The human's words behind a decision". |
 | `rationale` | yes | Why the pick beat each alternative. |
 | `confidence`, `confidence_why` | when no human saw it | Required unless `basis` is `human-answer`; see below. |
 | `reversible` | yes | `easy`, `costly` or `one-way`; see below. |

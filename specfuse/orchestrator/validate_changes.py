@@ -135,16 +135,20 @@ def _materialize_log(repo: Path, head: str, initiative: str, dest: Path) -> None
         (dest / rel).write_bytes(result.stdout)
 
 
-def decision_log_errors(repo: Path, head: str, initiatives: list[str]) -> list[tuple[str, int, str]]:
-    """`decisions check` and `render --check` for each initiative's log as it is at `head`."""
+def decision_log_errors(repo: Path, head: str, initiatives: list[str],
+                        warnings: list[str] | None = None) -> list[tuple[str, int, str]]:
+    """`decisions check` and `render --check` for each initiative's log as it is at `head`.
+    The check's warnings (a decision without `answer_ref`) go to *warnings* when given."""
     errors: list[tuple[str, int, str]] = []
     review = decisions.review_repo(repo)
     with tempfile.TemporaryDirectory(prefix="specfuse-decisions-") as tmp:
         for initiative in initiatives:
             root = Path(tmp) / initiative
             _materialize_log(repo, head, initiative, root)
-            _, findings = decisions.check(root, initiative)
+            _, findings, log_warnings = decisions.check_all(root, initiative)
             errors += [(f["file"], 0, f"{f['file']}: {f['message']}") for f in findings]
+            if warnings is not None:
+                warnings += [f"{w['file']}: {w['message']}" for w in log_warnings]
             problem = decisions.check_page(root, initiative, review, origin_from=repo)
             if problem:
                 errors.append((f"features/{initiative}-decisions.html", 0, problem))
@@ -189,7 +193,7 @@ def check(repo: Path, base: str, head: str = "HEAD") -> tuple[list[tuple[str, in
             warnings += member_warnings + validate_frontmatter.needs_human_findings(frontmatter, path)
 
     if logs:
-        errors += decision_log_errors(repo, head, logs)
+        errors += decision_log_errors(repo, head, logs, warnings)
 
     counts = {"event_lines": checked_lines, "event_logs": len(events), "registries": len(registries),
               "decision_logs": len(logs)}

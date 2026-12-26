@@ -1,6 +1,6 @@
 # Skill: decision-log
 
-**Version:** 1.1 (#164; #208, #210)
+**Version:** 1.2 (#164; #208, #210; #212)
 
 Keep the initiative's decision log: one JSON file per decision at
 `/features/<INIT>-decisions/D-NNN.json`, the format and fields defined in
@@ -56,6 +56,21 @@ file, gate-review answer, PLAN.md), not afterwards:
    - `decided_by` and `basis`: `human-answer` when the human picked; `standing-authorization`
      when you took your own recommendation under the human's standing instruction;
      `agent-own-call` when an agent decided within its role without asking;
+   - `answer_ref`, the human's recorded words the decision rests on:
+     - `human-answer`: the recorded answer, `<INIT>#needs_human/<id>`. Record the human's
+       reply with `specfuse pm answer` first if it is not recorded yet;
+     - `standing-authorization`: the standing authorization, `<INIT>#standing/<id>`, which
+       must be active on the decision's date (`specfuse pm answer show --ref ... --json`:
+       `revoked` false, or `revoked_at` after `date`). Its one scope,
+       `re-arm-non-code-failure`, covers only re-arming a unit after a failure that is not the
+       code's fault; a waiver, a judge-disable or a human step's evidence is never taken under
+       a standing authorization: it is a `human-answer` decision citing the recorded answer
+       for that case;
+     - `agent-own-call`: none.
+
+     `specfuse pm decisions check` fails a ref that does not resolve, cites the other kind or
+     a revoked authorization, and warns when a `human-answer` or `standing-authorization`
+     decision has none;
    - `confidence` and `confidence_why` whenever `basis` is not `human-answer`;
    - `reversible`, with the levels' examples in mind (`easy` only when nothing merged or
      released depends on it);
@@ -122,6 +137,8 @@ review first. `specfuse pm decisions check` must exit 0 at close.
 - `specfuse pm decisions check --initiative <INIT>` exits 0 after every change to the log.
 - `specfuse pm decisions render --initiative <INIT> --check` exits 0: the committed page
   matches the log.
+- Every `human-answer` and `standing-authorization` decision recorded in this session carries
+  an `answer_ref` (the check prints a warning for each one that does not).
 - Every decision that replaces another carries `supersedes`, and the one it replaces
   `superseded_by`; every decision that changes a feature's brief lists it in `amends`.
 - Every decision recorded in this session also appears in the log (re-read the folder; do not

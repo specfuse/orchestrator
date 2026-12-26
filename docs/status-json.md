@@ -107,6 +107,14 @@ restate it.
 | `initiatives[].history.needs_human_answered[].answer.text` | string | stable | Exactly what the person wrote, byte for byte. Copy it; never paraphrase it. |
 | `initiatives[].history.needs_human_answered[].answer.at` | string | stable | ISO-8601 date-time the person gave it. |
 | `initiatives[].history.needs_human_answered[].answer.via` | string | stable | Where: `chat`, `issue-comment`, `pr-review` or `pr-comment`. |
+| `initiatives[].history.standing_authorizations` | list | stable | The human's standing instructions, recorded verbatim by `specfuse pm answer standing` (#212). Absent when none. Revoked ones stay listed. |
+| `initiatives[].history.standing_authorizations[].id` | string | stable | Stable id; the reference is `<initiative id>#standing/<id>`. |
+| `initiatives[].history.standing_authorizations[].text` | string | stable | The instruction exactly as the person gave it, byte for byte. |
+| `initiatives[].history.standing_authorizations[].at` | string | stable | ISO-8601 date-time the person gave it. |
+| `initiatives[].history.standing_authorizations[].via` | string | stable | Where: `chat`, `issue-comment`, `pr-review` or `pr-comment`. |
+| `initiatives[].history.standing_authorizations[].scope` | list | stable | What it covers. One value exists, `re-arm-non-code-failure`: re-arming a work unit after a failure that is not the code's fault. Waivers, judge-disable and human-step evidence are never a scope. |
+| `initiatives[].history.standing_authorizations[].revoked_at` | string | stable | ISO-8601 date-time the person withdrew it (`specfuse pm answer revoke`). Absent while it is active. |
+| `initiatives[].history.standing_authorizations[].revoked_text` | string | stable | The withdrawal, verbatim. Absent while it is active. |
 | `initiatives[].blockers` | list | stable | The step's `blocked_by` entries, in order, with their state (#206). Empty when none. |
 | `initiatives[].blockers[].ref` | string | stable | As `next_step.blocked_by[].ref`. |
 | `initiatives[].blockers[].kind` | string | stable | As `next_step.blocked_by[].kind`. |

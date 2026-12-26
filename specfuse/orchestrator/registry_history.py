@@ -8,13 +8,17 @@ answers (`needs_human_answered`, #212) and the external blockers that cleared
 `<INIT>#needs_human/<id>`, still resolves after the initiative closes. Registries written by
 0.15.0 kept both lists under `next_step`: readers merge the two places, and the next write
 moves them.
+
+The human's standing authorizations (`standing_authorizations`, #212) live here too, and only
+here: `specfuse pm answer standing` records one verbatim, `specfuse pm answer revoke` marks it
+revoked (the record is kept), and a re-arm cites it as `<INIT>#standing/<id>`.
 """
 
 from __future__ import annotations
 
 import json
 
-KEYS = ("blocked_by_cleared", "needs_human_answered")
+KEYS = ("blocked_by_cleared", "needs_human_answered", "standing_authorizations")
 
 
 def _history_key(item: object) -> str:
