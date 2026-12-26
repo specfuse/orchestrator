@@ -1,4 +1,4 @@
-# PM agent — task decomposition skill (v1.4)
+# PM agent — task decomposition skill (v1.5)
 
 ## Purpose
 
@@ -13,6 +13,7 @@ In scope:
 - Reading the feature spec files and feature registry to understand what the feature delivers and which repos it touches.
 - Identifying implementation tasks and QA tasks (with QA subtypes per architecture §6.2).
 - Assigning each task to a specific component repo from the feature's `involved_repos`.
+- Checking each candidate implementation task against the assigned repo's default branch, recording what was found, and planning one validate-and-pin task where the behaviour already exists (v1.5, #223).
 - Constructing the `depends_on` edges between tasks.
 - Setting autonomy (feature-level default, with skill-driven overrides where safety policy requires).
 - Writing the resulting graph to the feature frontmatter and emitting `task_graph_drafted`.
@@ -33,18 +34,20 @@ The skill reads, in order:
 3. The feature registry's `## Task routing` section (if present) — the explicit mapping from capability to target repo when `involved_repos` has more than one entry. The specs agent or human writes this section during feature drafting.
 4. This skill's own file and [`../../CLAUDE.md`](../../CLAUDE.md) — reloaded per [`/shared/rules/role-switch-hygiene.md`](../../../../shared/rules/role-switch-hygiene.md).
 
-The skill does **not** read the target component repos' source at decomposition time. Target-repo state is only re-read at issue-drafting time (WU 2.4), per [`../../issue-drafting-spec.md`](../../issue-drafting-spec.md) — the two skills have different verification windows by design.
+5. **The default branch of each assigned component repo** (v1.5, #223), in a clone fetched at decomposition time — read in Step 3a, for one question only: does the behaviour a candidate implementation task asks for already exist there? The spec and the manifest say how the spec changed; they do not say what the component already ships.
+
+Beyond Step 3a the skill does **not** read the target component repos' source. Every claim an issue body makes about target-repo state is still re-verified at issue-drafting time (WU 2.4), per [`../../issue-drafting-spec.md`](../../issue-drafting-spec.md): Step 3a decides the **shape** of the graph before the human approves it, issue-drafting verifies the **claims** of each body after. Neither replaces the other.
 
 ## Outputs
 
-- The `task_graph` array in `/features/<correlation_id>.md`'s frontmatter, populated.
+- The `task_graph` array in `/features/<correlation_id>.md`'s frontmatter, populated, each implementation entry carrying `main_evidence` (Step 3a).
 - A `task_graph_drafted` event appended to `/events/<root_correlation_id>.jsonl`.
 
 No GitHub API calls. No issue creation. No state flip on the feature (it stays in `planning`).
 
 ## The decomposition procedure
 
-**The procedure consists of 8 numbered steps** (Step 1 through Step 8), plus Step 6b, which only applies when the plan regenerates code. Downstream references — in the work unit issue body's `## Verification` section, in [`../../CLAUDE.md`](../../CLAUDE.md) §"Role-specific verification", or in any other consumer — should use this SKILL's step numbering as the canonical source. Step 1 (Read the feature context), Step 2 (Identify capabilities from the spec), Step 3 (Derive implementation tasks + target-repo assignment), Step 4 (Derive QA tasks), Step 5 (Construct `depends_on` edges), Step 6 (Set autonomy levels), Step 6b (Resolve the codegen step: regenerate, or consume an in-flight regeneration), Step 7 (Validate the graph), Step 8 (Write to frontmatter and emit `task_graph_drafted`).
+**The procedure consists of 8 numbered steps** (Step 1 through Step 8), plus Step 3a (check each implementation task against the default branch), Step 6a (shared resources and verification cadence) and Step 6b, which only applies when the plan regenerates code. Downstream references — in the work unit issue body's `## Verification` section, in [`../../CLAUDE.md`](../../CLAUDE.md) §"Role-specific verification", or in any other consumer — should use this SKILL's step numbering as the canonical source. Step 1 (Read the feature context), Step 2 (Identify capabilities from the spec), Step 3 (Derive implementation tasks + target-repo assignment), Step 3a (Check each implementation task against the assigned repo's default branch), Step 4 (Derive QA tasks), Step 5 (Construct `depends_on` edges), Step 6 (Set autonomy levels), Step 6b (Resolve the codegen step: regenerate, or consume an in-flight regeneration), Step 7 (Validate the graph), Step 8 (Write to frontmatter and emit `task_graph_drafted`).
 
 ### Step 1 — Read the feature context
 
@@ -79,7 +82,7 @@ If a spec type is not listed above, the skill escalates `spec_level_blocker` wit
 
 ### Step 3 — Derive implementation tasks + target-repo assignment
 
-One `implementation` task per capability, with the following target-repo assignment rules (applied in order):
+One candidate `implementation` task per capability (Step 3a then replaces the candidates whose behaviour already exists with one validate-and-pin task per repo), with the following target-repo assignment rules (applied in order):
 
 1. **Single-repo feature.** If `involved_repos` has exactly one entry, every implementation task is assigned to that repo. No capability-level mapping required.
 2. **Multi-repo feature.** If `involved_repos` has two or more entries, every capability must have an explicit target-repo declaration. The skill looks in:
@@ -89,7 +92,39 @@ One `implementation` task per capability, with the following target-repo assignm
 
 If a single capability is implemented across two repos (a rare but legitimate case — e.g., an API operation with a paired persistence port), the skill produces **one implementation task per repo**, with dependencies per step 5.
 
-Each implementation task gets a sequential task ID (`T01`, `T02`, …) in the order they emerge from the capability list. The skill does not renumber mid-decomposition.
+Each implementation task that survives Step 3a gets a sequential task ID (`T01`, `T02`, …) in the order they emerge from the capability list. The skill does not renumber mid-decomposition.
+
+### Step 3a — Check each implementation task against the assigned repo's default branch (v1.5; #223)
+
+Step 3 produced **candidate** implementation tasks from how the spec changed. Before any of them enters the graph, look at what the assigned repo already ships. A graph derived from the manifest alone has planned behaviour the default branch had carried for weeks (one initiative: 6 of 13 features), and briefs that contradicted the code (a "fifth creation path" that did not exist, "ten stubs" that were eight); issue-drafting catches it, but only after the human has approved the plan, at the cost of an escalation and a re-plan.
+
+For each candidate implementation task:
+
+1. **Read the default branch, at a named commit.** In a clone of `assigned_repo`, `git fetch`, then take the default branch's commit (`git rev-parse origin/HEAD`, or `origin/<default branch>`). Everything below is read at that commit (`git grep <pattern> <commit> -- <paths>`, `git show <commit>:<path>`), never from a working tree that may be on another branch. When no clone can be read, obtain one or ask the human; never record a result for a search that was not run.
+2. **Look for the behaviour**, outside generated code and migrations:
+   - the operation's **hand-written override** (the handler, service method or screen that implements the operation the capability names: search by operation ID, route, handler and type names);
+   - the **events and behaviours the task must produce** (the event names it emits or consumes, the fields and states it writes, the rule it applies).
+3. **Decide the shape from what is there:**
+   - **The behaviour exists.** Do not plan a build task for it. Plan **one validate-and-pin task for the repo** covering every capability of the feature whose behaviour already exists there, **instead of a build task per surface**: the task finds or adds the test that proves each behaviour against the current spec, and fixes the gaps the tests expose. The candidate build tasks it replaces are dropped (task IDs are assigned after this step, so nothing is renumbered). Split it only when the behaviours cannot be proven together (different resources, an ordering another task depends on), and say why in `note`.
+   - **Nothing is there.** The candidate stays a build task.
+   - **Part of it is there.** The candidate stays a build task for what is missing; its brief starts from what exists (the paths) and says what does not.
+4. **Record the evidence on the graph entry**, in `main_evidence` (schema: [`feature-frontmatter.schema.json`](../../../../shared/schemas/feature-frontmatter.schema.json)):
+
+   ```yaml
+   main_evidence:
+     status: exists            # exists | partial | not-found
+     commit: f35d0533f         # the default-branch commit read in 1
+     branch: develop           # only when the default branch is not main
+     paths:                    # exists and partial: where the behaviour is
+       - src/Widgets/ExportHandler.cs
+     searched: "git grep -i 'WidgetExport' f35d0533f -- src"   # not-found: what was looked for and how
+     approach: validate-and-pin   # exists -> validate-and-pin; not-found -> build; partial -> either
+     note: "CSV quoting is not implemented"   # partial: what is not there
+   ```
+
+   `status: not-found` with `searched` is the explicit "not found on main" statement. An entry with neither paths nor that statement has no evidence, and plan-review Phase A refuses the plan ([`../plan-review/SKILL.md`](../plan-review/SKILL.md)). QA tasks carry no `main_evidence`.
+
+The evidence is shown to the human in the plan's **"How the graph was derived"** section, which plan-review writes from these fields (`specfuse pm evidence --markdown`). The brief of a validate-and-pin task names the paths and the commit, so the work unit starts from the code that exists, not from the manifest's description of the change.
 
 ### Step 4 — Derive QA tasks
 
@@ -185,7 +220,8 @@ Before writing, the skill runs these checks against the draft graph in memory:
 3. **Orphan check.** Every `TNN` appearing in any `depends_on` array matches a task `id` in the graph.
 4. **Assigned-repo sanity.** Every task's `assigned_repo` is a member of `involved_repos`. A task assigned to a repo not declared in `involved_repos` means the decomposition is reaching outside the feature's declared footprint — escalate `spec_level_blocker`.
 5. **QA pairing.** Every `qa_execution` task has exactly one matching `qa_authoring` task on its same repo, and vice versa (unless the implementation task is an internal refactor with no observable behavior, in which case both QA tasks are absent by design).
-6. **Verification plan (when `verification` is set).** `specfuse pm verification --initiative <id>` runs and prints no warning (a `per_component` key outside `involved_repos` is a correctable error).
+6. **Default-branch evidence (v1.5, #223).** `specfuse pm evidence --initiative <id> --check` exits `0` on the draft: every implementation entry has `main_evidence` with a commit and either paths or an explicit not-found with what was searched, and no entry whose behaviour exists is planned as `build`. Add `--clone <owner/repo>=<path>` for each clone read in Step 3a: the command then confirms the commit is on the default branch and each path exists at it. A warning that a repo has several validate-and-pin tasks is answered by merging them or by the `note` that says why not.
+7. **Verification plan (when `verification` is set).** `specfuse pm verification --initiative <id>` runs and prints no warning (a `per_component` key outside `involved_repos` is a correctable error).
 
 Note on the orphan check (check 3): the failure shape is asymmetric by edit direction. Adding a task risks orphans only on the new task's own `depends_on` entries — typically under the human's immediate attention during plan editing. Removing a task risks orphans in any surviving task's `depends_on` array, which may be far from the human's focus at the moment of the edit. The same check catches both directions; the asymmetry is worth keeping in mind when reviewing a plan-review edit that removes tasks.
 
@@ -233,6 +269,7 @@ Before emitting `task_graph_drafted`, every check from step 7 must have passed w
 - The orphan-check output (the set of `TNN` references minus the set of task IDs — must be empty).
 - The assigned-repo check (every `assigned_repo` ∈ `involved_repos`).
 - The QA-pairing check.
+- The `specfuse pm evidence --check` output (exit `0`), with the `--clone` verification of every repo read in Step 3a.
 
 Beyond the skill's local checks, the universal checks from [`/shared/rules/verify-before-report.md`](../../../../shared/rules/verify-before-report.md) apply:
 
@@ -304,6 +341,13 @@ From the spec set, the skill identifies two capabilities:
 - `T01 implementation` → `acme/persistence-sample` (the port).
 - `T02 implementation` → `acme/api-sample` (the handler).
 
+### Default-branch check (step 3a)
+
+- `acme/persistence-sample` at `9c1e2ab` (`origin/main`): `git grep -n 'ExportAsync' 9c1e2ab -- src` returns nothing. T01 stays a build task, `status: not-found`.
+- `acme/api-sample` at `4d7f0c3`: `git grep -n -i 'widgets/export\|ExportWidgets' 4d7f0c3 -- src` returns nothing. T02 stays a build task, `status: not-found`.
+
+Had `src/Widgets/ExportHandler.cs` already served `GET /widgets/export` on `acme/api-sample`, T02 would be a validate-and-pin task (`status: exists`, that path, `approach: validate-and-pin`): find or add the test that proves the CSV response against the current OpenAPI operation, and fix what it exposes.
+
 ### QA tasks (step 4)
 
 The API endpoint is user-observable (new HTTP response), so it gets `qa_authoring` + `qa_execution`. The persistence port is internal (no externally observable behavior), so by the rule in step 4 it does not get its own QA tasks — the API endpoint's QA covers the port indirectly via behavior. The feature gets one `qa_curation`.
@@ -346,10 +390,20 @@ task_graph:
     type: implementation
     depends_on: []
     assigned_repo: acme/persistence-sample
+    main_evidence:
+      status: not-found
+      commit: 9c1e2ab
+      searched: "git grep -n 'ExportAsync' 9c1e2ab -- src"
+      approach: build
   - id: T02
     type: implementation
     depends_on: [T01]
     assigned_repo: acme/api-sample
+    main_evidence:
+      status: not-found
+      commit: 4d7f0c3
+      searched: "git grep -n -i 'widgets/export\\|ExportWidgets' 4d7f0c3 -- src"
+      approach: build
   - id: T03
     type: qa_authoring
     depends_on: []
@@ -391,7 +445,8 @@ The event passes `specfuse validate-event` (exit 0) and is appended to `/events/
 - It does **not** materialize the task graph as a human-readable review file. That is [`../plan-review/SKILL.md`](../plan-review/SKILL.md) (WU 2.3).
 - It does **not** check Specfuse template coverage. That is [`../template-coverage/SKILL.md`](../template-coverage/SKILL.md) (WU 2.6).
 - It does **not** flip `state: planning` to `state: plan_review`. That is the plan-review skill, after template-coverage has also succeeded.
-- It does **not** re-verify target-repo state. Target-repo state is re-verified at issue-drafting time per [`../../issue-drafting-spec.md`](../../issue-drafting-spec.md) — the two skills have different verification windows and responsibilities.
+- It does **not** verify the claims of an issue body. Step 3a reads the default branch to decide whether a task builds or validates; every claim a body makes about target-repo state is re-verified at issue-drafting time per [`../../issue-drafting-spec.md`](../../issue-drafting-spec.md) — the two skills have different verification windows and responsibilities.
+- It does **not** plan a build task for behaviour the default branch already has. Step 3a plans one validate-and-pin task for the repo instead.
 - It does **not** plan a regeneration that an open PR already provides. Step 6b consumes it instead.
 - It does **not** guess. Every escalation point in the procedure above is `spec_level_blocker` — the specs or routing information is insufficient, and the human (or specs agent) must resolve it before decomposition continues.
 
@@ -404,4 +459,5 @@ The event passes `specfuse validate-event` (exit 0) and is appended to `/events/
 - [`/shared/rules/role-switch-hygiene.md`](../../../../shared/rules/role-switch-hygiene.md) — the re-read requirement before this skill runs.
 - [`../../CLAUDE.md`](../../CLAUDE.md) — the PM role config that orchestrates this skill alongside its siblings.
 - [`../../issue-drafting-spec.md`](../../issue-drafting-spec.md) — inherited contract the downstream issue-drafting skill must honor; referenced here for the split verification windows.
+- [`/docs/default-branch-evidence.md`](../../../../docs/default-branch-evidence.md) — `main_evidence`, `specfuse pm evidence` and the "How the graph was derived" section (#223).
 - [`/docs/orchestrator-implementation-plan.md`](../../../../docs/orchestrator-implementation-plan.md) §"Work unit 2.2 — Task decomposition skill" — the work unit that authored this skill.
