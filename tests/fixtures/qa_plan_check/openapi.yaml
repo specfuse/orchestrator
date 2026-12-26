@@ -1,0 +1,160 @@
+openapi: 3.0.3
+info:
+  title: Widgets
+  version: "1"
+servers:
+  - url: https://api.example.invalid/api/v1
+paths:
+  /widgets:
+    get:
+      operationId: listWidgets
+      responses:
+        "200":
+          description: A page of widgets.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WidgetPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+    post:
+      operationId: createWidget
+      responses:
+        201:
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Widget"
+        default:
+          $ref: "#/components/responses/BadRequest"
+  /widgets/export:
+    get:
+      operationId: exportWidgets
+      responses:
+        "200":
+          description: CSV export.
+          content:
+            text/csv:
+              schema:
+                type: string
+        "4XX":
+          $ref: "#/components/responses/BadRequest"
+  /widgets/{id}:
+    get:
+      operationId: getWidget
+      responses:
+        "200":
+          description: One widget.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Widget"
+        "404":
+          $ref: "#/components/responses/BadRequest"
+    delete:
+      operationId: deleteWidget
+      responses:
+        "204":
+          description: Deleted.
+  /pets:
+    get:
+      operationId: listPets
+      responses:
+        "200":
+          description: Pets.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  oneOf:
+                    - $ref: "schemas/pets.yaml#/Cat"
+                    - $ref: "schemas/pets.yaml#/Dog"
+  /settings:
+    get:
+      operationId: getSettings
+      responses:
+        "200":
+          description: Free-form settings.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  flags:
+                    type: object
+                    additionalProperties:
+                      type: boolean
+                  extra:
+                    type: object
+                    additionalProperties: true
+                  blob: {}
+                  tree:
+                    $ref: "#/components/schemas/Tree"
+components:
+  responses:
+    BadRequest:
+      description: Rejected.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Base:
+      type: object
+      properties:
+        id:
+          type: string
+        created_at:
+          type: string
+    Widget:
+      allOf:
+        - $ref: "#/components/schemas/Base"
+        - type: object
+          properties:
+            status:
+              type: string
+            tags:
+              type: array
+              items:
+                type: string
+            owner:
+              type: [object, "null"]
+              properties:
+                name:
+                  type: string
+    WidgetPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Widget"
+        meta:
+          type: object
+          properties:
+            total:
+              type: integer
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+    Tree:
+      type: object
+      properties:
+        name:
+          type: string
+        children:
+          type: array
+          items:
+            $ref: "#/components/schemas/Tree"
+    Loop:
+      allOf:
+        - $ref: "#/components/schemas/Loop"

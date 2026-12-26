@@ -8,7 +8,25 @@
       "commands": [
         "curl -sS -o body.json -w '%{http_code}' http://localhost:8080/widgets/export"
       ],
-      "expected": "HTTP status is 200 and body.json parses as a JSON array of exactly 50 widget objects, each with the fields id, status, and created_at."
+      "expected": "HTTP status is 200 and body.json parses as a JSON array of exactly 50 widget objects, each with the fields id, status, and created_at.",
+      "steps": [
+        {
+          "id": "export-default",
+          "request": {
+            "method": "GET",
+            "path": "/widgets/export"
+          },
+          "expect": {
+            "status": 200,
+            "body": [
+              "$[0].id",
+              "$[0].status",
+              "$[0].created_at",
+              ". | length == 50"
+            ]
+          }
+        }
+      ]
     },
     {
       "test_id": "widgets-export-page-size-over-limit-rejected",
@@ -16,7 +34,21 @@
       "commands": [
         "curl -sS -o body.json -w '%{http_code}' 'http://localhost:8080/widgets/export?page_size=501'"
       ],
-      "expected": "HTTP status is 400 and body.json contains an error object with error.code == 'page_size_over_limit'."
+      "expected": "HTTP status is 400 and body.json contains an error object with error.code == 'page_size_over_limit'.",
+      "steps": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/widgets/export?page_size=501"
+          },
+          "expect": {
+            "status": 400,
+            "body": [
+              "$.error.code == 'page_size_over_limit'"
+            ]
+          }
+        }
+      ]
     }
   ]
 }

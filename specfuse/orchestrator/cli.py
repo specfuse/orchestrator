@@ -714,6 +714,12 @@ def build_parser() -> argparse.ArgumentParser:
              "changes, against --base (what the specfuse-validate workflow runs)",
         add_help=False,
     )
+    subparsers.add_parser(
+        "qa",
+        help="QA checks, the same command as `specfuse qa`: `qa plan check` checks a test "
+             "plan's steps against the OpenAPI spec (read only; docs/qa-plan-check.md)",
+        add_help=False,
+    )
 
     return parser
 
@@ -767,6 +773,10 @@ def main(argv: list[str] | None = None) -> int:
         from specfuse.orchestrator import validate_changes
 
         return validate_changes.main([*argv[1:], *remainder])
+    if args.command == "qa":
+        from specfuse.orchestrator import qa
+
+        return qa.main([*argv[1:], *remainder])
     return _run_upgrade([*argv[1:], *remainder])
 
 

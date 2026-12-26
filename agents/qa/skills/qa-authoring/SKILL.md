@@ -1,6 +1,6 @@
-# QA agent — qa-authoring skill (v1.2)
+# QA agent — qa-authoring skill (v1.3)
 
-<!-- Changelog: v1.2 (FEAT-2026-0003/T04) — added §"Plan ↔ harness linkage" documenting the test_id ↔ executable-spec tag binding convention. -->
+<!-- Changelog: v1.3 (#227) — every test on an HTTP operation carries structured `steps` (request, asserted status, asserted body paths) and names its `preconditions`; new Step 8 runs `specfuse qa plan check` on the written plan and `test_plan_authored` is not emitted while it reports findings. v1.2 (FEAT-2026-0003/T04) — added §"Plan ↔ harness linkage" documenting the test_id ↔ executable-spec tag binding convention. -->
 
 ## Purpose
 
@@ -17,6 +17,7 @@ In scope:
 - Minting stable, kebab-case `test_id`s that `qa-regression` and `qa-curation` downstream can key off.
 - Writing the plan file to `/product/test-plans/<plan-file>.md` as YAML frontmatter (validated against the stub schema) plus optional prose.
 - Validating the plan against [`test-plan.schema.json`](../../../../shared/schemas/test-plan.schema.json) before reporting.
+- Checking every step of the written plan against the OpenAPI spec with `specfuse qa plan check`, and not reporting while it has findings (Step 8).
 - Emitting `test_plan_authored` with payload `{plan_path, test_count}` to the feature's event log.
 
 Out of scope (each belongs to a later skill or phase):
@@ -126,7 +127,16 @@ For each behavior (or merged behavior group, per step 4), draft:
 - **`test_id`** — a stable kebab-case identifier unique within this plan. Convention: `<domain>-<outcome>` (e.g., `widgets-export-default-page-size`, `widgets-export-page-size-over-limit-rejected`). The feature correlation ID is **not** prefixed into the `test_id` — the file's `feature_correlation_id` already scopes it. Stability is load-bearing: `qa-regression` keys regression artifacts on `(implementation_task_correlation_id, test_id)`, so a later rename would orphan open regressions. If a subsequent re-authoring pass discovers a badly-named `test_id`, handle the rename as a curation PR (WU 3.5), not as an in-place edit on this plan.
 - **`covers`** — a direct citation of the acceptance-criteria fragment this test validates. Include the AC identifier if the spec uses one (e.g., `"AC-1: GET /widgets/export returns the first 50 widgets when no page_size parameter is supplied."`). A `covers` field that only paraphrases without identifying the source fragment is too weak — a human reading the plan later must be able to locate the covered behavior in the source spec without guessing.
 - **`commands`** — the executable step list. At v1 (Phase 3 stub), each command is a free-form shell string the `qa-execution` skill will run. Keep commands self-contained: no hidden setup, no undeclared environment assumptions beyond what the spec or the feature narrative establishes. If a command requires environment setup the spec does not declare, that is a spec gap — escalate `spec_level_blocker` rather than bake the assumption into the plan.
-- **`expected`** — a prose success predicate describing what `qa-execution` will confirm. At v1, this is a textual statement (e.g., "HTTP status is 200 and body parses as a JSON array of exactly 50 widget objects"). Phase 4 structures this as a machine-evaluable predicate; for now, the prose must be concrete enough that a human or the `qa-execution` skill can decide pass/fail without re-interpreting the spec.
+- **`expected`** — a prose success predicate describing what `qa-execution` will confirm. At v1, this is a textual statement (e.g., "HTTP status is 200 and body parses as a JSON array of exactly 50 widget objects"). The prose must be concrete enough that a human or the `qa-execution` skill can decide pass/fail without re-interpreting the spec.
+- **`steps`** — the same test in a form a program can check against the spec (#227). **Required for every test whose behavior is an OpenAPI operation**; one entry per HTTP request the test's `commands` make. Each step has:
+  - `request`: `method` and `path`, the route as the spec templates it (`/widgets/{id}`) or with values (`/widgets/42`).
+  - `expect.status`: the status code `expected` asserts (a list when several are acceptable).
+  - `expect.body`: every path `expected` or a command reads in the response body, as JSONPath (`$.data[0].id`), jq (`.data[0].id`) or JSON Pointer (`#/data/0/id`), optionally with a comparison to a literal (`$.error.code == 'page_size_over_limit'`). Take each path from the operation's response schema for that status, envelope included (`$.data[0].id`, not `$[0].id`, when the schema wraps the list in `data`). Do not write a path from memory of a similar endpoint.
+  - `id` (optional): a kebab-case name, unique among the plan's step and fixture ids, when a later test or step depends on this one.
+
+  A step describes the request its command makes: when you change a `curl` or a `jq` filter in `commands`, change the step with it. `commands` and `expected` stay required, and `qa-execution` still runs `commands`. A test on something that is not an HTTP operation (AsyncAPI, a UI outcome) has no `steps`; the plan check reports it as not checked, and §Step 8 says what to do with that line.
+- **`preconditions`** (on a test or a step) — the names of what must already be in place: the `id` of a plan-level fixture, or the `id` of a step that runs earlier in the plan (a step in an earlier test, or an earlier step of the same test). Every state the test relies on and does not create itself is named here: seed data, a token, a record another test created.
+- **`fixtures`** (plan level, beside `tests`) — one entry per piece of state the tests rely on and no step creates: `id`, a `description` of what it provides, and optionally the `commands` that set it up. A fixture the environment cannot provide (a token with a scope the seed user does not have, for example) is a spec gap: escalate `spec_level_blocker`.
 
 ### Step 6 — Validate the draft plan in memory
 
@@ -139,7 +149,7 @@ Beyond the schema round-trip:
 
 If any check fails and cannot be corrected by re-drafting, escalate `spec_level_blocker`. The skill **does not** write a partially-validated plan.
 
-### Step 7 — Write the plan file and emit `test_plan_authored`
+### Step 7 — Write the plan file
 
 After all checks pass:
 
@@ -148,17 +158,36 @@ After all checks pass:
    - **Prose body (optional)** — narrative explaining coverage choices, merged behaviors, or notable gaps. Not schema-governed; human-readable only.
    If a plan file already exists for this feature (re-authoring after a spec change), overwrite it. Do not merge — the prior plan is superseded by this authoring pass.
 2. Re-read the written file, re-parse the frontmatter, and re-validate against the schema per [`verify-before-report.md`](../../../../shared/rules/verify-before-report.md) §3. The re-read is the authoritative confirmation — the in-memory draft is not sufficient.
-3. Construct the `test_plan_authored` event:
+
+### Step 8 — Run the plan check
+
+A plan that validates against the schema and covers every criterion can still be unrunnable: a response envelope the schema does not have, a status the operation never returns, a route that does not exist, a precondition nothing provides. Before any event, check the written file against the spec, in the specs repo checkout on the authoring branch, so the plan and the spec are read at the same commit:
+
+```sh
+specfuse qa plan check product/test-plans/<plan-file>.md --spec <OpenAPI file or specs root> [--spec ...]
+```
+
+`--spec` is each OpenAPI file listed under the feature's `## Related specs`, or the directory that holds them. (`specfuse pm qa plan check ...` is the same command, for an install whose `specfuse` does not know `qa` yet.) The command reads only; [`docs/qa-plan-check.md`](../../../../docs/qa-plan-check.md) describes what it checks and its output.
+
+- **Exit `0`** — no findings. Go on to step 9, after handling the `warning: ... not checked` lines: each one is something the command could not verify, not something it passed. A test on an OpenAPI operation that is reported as having no `steps` gets its steps written, and the check is run again. Every line that remains (a non-HTTP behavior, a path syntax the checker does not read, a place where the schema is open) is listed under `### Not mechanically checked` in the plan's `## Coverage notes`, with the reason, so the reviewer knows what still rests on reading.
+- **Exit `1`** — findings, each naming the test, the step and the reason. On exit `1` the skill does not emit `test_plan_authored` and does not open the PR. Correct the plan from the spec, go back through step 6 and step 7, and run the check again. Correct the plan to match the spec, never the other way round, and never delete a step or an `expect.body` path to make a finding go away. If the plan is right and the spec is wrong or silent, that is a spec gap: escalate `spec_level_blocker`. Each failed run is one verification cycle; three in a row is `spinning_detected`.
+- **Exit `2`** — the plan or the spec could not be read. Fix the path and run it again. If the feature has no OpenAPI spec among its related specs (AsyncAPI or UI only), the check does not apply: say so in `## Coverage notes` ("Plan check not run: no OpenAPI spec among the related specs") and go on.
+
+### Step 9 — Emit `test_plan_authored`
+
+Only after step 8 exits `0` (or does not apply):
+
+1. Construct the `test_plan_authored` event:
    - `timestamp`: ISO-8601 at emission time.
    - `correlation_id`: the feature-level ID (no task suffix).
    - `event_type`: `test_plan_authored`.
    - `source`: `qa`.
    - `source_version`: produced by `python3 -m specfuse.orchestrator._version` at emission time — never eye-cached from [`version.md`](../../version.md).
    - `payload`: `{"plan_path": "/product/test-plans/<plan-file>.md", "test_count": <length of tests array>}`.
-4. Pipe the event through `specfuse validate-event`. Require exit `0` before appending.
-5. Append the event to `/events/<root_correlation_id>.jsonl` in the orchestration repo.
-6. Re-read the appended line and confirm it matches what was constructed.
-7. Emit `task_completed` on the `qa_authoring` task and flip the task's label to `state:in-review` per [`../../CLAUDE.md`](../../CLAUDE.md) §"Entry transitions owned". The PR containing the plan file (in the product specs repo) is the deliverable under review — see §"Delivery convention" below for the full branch / commit / PR mechanics.
+2. Pipe the event through `specfuse validate-event`. Require exit `0` before appending.
+3. Append the event to `/events/<root_correlation_id>.jsonl` in the orchestration repo.
+4. Re-read the appended line and confirm it matches what was constructed.
+5. Emit `task_completed` on the `qa_authoring` task and flip the task's label to `state:in-review` per [`../../CLAUDE.md`](../../CLAUDE.md) §"Entry transitions owned". The PR containing the plan file (in the product specs repo) is the deliverable under review — see §"Delivery convention" below for the full branch / commit / PR mechanics.
 
 ## Delivery convention
 
@@ -198,7 +227,7 @@ Open the PR against the specs repo's `main` branch. Not a draft PR — the plan 
 Once the PR is open:
 
 1. Flip the `qa_authoring` task's label `state:in-progress → state:in-review` per [`../../CLAUDE.md`](../../CLAUDE.md) §"Entry transitions owned".
-2. Emit `task_completed` on the `qa_authoring` task (per §Step 7 steps 3–6 above).
+2. Emit `task_completed` on the `qa_authoring` task (per §Step 9 above).
 3. **Stop.**
 
 The skill does **not** merge the PR, close the PR, add reviewers, self-approve, or advance the PR's state in any way after opening. The `in_review → done` transition belongs to the merge watcher (architecture §6.3) once a human reviewer approves and merges. When no merge watcher watches the specs repo, the merged PR is never recorded against the task issue, and the transition is the human's: the human closes the task and records `task_completed` with `source: human`, `payload.to_state: "done"`, `payload.issue`, and the PR's `payload.pr_url` and `payload.merge_commit_sha` ([`state-vocabulary.md`](../../../../shared/rules/state-vocabulary.md) §"Closing a task with no PR to watch"). A skill invocation that attempts any of these further actions is a Q4 / anti-pattern #1 violation — the PR is a task-owned deliverable, but the merge is not a qa_authoring-role-owned transition.
@@ -213,12 +242,13 @@ A replayed invocation on the same `qa_authoring` task should not produce a dupli
 
 ## Verification
 
-Before emitting `test_plan_authored`, every check from step 6 must have passed with direct evidence (not inferred, not assumed). The skill's verification evidence for an authoring run includes:
+Before emitting `test_plan_authored`, every check from step 6 and the plan check of step 8 must have passed with direct evidence (not inferred, not assumed). The skill's verification evidence for an authoring run includes:
 
 - The schema-round-trip output confirming the written frontmatter validates.
 - The unique-`test_id` check result.
 - The coverage-check result (every AC fragment → at least one covering test).
 - The re-read of the written plan file confirming the frontmatter on disk matches the validated draft.
+- The `specfuse qa plan check` run on the written file: its exit code `0`, its `ok:` line, and every `not checked` warning accounted for in `## Coverage notes` (step 8).
 
 Beyond the skill's local checks, the universal checks from [`/shared/rules/verify-before-report.md`](../../../../shared/rules/verify-before-report.md) apply:
 
@@ -297,10 +327,14 @@ Runtime port discovered per the §Step 5 pre-step from `acme/api-sample`'s `src/
   - `covers`: "AC-1: GET /widgets/export returns the first 50 widgets when no page_size parameter is supplied."
   - `commands`: `["dotnet run --project src/ApiSample.Api/ --urls \"http://localhost:8080\" &", "curl -sS -o body.json -w '%{http_code}' http://localhost:8080/widgets/export"]`
   - `expected`: "HTTP status is 200 and body.json parses as a JSON array of exactly 50 widget objects, each with the fields id, status, and created_at."
+  - `steps`: one, `GET /widgets/export` expecting `200` and the body paths `$[0].id`, `$[0].status`, `$[0].created_at` and `. | length == 50`. The operation's 200 schema is a bare array of widgets, so the paths start at `$[0]`; had it wrapped the list in `data`, they would start at `$.data[0]`.
 - `test_id: widgets-export-page-size-over-limit-rejected`
   - `covers`: "AC-2: GET /widgets/export returns 400 Bad Request when page_size exceeds 500."
   - `commands`: `["curl -sS -o body.json -w '%{http_code}' 'http://localhost:8080/widgets/export?page_size=501'"]`
   - `expected`: "HTTP status is 400 and body.json contains an error object with error.code == 'page_size_over_limit'."
+  - `steps`: one, `GET /widgets/export?page_size=501` expecting `400` and `$.error.code == 'page_size_over_limit'`.
+
+Neither test relies on state it does not create, so the plan has no `fixtures` and no `preconditions`.
 
 The first test's `commands[0]` starts the service (backgrounded with `&`); the second test inherits the running service. This is convention (i) from §Step 5 pre-step.
 
@@ -323,11 +357,27 @@ tests:
       - "dotnet run --project src/ApiSample.Api/ --urls \"http://localhost:8080\" &"
       - "curl -sS -o body.json -w '%{http_code}' http://localhost:8080/widgets/export"
     expected: "HTTP status is 200 and body.json parses as a JSON array of exactly 50 widget objects, each with the fields id, status, and created_at."
+    steps:
+      - id: export-default
+        request: {method: GET, path: /widgets/export}
+        expect:
+          status: 200
+          body:
+            - "$[0].id"
+            - "$[0].status"
+            - "$[0].created_at"
+            - ". | length == 50"
   - test_id: widgets-export-page-size-over-limit-rejected
     covers: "AC-2: GET /widgets/export returns 400 Bad Request when page_size exceeds 500."
     commands:
       - "curl -sS -o body.json -w '%{http_code}' 'http://localhost:8080/widgets/export?page_size=501'"
     expected: "HTTP status is 400 and body.json contains an error object with error.code == 'page_size_over_limit'."
+    steps:
+      - request: {method: GET, path: "/widgets/export?page_size=501"}
+        expect:
+          status: 400
+          body:
+            - "$.error.code == 'page_size_over_limit'"
 ---
 
 ## Coverage notes
@@ -342,6 +392,16 @@ backgrounds the service startup; the second test inherits the running
 service. qa-execution should confirm the service has bound port 8080
 before evaluating test 1's `expected` predicate.
 ```
+
+### Plan check (step 8)
+
+```
+$ specfuse qa plan check product/test-plans/FEAT-2026-0060.md --spec product/api/openapi.yaml
+plan: product/test-plans/FEAT-2026-0060.md  (specs: product/api/openapi.yaml)
+ok: 2 step(s) checked in 2 test(s), 0 not checked
+```
+
+Exit `0`, nothing left unchecked. Had the first step asserted `$.items[0].id`, the run would have printed `finding: widgets-export-default-page-size / export-default: [path] ...` and exited `1`, and no event would be emitted.
 
 ### Emitted event
 
@@ -363,7 +423,7 @@ The event passes `specfuse validate-event` (exit `0`) against both the top-level
 
 ## Deferred integration — Phase 4 + Phase 5 brief
 
-The v1 skill is a **stub**. The `test-plan.schema.json` contract is deliberately minimal: `test_id`, `covers`, `commands`, `expected`. Phase 4 and Phase 5 extend this shape additively. The future WU author inherits a concrete brief from this section — no blank-sheet re-design is expected.
+The v1 skill is a **stub**. The `test-plan.schema.json` contract is deliberately minimal: `test_id`, `covers`, `commands`, `expected`, plus the optional `steps`, `preconditions` and `fixtures` that #227 added so a plan can be checked against the spec before it is reported (a first, additive part of the "structured `expected`" and "`preconditions`" items below; `commands` and `expected` are unchanged). Phase 4 and Phase 5 extend this shape additively. The future WU author inherits a concrete brief from this section — no blank-sheet re-design is expected.
 
 ### What Phase 4 changes — specs-agent-driven richer plans
 
@@ -422,7 +482,8 @@ A plan's `test_id` does not stay confined to this skill's artifact — a downstr
 
 ## What this skill does not do
 
-- It does **not** run the authored plan. Execution is [`../qa-execution/SKILL.md`](../qa-execution/SKILL.md) (WU 3.3).
+- It does **not** emit `test_plan_authored` while `specfuse qa plan check` reports findings on the plan (step 8).
+- It does **not** run the authored plan. The plan check reads the plan and the spec; it calls nothing. Execution is [`../qa-execution/SKILL.md`](../qa-execution/SKILL.md) (WU 3.3).
 - It does **not** file regressions. Regression handling is [`../qa-regression/SKILL.md`](../qa-regression/SKILL.md) (WU 3.4).
 - It does **not** curate the suite. Curation is [`../qa-curation/SKILL.md`](../qa-curation/SKILL.md) (WU 3.5).
 - It does **not** write to any path other than `/product/test-plans/<plan-file>.md` (product specs repo) and `/events/<root_correlation_id>.jsonl` (orchestration repo). Writes elsewhere belong to other roles; see [`../../CLAUDE.md`](../../CLAUDE.md) §"Output artifacts and where they go".
@@ -445,6 +506,7 @@ A plan's `test_id` does not stay confined to this skill's artifact — a downstr
 - [`/shared/rules/role-switch-hygiene.md`](../../../../shared/rules/role-switch-hygiene.md) — re-read unconditionally per invocation.
 - [`/shared/rules/escalation-protocol.md`](../../../../shared/rules/escalation-protocol.md) — the escalation surface spec ambiguities route through.
 - `specfuse validate-event` — applies the per-type payload schema additively.
+- `specfuse qa plan check` — the step-8 check; [`/docs/qa-plan-check.md`](../../../../docs/qa-plan-check.md).
 - `python3 -m specfuse.orchestrator._version` — produces `source_version` at emission time.
 - [`../../CLAUDE.md`](../../CLAUDE.md) — the QA role config that orchestrates this skill alongside its siblings.
 - [`../qa-execution/SKILL.md`](../qa-execution/SKILL.md) — downstream skill (WU 3.3) that consumes the plan this one produces.

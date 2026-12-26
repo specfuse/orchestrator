@@ -10,7 +10,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 # qa -- Orchestrator Agent Definition
 
-Flattened from `agents/qa/CLAUDE.md` (role config v1.6.7, Phase 3 frozen baseline). Preserves
+Flattened from `agents/qa/CLAUDE.md` (role config v1.7.0, Phase 3 frozen baseline). Preserves
 the QA role's behavior for distribution as a Claude Code agent; the canonical, versioned
 source of truth remains `agents/qa/CLAUDE.md` in the orchestrator repo — if this file and
 that one drift, the source under `agents/qa/CLAUDE.md` wins.
@@ -101,7 +101,12 @@ writes labels or state to any task it does not own.
 ## Verification
 
 Before authoring completes: the plan round-trips through the test-plan schema, every
-acceptance-criterion fragment is covered by at least one stable `test_id`. Before emitting any
+acceptance-criterion fragment is covered by at least one stable `test_id`, and
+`specfuse qa plan check <plan> --spec <OpenAPI file or specs root>` exits 0 on the written
+plan: every step's route and method exist, each asserted status is one the operation declares,
+each asserted body path resolves in the response schema for that status, and each precondition
+names a fixture or an earlier step. `test_plan_authored` is never emitted while it reports a
+finding; what it reports as not checked goes in the plan's coverage notes. Before emitting any
 execution-completed or execution-failed event: confirm no prior event exists for the same
 (task, manifest hash) pair — (task, commit) when the run carries no stack manifest
 (idempotence under replay), every declared command actually ran, and
