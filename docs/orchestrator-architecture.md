@@ -337,6 +337,10 @@ specfuse pm drift check --specs-repo ../product-specs --specs-ref origin/main \
 
 Stamps are read from each component repo's `origin/main` when it exists, else `HEAD`, through `git ls-tree` / `git show`, so an uncommitted change in the checkout does not count.
 
+A covered group names its covering PR (`covering_pr` in `--json`: number, URL, head branch) and what the PR's version of the group's stamp records (`specsCommit`, `generatorVersion`, read through `gh api` at the PR's head commit), with whether that commit is at or after `--specs-ref` and whether the generator version matches. The PM's codegen step reads it before planning a regeneration of its own: when an open PR already regenerates the groups a feature needs, at the needed specs commit or later and on the right generator version, the plan consumes that PR instead of duplicating it (`agents/pm/skills/task-decomposition/SKILL.md` Step 6b, #207).
+
+Whether an initiative can be delivered smoothly at all (announced generator breaking changes and open generator bugs in the areas it needs, concurrent work in the same repos, blocking issues, human-only steps, open spec questions) is a separate read-only check, `specfuse pm readiness`, run when an initiative is picked and when its plan is approved ([`readiness.md`](readiness.md), #213).
+
 ### 9.2 Template coverage at plan time
 
 The PM agent does not assume the generator can produce every artifact a feature needs. During planning, it checks template coverage against the generator: are there templates for every generated surface this feature requires?

@@ -128,7 +128,18 @@ specfuse pm drift check --specs-repo PATH [--specs-ref origin/main] --repo PATH 
   [--input PATH ...] [--generator-version X] [--covered-by-open-prs] [--json]
 ```
 
-It lists every generated group (`specfuse-stamp.<Group>.json`) of every repo as `current`, `behind` (with the number of changed input files and a few of them, or the generator-version mismatch), `unknown` (its `specsCommit` is not in the specs clone: fetch it) or `covered` (an open PR already changes a stamp). `--input` takes the generator inputs your handoff contract names (spec root, generator project config); without it any specs change counts. Read only, never fetches; only `--covered-by-open-prs` asks GitHub, through `gh`, and a `gh` failure is a warning, not cover. Exit 0 clean, 1 when anything is behind or unknown, 2 on a usage error. See [architecture §9.1](orchestrator-architecture.md#91-generated-code-rules).
+It lists every generated group (`specfuse-stamp.<Group>.json`) of every repo as `current`, `behind` (with the number of changed input files and a few of them, or the generator-version mismatch), `unknown` (its `specsCommit` is not in the specs clone: fetch it) or `covered` (an open PR already changes a stamp). `--input` takes the generator inputs your handoff contract names (spec root, generator project config); without it any specs change counts. A covered group names the covering PR (number, URL, head branch) and the `specsCommit` and `generatorVersion` of the PR's version of its stamp, read at the PR head (`covering_pr` in `--json`, with `at_or_after_specs_ref`, `inputs_current` and `generator_version_matches`): the PM consumes such a PR instead of regenerating when it covers what a feature needs (#207). Read only, never fetches; only `--covered-by-open-prs` asks GitHub, through `gh`, and a `gh` failure is a warning, not cover. Exit 0 clean, 1 when anything is behind or unknown, 2 on a usage error. See [architecture §9.1](orchestrator-architecture.md#91-generated-code-rules).
+
+## Delivery readiness
+
+Before an initiative is picked, and again at intake and plan approval, `specfuse pm readiness` rates what it would wait on: the generator (open issues and announced breaking changes in the areas it needs, the pin against the latest release), concurrent work in the same repos, blocking issues, resources (not assessed yet), human-only steps clustered at the end, and open spec questions. It recommends `go`, `go-with-risks` or `wait`:
+
+```sh
+specfuse pm readiness --stage pick|plan [--initiative INIT] [--area NAME ...] [--repo PATH ...] \
+  [--specs-repo PATH] [--github] [--json]
+```
+
+It reads `project/readiness.yml` (seeded by `pm init` / `pm upgrade`; fill in its `TODO(project)` values). Without `--github` the GitHub checks are not assessed, never green. Exit 0 on go, 1 on go-with-risks or wait, 2 on a usage error. See [readiness.md](readiness.md).
 
 ## Inbox handling
 

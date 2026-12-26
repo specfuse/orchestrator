@@ -14,7 +14,8 @@ writes `project/NEXT_STEPS.md` — the remainder of the
 `scripts/setup.sh` replacement. It also seeds `project/README.md` and the two
 specs-seam contracts the authoring kit reads, `project/specs-handoff-contract.md`
 and `project/coordination-conventions.md`, from the packaged templates under
-`paths.substrate("templates")` (#173). `gh repo create` and the interactive
+`paths.substrate("templates")` (#173), and `project/readiness.yml`, which
+`specfuse pm readiness` reads (#213). `gh repo create` and the interactive
 org/repo prompts stay out of scope (operator-run or a later flag).
 
 `init` is local-first (FEAT-2026-0001/T01): it does NOT run `git init` unless
@@ -355,6 +356,8 @@ _PROJECT_SEEDS: tuple[tuple[str, str], ...] = (
     ("project-README.md", "README.md"),
     ("specs-handoff-contract.md", "specs-handoff-contract.md"),
     ("coordination-conventions.md", "coordination-conventions.md"),
+    # What `specfuse pm readiness` reads: generator repo, areas, component repos (#213).
+    ("readiness.yml", "readiness.yml"),
 )
 
 
@@ -664,6 +667,13 @@ def build_parser() -> argparse.ArgumentParser:
         add_help=False,
     )
     subparsers.add_parser(
+        "readiness",
+        help="delivery readiness of an initiative before it is picked or planned: "
+             "toolchain, concurrent work, blockers, resources, human load, spec readiness "
+             "(read only, offline unless --github; docs/readiness.md)",
+        add_help=False,
+    )
+    subparsers.add_parser(
         "decisions",
         help="initiative decision logs: check validates them, next-id allocates an id, render "
              "writes the page next to the log, amending lists what changed a feature's brief "
@@ -707,6 +717,10 @@ def main(argv: list[str] | None = None) -> int:
         from specfuse.orchestrator import drift
 
         return drift.main([*argv[1:], *remainder])
+    if args.command == "readiness":
+        from specfuse.orchestrator import readiness
+
+        return readiness.main([*argv[1:], *remainder])
     if args.command == "decisions":
         from specfuse.orchestrator import decisions
 

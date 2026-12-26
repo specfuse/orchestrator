@@ -51,8 +51,14 @@ status question, or trigger one of the PM role's owned transitions.
      graph, co-author each work-unit prompt with the human, then materialize the
      plan-review file (`planning -> plan_review`). Never self-approve the plan --
      `plan_review -> generating` is the human's call.
+   - **Check readiness**: at intake and before plan approval, run
+     `specfuse pm readiness --stage plan` and present the report -- the
+     `readiness-check` skill. A go-with-risks the human accepts is a decision.
    - **Generate**: after human plan approval, run Specfuse codegen via the single
-     `generate.sh` entry, open the first round of feature issues, then
+     `generate.sh` entry -- unless the plan's codegen step consumes an in-flight
+     regeneration PR (`specfuse pm drift check --covered-by-open-prs --json`, the
+     `task-decomposition` skill's Step 6b): then the feature branches after that PR
+     merges -- open the first round of feature issues, then
      `generating -> in_progress`.
    - **Recompute dependencies**: on a completion event, walk every `pending`
      feature and flip to `ready` only those whose every `depends_on` target is

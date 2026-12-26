@@ -1,0 +1,51 @@
+# project/readiness.yml: what `specfuse pm readiness` reads (docs/readiness.md).
+#
+# Seeded by `specfuse pm init` (and by `specfuse pm upgrade` when missing); never
+# overwritten afterwards. Owner: this orchestration repo.
+#
+# Fill in the TODO(project) values. The command works with this file partly filled in:
+# a value still marked TODO(project), or left empty, is unset, and the checks that need
+# it are reported as not assessed (never as green). Relative paths are relative to the
+# orchestration repo's root.
+
+# The Specfuse generator the component repos are generated with.
+generator:
+  # owner/name on GitHub. Its open issues and latest release are read with --github.
+  repo: "TODO(project): <owner>/<generator-repo>"
+  # Path of its changelog in that repo. Only the `## [Unreleased]` section and the
+  # newest release's subsections (Breaking, Known issues) are read.
+  changelog: CHANGELOG.md
+  # Optional: a local clone, to read the changelog without GitHub.
+  path: ""
+
+# The areas an initiative can need: a name for --area, the labels the generator repo puts
+# on issues in that area, and the keywords that find it in issue titles and changelog
+# entries. Add one entry per area. Examples (uncomment and adapt):
+#
+#   mcp:
+#     labels: [area:mcp]
+#     keywords: [MCP]
+#   csharp:
+#     labels: ["language:csharp"]
+#     keywords: ["C#", csharp, .NET]
+#   async-events:
+#     labels: [area:async-events]
+#     keywords: [AsyncAPI, worker]
+areas: {}
+
+# The component repos an initiative can target: owner/name on GitHub and/or a local clone.
+# A local clone is needed for the generator pin (its specfuse-stamp.*.json) and the loop
+# roadmap (.specfuse/roadmap.md); owner/name for the GitHub checks. With --initiative, the
+# list is narrowed to the initiative's involved_repos.
+component_repos:
+  - github: "TODO(project): <owner>/<component-repo>"
+    path: "TODO(project): ../<component-repo>"
+
+# The label that marks an issue in a target repo as blocking (an upstream blocker).
+blocking_label: blocked
+
+# Optional: a local clone of the specs repo, where the initiative's handoff manifest is
+# looked for at plan stage. The specs repo's owner/name comes from the Specs repo row of
+# project/specs-handoff-contract.md.
+specs:
+  path: ""

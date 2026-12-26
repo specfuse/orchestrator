@@ -19,12 +19,17 @@ For each component repo this reads every stamp and compares it with the specs re
   (`--covered-by-open-prs`): regeneration is already in flight;
 - **current** — none of the above.
 
+A covered group names its covering PR (number, URL, head branch) and what the PR's version of
+the group's stamp records (`specsCommit`, `generatorVersion`), read through `gh api` at the
+PR's head commit, so a planner can tell whether the in-flight regeneration is the one it needs
+and consume it instead of starting its own (#207).
+
 Stamps are read from the component repo's `origin/main` when that ref exists, else `HEAD`,
 through `git ls-tree` / `git show`: never the working tree, so a dirty checkout cannot lie.
 
 Read only and local: it never fetches and never writes, in any repo. Fetch the clones first
 to measure against the remote. Only `--covered-by-open-prs` reaches the network, and only to
-read (`gh pr list`). Exit 0 when every group is current or covered, 1 when any is behind or
+read (`gh pr list`, `gh api` for a covering PR's stamp). Exit 0 when every group is current or covered, 1 when any is behind or
 unknown, 2 on a usage error.
 """
 
@@ -38,6 +43,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from urllib.parse import quote
 
 _STAMP = re.compile(r"(?:^|/)specfuse-stamp\.([^/]+)\.json$")
 _GITHUB = re.compile(r"github\.com[:/]+([^/]+)/([^/]+?)(?:\.git)?/?$")
@@ -45,9 +51,12 @@ SAMPLE = 5  # changed input files shown per group
 
 CURRENT, BEHIND, UNKNOWN, COVERED = "current", "behind", "unknown", "covered"
 
-# owner/repo -> open PRs as `gh pr list --json number,title,files` returns them.
-# Raises GhError when GitHub cannot be asked.
+# owner/repo -> open PRs as `gh pr list --json number,title,url,headRefName,headRefOid,files`
+# returns them. Raises GhError when GitHub cannot be asked.
 ListOpenPrs = Callable[[str], list[dict]]
+# (owner/repo, path, ref) -> the file's text at that ref. Raises GhError when GitHub cannot
+# be asked or the file is not there.
+ReadFile = Callable[[str, str, str | None], str]
 
 
 class GhError(RuntimeError):
@@ -69,6 +78,8 @@ class Group:
     changed_inputs: int = 0
     changed_sample: list[str] = field(default_factory=list)
     covered_by: int | None = None
+    # The covering PR and its version of this group's stamp; see `covering_pr()`.
+    covering_pr: dict | None = None
 
 
 @dataclass
@@ -139,6 +150,15 @@ def read_stamps(repo: Path, ref: str) -> list[Group]:
     return groups
 
 
+def parse_stamp(text: str) -> dict | None:
+    """A stamp's JSON object, or None when it is not one."""
+    try:
+        data = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
 # --------------------------------------------------------------------------- #
 # the comparison
 # --------------------------------------------------------------------------- #
@@ -178,11 +198,11 @@ def assess(g: Group, specs: Path, specs_ref: str, inputs: list[str],
 
 
 def gh_list_open_prs(slug: str) -> list[dict]:
-    """Open PRs of `slug` with their files, through `gh`."""
+    """Open PRs of `slug` with their files and head, through `gh`."""
     try:
         r = subprocess.run(  # noqa: S603,S607 — fixed argv
             ["gh", "pr", "list", "-R", slug, "--state", "open", "--limit", "100",
-             "--json", "number,title,files"],
+             "--json", "number,title,url,headRefName,headRefOid,files"],
             capture_output=True, text=True, check=False)
     except FileNotFoundError as exc:
         raise GhError("gh is not installed") from exc
@@ -195,19 +215,50 @@ def gh_list_open_prs(slug: str) -> list[dict]:
     return prs if isinstance(prs, list) else []
 
 
+def gh_read_file(slug: str, path: str, ref: str | None = None) -> str:
+    """The raw text of `path` in `slug` at `ref` (a branch, tag or commit; default: the
+    repo's default branch), through `gh api`."""
+    url = f"repos/{slug}/contents/{quote(path, safe='/')}"
+    if ref:
+        url += f"?ref={quote(ref, safe='')}"
+    try:
+        r = subprocess.run(  # noqa: S603,S607 — fixed argv
+            ["gh", "api", "-H", "Accept: application/vnd.github.raw", url],
+            capture_output=True, text=True, check=False)
+    except FileNotFoundError as exc:
+        raise GhError("gh is not installed") from exc
+    if r.returncode != 0:
+        raise GhError(r.stderr.strip() or f"gh api {url} failed")
+    return r.stdout
+
+
+def stamp_paths(pr: dict) -> list[str]:
+    """The generator stamps an open PR changes."""
+    return [f.get("path") for f in pr.get("files") or [] if _STAMP.search(f.get("path") or "")]
+
+
+def regeneration_prs(prs: list[dict]) -> list[dict]:
+    """Every open PR that changes a generator stamp, lowest number first."""
+    return [pr for pr in sorted(prs, key=lambda p: p.get("number") or 0) if stamp_paths(pr)]
+
+
 def regeneration_pr(prs: list[dict]) -> dict | None:
     """The first open PR that changes a generator stamp."""
-    for pr in sorted(prs, key=lambda p: p.get("number") or 0):
-        for f in pr.get("files") or []:
-            if _STAMP.search(f.get("path") or ""):
-                return pr
-    return None
+    found = regeneration_prs(prs)
+    return found[0] if found else None
+
+
+def pr_head(pr: dict) -> str | None:
+    """The ref a PR's files are read at: its head commit, else its head branch. The commit
+    is reachable from the base repo even when the branch lives in a fork."""
+    return pr.get("headRefOid") or pr.get("headRefName")
 
 
 def check(specs: Path, repos: list[Path], *, specs_ref: str = "origin/main",
           inputs: list[str] | None = None, generator_version: str | None = None,
           covered_by_open_prs: bool = False,
-          list_open_prs: ListOpenPrs = gh_list_open_prs) -> tuple[list[Repo], list[str]]:
+          list_open_prs: ListOpenPrs = gh_list_open_prs,
+          read_file: ReadFile = gh_read_file) -> tuple[list[Repo], list[str]]:
     """Every stamp of every repo, assessed. Returns the repos and any warnings.
 
     Raises UsageError when a path is not a git repo, `specs_ref` does not resolve, or an
@@ -235,12 +286,58 @@ def check(specs: Path, repos: list[Path], *, specs_ref: str = "origin/main",
         for g in repo.groups:
             assess(g, specs, specs_ref, inputs, generator_version)
         if covered_by_open_prs and any(g.status == BEHIND for g in repo.groups):
-            _cover(repo, list_open_prs, warnings)
+            _cover(repo, list_open_prs, warnings, read_file=read_file, specs=specs,
+                   specs_ref=specs_ref, inputs=inputs, generator_version=generator_version)
         out.append(repo)
     return out, warnings
 
 
-def _cover(repo: Repo, list_open_prs: ListOpenPrs, warnings: list[str]) -> None:
+def covering_pr(g: Group, pr: dict, slug: str, *, read_file: ReadFile, warnings: list[str],
+                specs: Path | None = None, specs_ref: str | None = None,
+                inputs: list[str] | None = None,
+                generator_version: str | None = None) -> dict:
+    """What a planner needs to decide whether to consume PR `pr` for group `g`: the PR's
+    number, URL and head branch; whether it changes this group's stamp; the `specsCommit`
+    and `generatorVersion` its version of the stamp records; and, against the specs clone,
+    whether that commit is at or after `specs_ref` (`at_or_after_specs_ref`) and whether the
+    generator inputs are unchanged between them (`inputs_current`). A field stays None when
+    it cannot be told."""
+    changed = g.stamp in stamp_paths(pr)
+    info: dict = {"number": pr.get("number"), "url": pr.get("url"),
+                  "head_ref": pr.get("headRefName"), "head_sha": pr.get("headRefOid"),
+                  "stamp_changed": changed, "specs_commit": None, "generator_version": None,
+                  "at_or_after_specs_ref": None, "inputs_current": None,
+                  "generator_version_matches": None}
+    if not changed:
+        # The PR leaves this group's stamp as it is on the base branch.
+        info["specs_commit"], info["generator_version"] = g.specs_commit, g.generator_version
+    else:
+        ref = pr_head(pr)
+        try:
+            data = parse_stamp(read_file(slug, g.stamp, ref)) if ref else None
+        except GhError as exc:
+            warnings.append(f"{slug}#{pr.get('number')}: could not read {g.stamp} at the PR "
+                            f"head ({exc})")
+            data = None
+        if data is not None:
+            info["specs_commit"] = data.get("specsCommit")
+            info["generator_version"] = data.get("generatorVersion")
+    if generator_version and info["generator_version"]:
+        info["generator_version_matches"] = info["generator_version"] == generator_version
+    commit = info["specs_commit"]
+    if specs is not None and specs_ref and commit and _has_commit(specs, commit):
+        info["at_or_after_specs_ref"] = _git(
+            specs, "merge-base", "--is-ancestor", specs_ref, commit).returncode == 0
+        r = _git(specs, "diff", "--name-only", commit, specs_ref, "--", *(inputs or []))
+        if r.returncode == 0:
+            info["inputs_current"] = not r.stdout.strip()
+    return info
+
+
+def _cover(repo: Repo, list_open_prs: ListOpenPrs, warnings: list[str], *,
+           read_file: ReadFile = gh_read_file, specs: Path | None = None,
+           specs_ref: str | None = None, inputs: list[str] | None = None,
+           generator_version: str | None = None) -> None:
     if repo.github is None:
         warnings.append(f"{repo.repo}: origin is not a GitHub URL; open PRs not checked")
         return
@@ -255,8 +352,31 @@ def _cover(repo: Repo, list_open_prs: ListOpenPrs, warnings: list[str]) -> None:
         if g.status == BEHIND:
             g.status = COVERED
             g.covered_by = pr.get("number")
+            g.covering_pr = covering_pr(g, pr, repo.github, read_file=read_file,
+                                        warnings=warnings, specs=specs, specs_ref=specs_ref,
+                                        inputs=inputs, generator_version=generator_version)
             g.reasons.append(f"regeneration in flight in #{pr.get('number')}"
-                             + (f" ({pr['title']})" if pr.get("title") else ""))
+                             + (f" ({pr['title']})" if pr.get("title") else "")
+                             + _describe_cover(g.covering_pr))
+
+
+def _describe_cover(info: dict) -> str:
+    """`; branch regen/x, <url>, stamp at <specsCommit> by <generatorVersion>`."""
+    parts = []
+    if info.get("head_ref"):
+        parts.append(f"branch {info['head_ref']}")
+    if info.get("url"):
+        parts.append(str(info["url"]))
+    if not info.get("stamp_changed"):
+        parts.append("the PR does not change this group's stamp")
+    elif info.get("specs_commit") or info.get("generator_version"):
+        parts.append(f"its stamp: {(info.get('specs_commit') or '?')[:12]} by "
+                     f"{info.get('generator_version') or '?'}")
+    else:
+        parts.append("its stamp could not be read")
+    if info.get("at_or_after_specs_ref") is False:
+        parts.append("older than the specs ref")
+    return "; " + ", ".join(parts) if parts else ""
 
 
 def summary(repos: list[Repo]) -> dict[str, int]:
@@ -298,7 +418,8 @@ def _render(repos: list[Repo], warnings: list[str], info: dict) -> str:
     return "\n".join(lines)
 
 
-def main(argv: list[str] | None = None, *, list_open_prs: ListOpenPrs = gh_list_open_prs) -> int:
+def main(argv: list[str] | None = None, *, list_open_prs: ListOpenPrs = gh_list_open_prs,
+         read_file: ReadFile = gh_read_file) -> int:
     ap = argparse.ArgumentParser(
         prog="specfuse pm drift",
         description="Generated code against the specs: which generated groups are behind "
@@ -334,7 +455,9 @@ def main(argv: list[str] | None = None, *, list_open_prs: ListOpenPrs = gh_list_
     chk.add_argument("--covered-by-open-prs", action="store_true",
                      help="ask GitHub (gh pr list) whether a repo with behind groups has an "
                           "open PR changing a stamp; if so its behind groups are covered and "
-                          "do not fail the check")
+                          "do not fail the check, and each names the PR (number, URL, head "
+                          "branch) and the specsCommit and generatorVersion of the PR's "
+                          "version of its stamp (gh api, at the PR head)")
     chk.add_argument("--json", action="store_true", help="print the result as JSON")
     args = ap.parse_args(argv)
 
@@ -343,7 +466,7 @@ def main(argv: list[str] | None = None, *, list_open_prs: ListOpenPrs = gh_list_
         repos, warnings = check(specs, [Path(r) for r in args.repos], specs_ref=args.specs_ref,
                                 inputs=args.inputs, generator_version=args.generator_version,
                                 covered_by_open_prs=args.covered_by_open_prs,
-                                list_open_prs=list_open_prs)
+                                list_open_prs=list_open_prs, read_file=read_file)
     except UsageError as exc:
         sys.stderr.write(f"error: {exc}\n")
         return 2

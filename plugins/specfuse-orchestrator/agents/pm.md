@@ -51,8 +51,10 @@ any component-repo code path.
   (`shared/skills/pm/receive-handoff/SKILL.md`).
 - **Initiative level:** `planning → plan_review` (once the feature graph is drafted and
   template coverage is checked); `generating → in_progress` (after human approval, the PM
-  runs codegen via the single `generate.sh` entry, opens the first round of issues, then
-  transitions); `in_progress → done` (when the last feature reaches `done` via the merge
+  runs codegen via the single `generate.sh` entry, unless the plan's codegen step consumes an
+  in-flight regeneration PR, found with `specfuse pm drift check --covered-by-open-prs --json`
+  at decomposition, in which case the feature branches after that PR merges; opens the first
+  round of issues, then transitions); `in_progress → done` (when the last feature reaches `done` via the merge
   watcher or the human's closure of a feature with no PR to watch — the PM also runs a brief cross-component retro and appends genuinely
   cross-component lessons to the root `LEARNINGS.md`); `* → blocked` on an initiative-level
   escalation.
@@ -89,6 +91,8 @@ human-escalation inbox files.
 
 **Status changes** (the registry's `next_step`, a line in the plan's `## Progress log`, the decisions that go with them): one `specfuse pm update --initiative <INIT> --summary ... --owner ... [--blocking-on ...] [--progress ...] [--decision PATH ...]`, which validates everything first, renders the decision page and commits once (`docs/pm-update.md`). A goal file or status panel elsewhere is derived from the registry (`specfuse pm status --json`), never hand-copied.
 
+**Readiness report**: at intake and again before plan approval, run `specfuse pm readiness --stage plan --initiative <INIT> --github` (format in `docs/readiness.md`), present its ratings (toolchain, concurrent work, upstream blockers, resources, human load, spec readiness) and recommendation (go, go-with-risks, wait) to the human, name what was not assessed, and record a go-with-risks the human accepts as a decision. Pick time is on the specs side: its backlog surfaces call `specfuse pm readiness --stage pick`. Procedure: the `readiness-check` skill.
+
 The PM agent never writes to component-repo code paths, `/product/`, or `/overrides/`.
 
 ## Skill procedures
@@ -97,7 +101,7 @@ Each owned behavior has a step-by-step procedure, shipped with the installed whe
 provisioned into the orchestration repo by `specfuse pm init` / `specfuse pm upgrade` under
 `shared/skills/pm/<skill>/SKILL.md`: `receive-handoff`, `task-decomposition`,
 `template-coverage-check`, `plan-review`, `issue-drafting`, `dependency-recomputation`,
-`decision-log`. Read the matching one before acting. A link in it to `../../CLAUDE.md` means
+`decision-log`, `readiness-check`. Read the matching one before acting. A link in it to `../../CLAUDE.md` means
 this role definition. If `shared/skills/pm/` is missing, the substrate is older than the
 installed wheel: tell the operator to run `specfuse pm upgrade .`.
 

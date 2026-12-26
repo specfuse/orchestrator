@@ -44,7 +44,7 @@ No GitHub API calls. No issue creation. No state flip on the feature (it stays i
 
 ## The decomposition procedure
 
-**The procedure consists of 8 numbered steps** (Step 1 through Step 8). Downstream references — in the work unit issue body's `## Verification` section, in [`../../CLAUDE.md`](../../CLAUDE.md) §"Role-specific verification", or in any other consumer — should use this SKILL's step numbering as the canonical source. Step 1 (Read the feature context), Step 2 (Identify capabilities from the spec), Step 3 (Derive implementation tasks + target-repo assignment), Step 4 (Derive QA tasks), Step 5 (Construct `depends_on` edges), Step 6 (Set autonomy levels), Step 7 (Validate the graph), Step 8 (Write to frontmatter and emit `task_graph_drafted`).
+**The procedure consists of 8 numbered steps** (Step 1 through Step 8), plus Step 6b, which only applies when the plan regenerates code. Downstream references — in the work unit issue body's `## Verification` section, in [`../../CLAUDE.md`](../../CLAUDE.md) §"Role-specific verification", or in any other consumer — should use this SKILL's step numbering as the canonical source. Step 1 (Read the feature context), Step 2 (Identify capabilities from the spec), Step 3 (Derive implementation tasks + target-repo assignment), Step 4 (Derive QA tasks), Step 5 (Construct `depends_on` edges), Step 6 (Set autonomy levels), Step 6b (Resolve the codegen step: regenerate, or consume an in-flight regeneration), Step 7 (Validate the graph), Step 8 (Write to frontmatter and emit `task_graph_drafted`).
 
 ### Step 1 — Read the feature context
 
@@ -145,6 +145,29 @@ Every task starts with `autonomy` unset (it inherits `autonomy_default` from the
 All other tasks keep `autonomy` absent, inheriting `autonomy_default`. Any additional per-task override — including weakening `supervised` back to `review` — is the human's call during plan review (WU 2.3).
 
 The skill does not apply overrides beyond rules 1 and 2. Extending the override set requires a skill revision with retrospective justification.
+
+### Step 6b — Resolve the codegen step: regenerate, or consume an in-flight regeneration
+
+Applies to every feature whose plan regenerates generated code in a component repo (a new or changed operation, async surface or entity the generator emits). Before planning a regeneration of its own, find out whether one is already in flight in that repo. Work elsewhere (a component-roadmap feature moving to a new generator pin, a drift hygiene PR) may already be regenerating the same groups; a second regeneration then conflicts with it, and the feature's trial regenerations are wasted (#207).
+
+1. Fetch the component repo and the specs repo, then run:
+
+   ```sh
+   specfuse pm drift check --specs-repo <specs clone> --specs-ref <the commit the feature needs> \
+     --repo <component clone> --input <spec root> --input <generator project config> \
+     --generator-version <the pin the feature needs> --covered-by-open-prs --json
+   ```
+
+   `--specs-ref` is the specs commit the feature must be generated from: the manifest's Source commit, or the specs default branch when the manifest is current with it. The inputs are the contract's spec root and generator project config. `--generator-version` is the pin the feature is planned on.
+2. Read, for each group the feature needs, its `status` and `covering_pr`:
+   - `current`: nothing to regenerate for that group.
+   - `behind` or `unknown`: plan the regeneration as usual.
+   - `covered`: an open PR regenerates the repo. Its `covering_pr` gives the PR (`number`, `url`, `head_ref`), whether it changes this group's stamp (`stamp_changed`), and the PR's version of the stamp: `specs_commit`, `generator_version`, and against the specs clone `at_or_after_specs_ref` and `inputs_current`, plus `generator_version_matches`.
+3. **The PR covers the feature** when, for every group the feature needs: `stamp_changed` is true; `at_or_after_specs_ref` is true (the PR was generated from the needed specs commit or a later one; `inputs_current: true` with a later commit also qualifies); and `generator_version_matches` is true. Then the codegen step is **"consume regen <owner/repo>#<N>"**: the feature does not regenerate; its branch starts from the default branch after that PR merges. Record it in the feature's plan entry and its work-unit context, and keep the feature from being dispatched before the merge: name the PR in the plan, and in the registry's `next_step.blocking_on` while it is the next thing waited on.
+4. When the PR covers some groups and not others, or covers them at an older specs commit or another generator version, it does not cover the feature. Plan the feature's own regeneration, after the PR merges (so the two do not conflict), and say why in the plan.
+5. **Record the choice as a decision** per [`../decision-log/SKILL.md`](../decision-log/SKILL.md) (`phase: planning`): options "consume <PR>" and "regenerate in the feature", each with its pros and cons (waiting on someone else's merge, against a duplicate regeneration that conflicts with it), the evidence (`covering_pr` fields) in the rationale, and the PR in `refs`. The decision log is started at plan approval; a choice made during decomposition is recorded then, with the other planning decisions.
+
+A `gh` failure leaves groups `behind` with a warning: the check never reports a group covered it could not verify. Treat a warning as "not known to be covered" and say so in the plan.
 
 ### Step 7 — Validate the graph
 
@@ -361,6 +384,7 @@ The event passes `specfuse validate-event` (exit 0) and is appended to `/events/
 - It does **not** check Specfuse template coverage. That is [`../template-coverage/SKILL.md`](../template-coverage/SKILL.md) (WU 2.6).
 - It does **not** flip `state: planning` to `state: plan_review`. That is the plan-review skill, after template-coverage has also succeeded.
 - It does **not** re-verify target-repo state. Target-repo state is re-verified at issue-drafting time per [`../../issue-drafting-spec.md`](../../issue-drafting-spec.md) — the two skills have different verification windows and responsibilities.
+- It does **not** plan a regeneration that an open PR already provides. Step 6b consumes it instead.
 - It does **not** guess. Every escalation point in the procedure above is `spec_level_blocker` — the specs or routing information is insufficient, and the human (or specs agent) must resolve it before decomposition continues.
 
 ## References

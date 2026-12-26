@@ -40,6 +40,8 @@ _HEADING_SPEC = re.compile(r"^Manifest heading: `(## [^`]+)`(.*)$")
 _MARKER = re.compile(r"Empty marker:\s*`([^`]+)`")
 _FRESHNESS = re.compile(r"^## Freshness contract\s*$")
 _BRANCH_ROW = re.compile(r"^\|\s*Default branch of the specs repo\s*\|(.*)\|\s*$")
+_SPECS_REPO_ROW = re.compile(r"^\|\s*Specs repo\s*\|(.*)\|\s*$")
+_SLUG = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 # A manifest is keyed by the authoring feature (spec-before-mint) or, on the dossier-only
 # intake path where the specs side mints first, by the initiative itself. A feature ID may
 # carry the specs repo's project key (FEAT-<KEY>-YYYY-NNNN); see ids.py.
@@ -71,6 +73,8 @@ class Contract:
     # The paths that can change a manifest. When the contract names them, only commits that
     # touch one make a manifest stale, and the exempt paths are not used.
     freshness_inputs: list[str] = field(default_factory=list)
+    # The `<owner>/<name>` of the Specs repo row; None while it is TODO(project).
+    specs_repo: str | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -141,7 +145,15 @@ def parse_contract(path: Path) -> Contract:
             ticked = _TICKED.findall(m.group(1))
             value = ticked[0] if ticked else m.group(1).strip()
             branch = value or None
-    return Contract(sections, exempt, branch, path, freshness_inputs=inputs)
+    specs_repo = None
+    for line in lines:
+        m = _SPECS_REPO_ROW.match(line)
+        if m and "TODO(project)" not in m.group(1):
+            ticked = _TICKED.findall(m.group(1))
+            value = (ticked[0] if ticked else m.group(1)).strip()
+            specs_repo = value if _SLUG.match(value) else specs_repo
+    return Contract(sections, exempt, branch, path, freshness_inputs=inputs,
+                    specs_repo=specs_repo)
 
 
 def _freshness_inputs(lines: list[str]) -> list[str]:
