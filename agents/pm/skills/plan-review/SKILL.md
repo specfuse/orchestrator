@@ -112,7 +112,7 @@ work-unit-issue.md-compliant body.>
 
 The file has two kinds of editable content, with a clear split:
 
-- **Structural edits** — changes inside the single fenced YAML block under `## Task graph`: task additions, task removals, `assigned_repo` changes, `depends_on` changes, `required_templates` changes, `involved_repos` changes, `autonomy_default` changes. These are the fields the feature-frontmatter schema governs. **Structural edits trigger Phase B re-ingest.**
+- **Structural edits** — changes inside the single fenced YAML block under `## Task graph`: task additions, task removals, `assigned_repo` changes, `depends_on` changes, `required_templates` changes, `resources` changes, `involved_repos` changes, `autonomy_default` changes, `verification` changes. These are the fields the feature-frontmatter schema governs. **Structural edits trigger Phase B re-ingest.**
 - **Prose edits** — drafting or revising the text of `### Work unit prompt` sections. Free-form; the schema does not constrain them. They live in the plan file only and are consumed by [`../issue-drafting/SKILL.md`](../issue-drafting/SKILL.md) (WU 2.4) at drafting time. **Prose edits are the primary human authoring task during `plan_review` and do not trigger Phase B re-ingest in a structural-validation sense.** (A Phase B re-invocation on an unchanged YAML block — prose-only edit — still runs the full read-parse-validate cycle and the template-coverage re-chain per §"Template-coverage re-chain"; this is acceptable and by design.)
 
 When WU 2.7's acceptance criterion says "no edits during plan review", it means **no structural edits** — no YAML-block changes — during that particular happy-path walkthrough. It does not mean prompt prose must remain empty; drafting work unit prompts is expected at this stage.
@@ -165,9 +165,10 @@ The skill confirms, by direct read:
 1. State intent per [`verify-before-report.md`](../../../../shared/rules/verify-before-report.md) §1: "I will emit the plan-review file for `<correlation_id>`."
 2. Construct the plan-file content:
    - Frontmatter `feature_correlation_id: <id>`, `plan_pass: <n>` (1 for initial emission, else the previous pass + 1).
-   - Copy `involved_repos`, `autonomy_default`, and `task_graph` verbatim into the `## Task graph` YAML block.
+   - Copy `involved_repos`, `autonomy_default`, `verification` (when the registry sets it), and `task_graph` (or `feature_graph`) verbatim into the `## Task graph` YAML block. Per-entry `resources` ride inside the graph entries.
    - Generate a `### Task TNN — <type>, <assigned_repo>` section per task, in `task_graph` order. The `### Work unit prompt` subsection starts with a placeholder line (`<draft the work unit prompt for this task>`) on initial emission. On emission pass ≥ 2, preserve any existing prose from the previous plan file for tasks whose `id` is unchanged — re-emission is about structural refresh, not prose reset.
    - On emission pass ≥ 2, carry an existing progress log (§"Progress log and amended briefs") over verbatim as the file's last section.
+   - **Close verification and resources (v1.3; #211, #209).** Under each implementation entry's heading, before `### Work unit prompt`, add two informational lines: `**Close verification:**` with the entry's `close` and `reason` from `specfuse pm verification --initiative <correlation_id> --json` (`full`: its close runs the full suite; `area`: the gate's tests plus the nearby functional areas), and `**Resources:**` with the entry's `resources` (or `none`). When the graph has `contenders` in `specfuse.orchestrator.resources.assess` (two entries needing one resource, one side exclusive, with no `depends_on` path between them), say so in the plan's opening paragraph: the runner will serialize them at run time; a `depends_on` edge makes the order explicit. Like heading lines, these are regenerated on Phase A emission only and are not machine-read.
 3. Write the plan file to `/features/<correlation_id>-plan.md`. Re-read it back; confirm the YAML block parses and the task ordering matches the source frontmatter.
 4. Update the feature frontmatter: flip `state` from `planning` to `plan_review`. Touch no other field.
 5. Construct the `plan_ready` event:
@@ -209,7 +210,7 @@ Invoked each time the human edits the plan file. The trigger-detection mechanism
 5. Build the candidate feature-frontmatter object by merging:
    - `correlation_id`: from the existing feature frontmatter (never taken from the plan file body — the plan file's frontmatter is metadata about the plan file, not about the feature).
    - `state`: forced to `plan_review` (re-ingest does not change feature state).
-   - `involved_repos`, `autonomy_default`, `task_graph`: from the plan file's YAML block.
+   - `involved_repos`, `autonomy_default`, `task_graph` (or `feature_graph`), and `verification`: from the plan file's YAML block. A `verification` key absent from the block removes it from the registry (the default, `every-close`, applies).
 6. Validate the candidate against [`feature-frontmatter.schema.json`](../../../../shared/schemas/feature-frontmatter.schema.json). Any schema failure → escalate `spec_level_blocker` with reason "re-ingest schema validation failed: <error path and message>".
 7. Structural validation beyond the schema:
    - **Cycle check** on `task_graph.depends_on` edges (topological sort must sort all tasks).

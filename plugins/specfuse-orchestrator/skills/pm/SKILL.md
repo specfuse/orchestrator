@@ -41,6 +41,8 @@ status question, or trigger one of the PM role's owned transitions.
      (`specfuse pm decisions render --initiative <INIT>` re-renders it in place), or the counts
      in `specfuse pm status`. The decisions that changed a feature's brief:
      `specfuse pm decisions amending --initiative <INIT> --feature <FNN>`.
+   - Which feature closes run the full suite and which run the gate's tests plus nearby areas: `specfuse pm verification --initiative <INIT>` (the registry's `verification` policy; the issue-drafting skill copies each feature's stamp into its close unit).
+   - Which running features hold which shared execution resources (bench, database pools, standing test users): `specfuse pm status`, plus `--check-resources` for holders the orchestrator did not start (`project/resources.yml` check commands).
    Resolve every factual claim about target-repo or feature state by inspecting
    the feature issue / registry entry itself at answer time -- the initiative
    registry is not ground truth for target-repo state.

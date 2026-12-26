@@ -1,7 +1,7 @@
 # Coordination conventions
 
 > **Seeded by `specfuse pm init`** (or `specfuse pm upgrade`, when absent) from the
-> orchestrator's template `shared/templates/coordination-conventions.md` (template version 2).
+> orchestrator's template `shared/templates/coordination-conventions.md` (template version 3).
 >
 > - **Owner:** this orchestration repo. Edit it here, by PR. `specfuse pm upgrade` creates
 >   it only when it is missing and never overwrites it.
@@ -9,8 +9,8 @@
 >   `handoff-composer` agent read this file from `<orchestrator>/project/coordination-conventions.md`
 >   and stop when it is absent. They apply §2 (operation classification), §4
 >   (`spec_level_blocker`), §7 (async classification) and §10 (direction of reference).
-> - **Read by the consumer:** the PM agent, when it decomposes an initiative, and component
->   agents, for the boundaries in §3, §5 and §10.
+> - **Read by the consumer:** the PM agent, when it decomposes an initiative and stamps close
+>   units (§11), and component agents, for the boundaries in §3, §5 and §10.
 > - **Companion:** [`specs-handoff-contract.md`](specs-handoff-contract.md), the manifest these
 >   conventions classify (`contract §N`).
 > - **Upstream copy:** after `specfuse pm upgrade`, the current template ships at
@@ -265,3 +265,27 @@ handbook section as its anchor and shrinks.
 **Consumer obligation.** A component agent implementing hand-crafted work reads every
 implementation prompt the manifest's §10 lists, and its §11 notes, before writing code. The PM
 agent names them in the task's issue body.
+
+## 11. Verification cadence
+
+How often a feature close runs a component's full test suite. Orchestrator-side only: the
+producer applies nothing here.
+
+- **Policy.** Each initiative's registry may set `verification.full_suite` (and
+  `verification.per_component` for one repo):
+  - `every-close` (the default): every feature close runs the full suite.
+  - `last-close-per-component`: the full suite runs once per component per initiative, at
+    the close of the **last** feature assigned to that repo in dependency order. Every other
+    close runs the gate's tests plus the nearby functional areas.
+- **Who decides which close is last.** Only the orchestrator sees the whole graph, so the PM
+  runs `specfuse pm verification --initiative <INIT>` and stamps each feature's close unit
+  with what it prints: "run the full suite" for the last close of a repo (every one of them,
+  when parallel branches leave several), "the gate's tests plus the nearby functional
+  areas" for the others. When a later feature of the same repo is added, the stamp moves.
+- **Re-closes.** A re-close at unchanged code cites the earlier full-suite result for that
+  tree instead of running the suite again (loop-side evidence reuse, specfuse/loop#3840).
+- **Safety net.** A nightly job runs the full suite on each component's main branch, so a
+  regression an area subset missed surfaces within a day, whatever the policy.
+- TODO(project): the policy your initiatives use by default (`every-close` until decided),
+  and where each component's nightly full run is defined, or "not adopted yet" (then keep
+  `every-close`).

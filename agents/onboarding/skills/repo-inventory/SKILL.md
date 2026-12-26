@@ -1,4 +1,4 @@
-# SKILL: repo-inventory — v0.2.0
+# SKILL: repo-inventory — v0.2.1
 
 Inventory the project's repositories: for each one involved in the product, produce a durable readiness assessment under `/project/repos/<repo-slug>.md`, and maintain a top-level summary at `/project/manifest.md`.
 
@@ -65,7 +65,7 @@ Confirm the manifest's repo list matches the set of files under `/project/repos/
 
 ### Step 4 — Fill in the specs-seam contracts
 
-`specfuse pm init` seeds two contracts in `/project/` from the orchestrator's templates: `specs-handoff-contract.md` (what a handoff manifest from the specs repo must contain: eleven sections, formats, freshness, HC-1 to HC-8) and `coordination-conventions.md` (§1 to §10: operation and async classification, `spec_level_blocker`, direction of reference, and the rest). The specs repo's `specfuse-authoring` kit (`/prepare-handoff`, `handoff-composer`) reads both from this repo and stops when either is missing. If one is missing (an orchestration repo scaffolded before these seeds existed), run `specfuse pm upgrade <this repo>`: it creates them and overwrites nothing.
+`specfuse pm init` seeds two contracts in `/project/` from the orchestrator's templates: `specs-handoff-contract.md` (what a handoff manifest from the specs repo must contain: eleven sections, formats, freshness, HC-1 to HC-8) and `coordination-conventions.md` (§1 to §11: operation and async classification, `spec_level_blocker`, direction of reference, verification cadence, and the rest). The specs repo's `specfuse-authoring` kit (`/prepare-handoff`, `handoff-composer`) reads both from this repo and stops when either is missing. If one is missing (an orchestration repo scaffolded before these seeds existed), run `specfuse pm upgrade <this repo>`: it creates them and overwrites nothing.
 
 Once the product reference repo is known (Step 1) and walked:
 

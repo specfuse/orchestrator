@@ -412,7 +412,8 @@ def test_init_still_wires_the_marketplace_into_existing_settings(tmp_path):
 
 # --- #173: project/ seeds the authoring kit reads ------------------------------------
 
-_SEEDS = ("README.md", "specs-handoff-contract.md", "coordination-conventions.md", "readiness.yml")
+_SEEDS = ("README.md", "specs-handoff-contract.md", "coordination-conventions.md", "readiness.yml",
+          "resources.yml")
 
 # The manifest headings the authoring kit's handoff-composer emits, in order. The
 # contract must name each one exactly: the producer composes against them.
@@ -430,8 +431,8 @@ _MANIFEST_HEADINGS = (
     "## 11. Design notes (feature-scoped)",
 )
 
-# coordination-conventions.md §1..§10. The kit cites §2, §4, §7 and §10 by number and
-# name, so both are pinned.
+# coordination-conventions.md §1..§11. The kit cites §2, §4, §7 and §10 by number and
+# name, so both are pinned; §11 (verification cadence, #211) is orchestrator-side only.
 _CONVENTIONS_HEADINGS = (
     "## 1. Parties and repositories",
     "## 2. Operation classification",
@@ -443,6 +444,7 @@ _CONVENTIONS_HEADINGS = (
     "## 8. Generation tiers",
     "## 9. Precedence and change control",
     "## 10. Direction of reference",
+    "## 11. Verification cadence",
 )
 
 
@@ -521,11 +523,41 @@ def test_handoff_contract_names_every_manifest_section_and_hard_constraint():
         assert phrase in contract, phrase
 
 
-def test_coordination_conventions_define_sections_one_to_ten_in_order():
+def test_coordination_conventions_define_sections_one_to_eleven_in_order():
     conventions = _template("coordination-conventions.md")
     positions = [conventions.index(f"\n{heading}\n") for heading in _CONVENTIONS_HEADINGS]
     assert positions == sorted(positions)
-    assert "\n## 11." not in conventions
+    assert "\n## 12." not in conventions
+
+
+def test_conventions_state_the_verification_policy_and_the_nightly_safety_net():
+    section = _template("coordination-conventions.md").split("## 11. Verification cadence")[1]
+    for phrase in ("`every-close`", "`last-close-per-component`", "specfuse pm verification",
+                   "specfuse/loop#3840", "nightly", "TODO(project):"):
+        assert phrase in section, phrase
+
+
+def test_resources_seed_is_valid_yaml_declaring_nothing(tmp_path):
+    import yaml
+
+    assert cli.main(["init", str(tmp_path)]) == 0
+    seeded = (tmp_path / "project" / "resources.yml").read_text(encoding="utf-8")
+    assert seeded == _template("resources.yml")
+    assert yaml.safe_load(seeded) == {"resources": {}}
+
+
+def test_upgrade_creates_a_missing_resources_seed_and_keeps_an_existing_one(tmp_path, capsys):
+    assert cli.main(["init", str(tmp_path)]) == 0
+    seed = tmp_path / "project" / "resources.yml"
+    seed.unlink()
+    capsys.readouterr()
+    assert cli.main(["upgrade", "--dry-run", str(tmp_path)]) == 0
+    assert f"would create: {seed}" in capsys.readouterr().out
+    assert cli.main(["upgrade", str(tmp_path)]) == 0
+    assert seed.read_text(encoding="utf-8") == _template("resources.yml")
+    seed.write_text("resources:\n  bench:\n    description: mine\n")
+    assert cli.main(["upgrade", str(tmp_path)]) == 0
+    assert "mine" in seed.read_text()
 
 
 def test_seeded_contracts_say_who_owns_and_reads_them():

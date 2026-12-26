@@ -59,7 +59,7 @@ never green**: without `--github`, or when `gh` fails, the GitHub-backed checks 
 | `toolchain` | For each `--area`: open generator issues with one of its labels or a keyword in the title; the changelog's `## [Unreleased]` Breaking entries and the newest release's Known issues and Breaking entries that mention a keyword. The pinned generator version (the component repos' `specfuse-stamp.*.json`, read as `drift check` reads them) against the latest release (GitHub, else the changelog's newest). | an open generator issue in the area; a known issue in the area; the latest release is a newer minor than the pin | an unreleased Breaking entry in the area; a known issue announcing a breaking change in the area; the newest release breaks the area and the pin is behind it; an open `severity:critical` or `severity:high` issue in the area |
 | `concurrent` | Active rows (`Status` = `active`) of each component repo's `.specfuse/roadmap.md` at `origin/main` (else `HEAD`); open PRs changing a generator stamp, with the branch and the PR's stamp (`specsCommit`, `generatorVersion`), as `drift check --covered-by-open-prs` finds them; other initiatives in `generating` or `in_progress` whose `involved_repos` intersect. | anything overlaps | |
 | `blockers` | Open issues carrying the blocking label in the target repos; the initiative's `next_step.blocked_by`, when there is one (read defensively: strings or objects, a resolved entry skipped). | an open blocking issue | an unresolved `blocked_by` entry |
-| `resources` | Not assessed yet: `readiness.assess_resources` is the hook for per-feature resource declarations. | | |
+| `resources` | Plan stage only, with an initiative. The shared execution resources its features declare (`resources:` on each `feature_graph` entry, described in `project/resources.yml`; [`execution-resources.md`](execution-resources.md)), read through `resources.assess`: which features need what, and who holds it now among running features of any initiative. Check commands are not run (readiness runs no project command; the runner runs them before each start). Not assessed, and not counted, at pick stage, when no feature declares a resource, or without `project/resources.yml`. | two features need one resource, one of them exclusively, with no `depends_on` path between them (the runner will run them one after the other); a resource a feature needs is held by another running feature | |
 | `human_load` | Plan stage only. Human-only steps per feature (`type: human`, or the words console, IaC, secret, live proof, manual in the feature's section of `features/INIT-plan.md` or the registry), placed in the feature graph's dependency order. | more than half of the features with human steps sit in the last third of the plan | |
 | `spec` | Open `specfuse:spec-issue` issues in the specs repo (those labelled `initiative:INIT` when an initiative is given). At plan stage, whether the registry's `specs_source` exists in the specs clone. | an open spec issue; no `specs_source` recorded | the recorded manifest does not exist |
 
@@ -75,8 +75,8 @@ The table's roadmap parser is tolerant: it finds the columns by header name (`ID
   ([`decision-log.md`](decision-log.md)).
 - `go`: everything that counts is green.
 
-A dimension with `in_recommendation: false` does not count: `resources` until it is wired, and
-`human_load` at pick stage.
+A dimension with `in_recommendation: false` does not count: `resources` and `human_load` at
+pick stage, and `resources` when nothing it can assess is declared.
 
 The PM runs it at intake and at plan approval through the `readiness-check` skill
 ([`agents/pm/skills/readiness-check/SKILL.md`](../agents/pm/skills/readiness-check/SKILL.md)).

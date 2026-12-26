@@ -444,12 +444,92 @@ def test_blockers_offline_is_not_green(world):
 # --------------------------------------------------------------------------- #
 
 
-def test_resources_are_not_assessed_through_a_hook(world):
-    ctx = _ctx(world, gh=_quiet_gh())
-    dim = readiness.assess_resources(ctx)
+RESOURCES_YML = ("resources:\n  bench:\n    description: The functional-test bench.\n"
+                 "    check: touch probed; echo someone\n"
+                 "  e2e-users:\n    description: Standing test users.\n")
+
+
+def _feature(fid, deps=(), resources=None):
+    entry = {"id": fid, "type": "implementation", "depends_on": list(deps),
+             "assigned_repo": "acme/backend"}
+    if resources is not None:
+        entry["resources"] = [{"name": n, "mode": m} for n, m in resources]
+    return entry
+
+
+def _resource_world(world, graph, *, resources_yml=RESOURCES_YML):
+    if resources_yml is not None:
+        (world / "project" / "resources.yml").write_text(resources_yml)
+    _registry(world, "INIT-2026-0070", graph=graph)
+    return _ctx(world, stage="plan", initiative="INIT-2026-0070", gh=_quiet_gh())
+
+
+def _claim(world, feature, held):
+    import os
+    import socket
+
+    folder = world / ".specfuse-run" / "claims"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / (feature.replace("/", "-") + ".json")).write_text(json.dumps({
+        "feature": feature, "resources": [{"name": n, "mode": m} for n, m in held],
+        "pid": os.getppid(), "host": socket.gethostname(), "started": "2026-12-20T10:00:00Z"}))
+
+
+def test_resources_stay_not_assessed_at_pick_stage(world):
+    dim = readiness.assess_resources(_ctx(world, gh=_quiet_gh()))
     assert dim.key == "resources" and dim.rating == "not-assessed"
     assert dim.in_recommendation is False
     assert readiness.assess_resources in readiness.DIMENSIONS
+
+
+def test_resources_not_assessed_when_nothing_is_declared(world):
+    dim = readiness.assess_resources(_resource_world(world, [_feature("F01")]))
+    assert dim.rating == "not-assessed" and dim.in_recommendation is False
+    assert "no feature declares a resource" in dim.summary
+
+
+def test_resources_not_assessed_without_a_resources_file(world):
+    ctx = _resource_world(world, [_feature("F01", resources=[("bench", "exclusive")])],
+                          resources_yml=None)
+    dim = readiness.assess_resources(ctx)
+    assert dim.rating == "not-assessed" and dim.in_recommendation is False
+    assert "project/resources.yml" in dim.summary
+
+
+def test_resources_free_are_green_and_check_commands_are_not_run(world):
+    graph = [_feature("F01", resources=[("bench", "exclusive")]),
+             _feature("F02", ["F01"], resources=[("bench", "exclusive"), ("e2e-users", "shared")])]
+    dim = readiness.assess_resources(_resource_world(world, graph))
+    assert dim.rating == "green" and dim.in_recommendation is True
+    assert "F02: bench (exclusive), e2e-users (shared) free now" in "\n".join(e.text for e in dim.evidence)
+    assert not (world / "probed").exists()
+
+
+def test_resources_contending_features_are_amber(world):
+    graph = [_feature("F01", resources=[("bench", "exclusive")]),
+             _feature("F02", resources=[("bench", "shared")]),
+             _feature("F03", resources=[("e2e-users", "shared")]),
+             _feature("F04", resources=[("e2e-users", "shared")])]
+    dim = readiness.assess_resources(_resource_world(world, graph))
+    assert dim.rating == "amber" and dim.in_recommendation is True
+    assert dim.risks == ["F01 and F02 contend for bench: the runner runs them one after the other "
+                         "(add a depends_on edge to make the order explicit)"]
+
+
+def test_resources_held_by_another_running_feature_are_amber(world):
+    _claim(world, "INIT-2026-0071/F09", [("bench", "exclusive")])
+    dim = readiness.assess_resources(
+        _resource_world(world, [_feature("F01", resources=[("bench", "shared")])]))
+    assert dim.rating == "amber"
+    assert dim.risks == ["bench is held by INIT-2026-0071/F09: F01 will wait for it"]
+
+
+def test_resources_count_in_the_recommendation_once_assessed(world):
+    graph = [_feature("F01", resources=[("bench", "exclusive")]),
+             _feature("F02", resources=[("bench", "exclusive")])]
+    report = readiness.build(_resource_world(world, graph))
+    assert _dim(report, "resources")["rating"] == "amber"
+    assert any("contend for bench" in r for r in report["recommendation"]["risks"])
 
 
 # --------------------------------------------------------------------------- #

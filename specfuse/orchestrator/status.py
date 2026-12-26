@@ -20,6 +20,7 @@ Usage:
     specfuse pm status --github                # also read live labels from GitHub and
                                                # evaluate next_step.blocked_by (#206)
     specfuse pm status --feature-table         # the generated feature-states tables (#156)
+    specfuse pm status --check-resources       # also run project/resources.yml check commands (#209)
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ from pathlib import Path
 
 import yaml
 
-from specfuse.orchestrator import blockers, decisions, herdr, locate, paths
+from specfuse.orchestrator import blockers, decisions, herdr, locate, paths, resources
 
 SCHEMA_VERSION = 1
 TERMINAL_STATES = {"done", "abandoned"}
@@ -233,13 +234,25 @@ def blocker_views(next_step: dict | None, *, github: bool = False,
     return blockers.evaluate(declared, run or blockers.gh)
 
 
+def _running(claim: dict | None) -> dict | None:
+    """A live resource claim as the `running` field: the driver holding the feature."""
+    if claim is None:
+        return None
+    return {"pid": claim.get("pid"), "host": claim.get("host"), "since": claim.get("started")}
+
+
 def initiative_view(path: Path, state_root: Path, repos_root: Path, *,
                     github: bool = False, escalations: list[dict] | None = None,
-                    live: dict[str, dict] | None = None) -> dict:
+                    live: dict[str, dict] | None = None,
+                    claims: list[dict] | None = None) -> dict:
     """One initiative's view. *live* (`{fid: {"state", "issue"}}`) overlays labels already
     read from GitHub, as the poller has them; *github* reads them here instead, and evaluates
-    the step's external blockers."""
+    the step's external blockers. *claims* are the live resource claims (#209); read from
+    the state root when not given."""
     fm, body = read_registry(path)
+    if claims is None:
+        claims = resources.read_claims(state_root)
+    claim_by = {c.get("feature"): c for c in claims}
     init_id = fm["correlation_id"]
     events = read_events(state_root, init_id)
     state = fm.get("state")
@@ -267,6 +280,8 @@ def initiative_view(path: Path, state_root: Path, repos_root: Path, *,
             "location": locate.feature_location(events, repos_root, entry.get("assigned_repo", ""),
                                                 init_id, fid),
             "amended_by": amended.get(fid, []),
+            "resources": resources.feature_needs(entry),
+            "running": _running(claim_by.get(cid)),
         })
     return {
         "id": init_id,
@@ -284,17 +299,21 @@ def initiative_view(path: Path, state_root: Path, repos_root: Path, *,
 
 
 def build_status(state_root: Path, repos_root: Path, *, initiative: str | None = None,
-                 include_closed: bool = False, github: bool = False) -> dict:
+                 include_closed: bool = False, github: bool = False,
+                 check_resources: bool = False) -> dict:
     paths_ = registries(state_root)
     if initiative:
         paths_ = [p for p in paths_ if p.stem == initiative]
     events_by_init = {p.stem: read_events(state_root, p.stem) for p in registries(state_root)}
     escalations = open_escalations(state_root, events_by_init)
+    claims = resources.read_claims(state_root)
     views = []
     for p in paths_:
-        view = initiative_view(p, state_root, repos_root, github=github, escalations=escalations)
+        view = initiative_view(p, state_root, repos_root, github=github, escalations=escalations,
+                               claims=claims)
         if include_closed or initiative or view["state"] not in TERMINAL_STATES:
             views.append(view)
+    needed = [r["name"] for v in views for f in v["features"] for r in f["resources"]]
     return {
         "schema_version": SCHEMA_VERSION,
         "generated_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -302,6 +321,8 @@ def build_status(state_root: Path, repos_root: Path, *, initiative: str | None =
         "github": github,
         "initiatives": views,
         "escalations": escalations,
+        "resources_checked": check_resources,
+        "resources": resources.overview(state_root, needed, run_checks=check_resources, claims=claims),
     }
 
 
@@ -385,12 +406,28 @@ def render_text(status: dict) -> str:
             where = f"  @ {loc['worktree']}" + ("" if loc["exists"] else " (gone)") if loc else ""
             amended = f"  brief amended by {', '.join(f['amended_by'])}" if f.get("amended_by") else ""
             lines.append(f"  {f['id']} {f['type'] or '?':16} {label:20} deps={deps:10}{where}{amended}")
+            if f.get("running"):
+                held = ", ".join(f"{r['name']} ({r['mode']})" for r in f["resources"]) or "no resources"
+                lines.append(f"      running (pid {f['running']['pid']}, since {f['running']['since']}); "
+                             f"holds {held}")
         dec = init.get("decisions")
         if dec:
             extra = "".join(f", {n} {what}" for n, what in ((dec["under_review"], "under review"),
                                                              (dec["invalid"], "failing the check")) if n)
             lines.append(f"  decisions: {dec['current']} current, {dec['agent_taken']} taken by agents "
                          f"({dec['low_confidence']} low confidence){extra}")
+        lines.append("")
+    shown = [r for r in status.get("resources") or [] if r["held_by"] or r["external"]]
+    if shown:
+        lines.append("resources:")
+        for r in shown:
+            parts = [f"{h['feature']} ({h['mode']})" for h in r["held_by"]]
+            ext = r["external"] or {}
+            if ext.get("holder"):
+                parts.append(f"outside the orchestrator: {ext['holder']}")
+            elif ext.get("error"):
+                parts.append(f"check failed: {ext['error']}")
+            lines.append(f"  {r['name']}: {'; '.join(parts) if parts else 'free'}")
         lines.append("")
     if status["escalations"]:
         lines.append("unanswered escalations:")
@@ -417,6 +454,9 @@ def main(argv: list[str] | None = None) -> int:
                          "the next step's external blockers (network)")
     ap.add_argument("--feature-table", action="store_true",
                     help="print each initiative's generated feature-states table (markdown)")
+    ap.add_argument("--check-resources", action="store_true",
+                    help="also run the check commands of project/resources.yml, to show holders "
+                         "the orchestrator did not start (runs shell commands)")
     ap.add_argument("--state-root", metavar="PATH", help="orchestration repo (default: discovered)")
     ap.add_argument("--repos-root", metavar="PATH",
                     help="parent of the component checkouts (default: the state root's parent)")
@@ -431,7 +471,8 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(f"error: no registry features/{args.initiative}.md\n")
         return 2
     status = build_status(state_root, repos_root, initiative=args.initiative,
-                          include_closed=args.all, github=args.github)
+                          include_closed=args.all, github=args.github,
+                          check_resources=args.check_resources)
     if args.feature_table:
         for view in status["initiatives"]:
             sys.stdout.write(f"## {view['id']}\n\n{render_feature_table(view)}\n\n")

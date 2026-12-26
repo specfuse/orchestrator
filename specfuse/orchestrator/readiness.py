@@ -21,7 +21,8 @@ links:
   `generating` or `in_progress` on the same repos;
 - **blockers**: open issues in the target repos carrying the blocking label, and the
   initiative's own `next_step.blocked_by`;
-- **resources**: not assessed yet (`assess_resources` is the hook);
+- **resources** (plan stage only): the shared execution resources the features declare,
+  features contending for one, and holders among running features (`resources.assess`);
 - **human_load** (plan stage only): human-only steps in the plan and whether they cluster in
   the last features;
 - **spec**: open `specfuse:spec-issue` issues in the specs repo the handoff contract names
@@ -842,12 +843,65 @@ def assess_blockers(ctx: Context) -> Dimension:
 
 
 def assess_resources(ctx: Context) -> Dimension:
-    """Exclusive resources the features need (a bench, standing test users) and who holds
-    them now. Not assessed yet: per-feature resource declarations are not wired. Replace this
-    body to assess them; return a finished `Dimension` keyed `resources`, and set
-    `in_recommendation` to True once the rating means something."""
+    """Shared execution resources the features declare (`resources:` on their registry
+    entries, #209) and who holds them now (`resources.assess`).
+
+    Plan stage only, with an initiative. Not assessed (and not counted) at pick stage, when no
+    feature declares a resource, or when the project has no `project/resources.yml`. Amber
+    when two features of the plan contend for a resource with no `depends_on` path between
+    them (one side exclusive: the runner will make one wait), or when another running feature
+    already holds one the plan needs. Green when every declared resource is free.
+
+    Check commands are not run: readiness never runs project commands, and no readiness flag
+    asks for it (`--github` is about the network). Holders outside the orchestrator are the
+    runner's to see, before each start."""
+    from specfuse.orchestrator import resources
+
     d = Dimension("resources", "Resources", in_recommendation=False)
-    return d.finish("not assessed yet: per-feature resource declarations are not wired")
+    if ctx.stage != "plan":
+        return d.finish("not assessed at pick stage: the features are not planned yet")
+    if not ctx.initiative or ctx.registry is None:
+        return d.finish("not assessed: no initiative registry to read")
+    if not (ctx.state_root / resources.RESOURCES_FILE).is_file():
+        return d.finish(f"not assessed: no {resources.RESOURCES_FILE.as_posix()}")
+    try:
+        verdicts = resources.assess(ctx.state_root, ctx.initiative)
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        d.gap(f"resource declarations not read ({exc})")
+        return d.finish()
+    if not verdicts:
+        return d.finish("not assessed: no feature declares a resource")
+
+    d.in_recommendation = True
+    seen_pairs: set[tuple[str, str, str]] = set()
+    for v in verdicts:
+        needs = ", ".join(f"{n['name']} ({n['mode']})" for n in v["needs"])
+        held = [c for c in v["conflicts"] if c["kind"] == "internal"]
+        for c in held:
+            d.amber(f"{v['feature']} needs {c['resource']} ({c['mode']}), held now by {c['holder']} "
+                    f"({c.get('holder_mode')})",
+                    risk=f"{c['resource']} is held by {c['holder']}: {v['feature']} will wait for it")
+        for c in v["contenders"]:
+            pair = tuple(sorted((v["feature"], c["feature"]))) + (c["resource"],)
+            if pair in seen_pairs:
+                continue
+            seen_pairs.add(pair)
+            d.amber(f"{pair[0]} and {pair[1]} both need {c['resource']}, one exclusively, with no "
+                    "depends_on path between them",
+                    risk=f"{pair[0]} and {pair[1]} contend for {c['resource']}: the runner runs them "
+                         "one after the other (add a depends_on edge to make the order explicit)")
+        if v["undeclared"]:
+            d.ok(f"{v['feature']}: {', '.join(v['undeclared'])} not described in "
+                 f"{resources.RESOURCES_FILE.as_posix()} (guarded by claims only)")
+        if not held:
+            d.ok(f"{v['feature']}: {needs} free now")
+    config, _problems = resources.load_config(ctx.state_root)
+    probed = sorted({n["name"] for v in verdicts for n in v["needs"]
+                     if (config.get(n["name"]) or {}).get("check")})
+    if probed:
+        d.ok(f"check commands of {', '.join(probed)} not run here: the runner runs them before "
+             "each start")
+    return d.finish()
 
 
 # --------------------------------------------------------------------------- #

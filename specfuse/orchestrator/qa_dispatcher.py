@@ -17,6 +17,12 @@ carve-out (never-touch.md §6); the rest of the specs repo stays blocked.
     python3 -m specfuse.orchestrator.qa_dispatcher --repo acme/api-sample --dry-run
     python3 -m specfuse.orchestrator.qa_dispatcher --interval 300
 
+Shared execution resources (#209): a QA feature whose registry entry names `resources:` is
+not dispatched while one of them is held (by a running feature of any initiative, or by what
+the resource's check command in `project/resources.yml` reports). It keeps `state:ready` and
+the next pass retries; while its session runs, its resources are claimed. See
+`specfuse.orchestrator.resources`.
+
 Requires the `gh` CLI authenticated and `claude` available (for non-dry runs).
 """
 from __future__ import annotations
@@ -29,7 +35,7 @@ import sys
 import time
 from pathlib import Path
 
-from specfuse.orchestrator import decisions, ids, paths
+from specfuse.orchestrator import decisions, ids, paths, resources
 
 try:
     import yaml
@@ -82,14 +88,57 @@ def amending_note(state_root: Path, cid: str) -> str:
     return "\n\n" + decisions.format_amending(m.group(1), m.group(2), found) if found else ""
 
 
+def registry_entry(cid: str) -> dict | None:
+    """The registry graph entry for `INIT-YYYY-NNNN/FNN`, or None when there is none."""
+    if "/" not in cid:
+        return None
+    initiative, fid = cid.split("/", 1)
+    try:
+        registry = paths.state_root() / "features" / f"{initiative}.md"
+        text = registry.read_text() if registry.is_file() else ""
+        fm = yaml.safe_load(text[3:text.index("\n---", 3)]) or {} if text.startswith("---") else {}
+    except (RuntimeError, ValueError, yaml.YAMLError):
+        return None
+    for entry in fm.get("feature_graph") or fm.get("task_graph") or []:
+        if isinstance(entry, dict) and entry.get("id") == fid:
+            return entry
+    return None
+
+
+def resource_grant(cid: str, slug: str, dry: bool) -> resources.Grant | None:
+    """Claim the QA feature's resources, or None (with the reason printed) while one is held."""
+    entry = registry_entry(cid)
+    needs = resources.feature_needs(entry) if entry else []
+    if not needs:
+        return resources.Grant(cid, True)
+    initiative, fid = cid.split("/", 1)
+    grant = resources.acquire(paths.state_root(), initiative, fid, slug, needs, dry_run=dry)
+    for warning in grant.warnings():
+        print(f"    [warn] {cid}: {warning}")
+    if not grant.ok:
+        print(f"    [wait] {cid}: {grant.message()} — left state:ready; the next pass retries")
+        return None
+    return grant
+
+
 def dispatch_one(issue: dict, dry: bool) -> None:
     slug = issue["_repo"]
     num = issue["number"]
     m = TITLE_ID_RE.search(issue["title"])
     cid = m.group(1) if m else f"{slug}#{num}"
+    grant = resource_grant(cid, slug, dry)
+    if grant is None:
+        return
     if dry:
         print(f"    would dispatch QA agent on {slug}#{num} ({cid}): {issue['title']}")
         return
+    try:
+        _dispatch(issue, slug, num, cid)
+    finally:
+        grant.release()
+
+
+def _dispatch(issue: dict, slug: str, num: int, cid: str) -> None:
     # claim: state:ready -> state:in-progress (dedup marker)
     subprocess.run(["gh", "issue", "edit", str(num), "--repo", slug,
                     "--remove-label", "state:ready", "--add-label", "state:in-progress"],

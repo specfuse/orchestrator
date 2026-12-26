@@ -146,6 +146,13 @@ All other tasks keep `autonomy` absent, inheriting `autonomy_default`. Any addit
 
 The skill does not apply overrides beyond rules 1 and 2. Extending the override set requires a skill revision with retrospective justification.
 
+### Step 6a — Shared resources and verification cadence (v1.4; #209, #211)
+
+Two optional registry fields, set only from what the inputs say:
+
+1. **`resources` per graph entry.** When the spec, the manifest's design notes, the `## Task routing` section or the initiative prose says a feature needs a shared execution resource while its loop runs (a local test bench, a functional database pool, standing end-to-end users, containers another feature starts), add `resources: [{name, mode}]` to that entry: `exclusive` when no other feature may use it meanwhile, `shared` when other `shared` users are fine. Use the names `project/resources.yml` declares (read it); a needed resource it does not declare is named anyway and listed in the plan-review file for the human to declare. **Never infer a resource from a repo name or from the fact that a feature runs tests.** Prose such as "F07 and F08 must run one after the other because they share the e2e users" is the cue: it becomes `resources` on both entries (the runner then serializes them at run time, across initiatives too), not prose alone. When the inputs say nothing, leave `resources` absent; the human adds it during plan review.
+2. **`verification` at the root.** When the initiative prose or the project's coordination conventions (§11) set a verification cadence, write `verification: {full_suite: last-close-per-component | every-close, per_component?: {owner/repo: mode}}`. Absent means `every-close` for every repo, the behaviour before the field existed; do not set it on your own judgment. The stamps it produces are computed later, by `specfuse pm verification`, at plan-review and issue-drafting time.
+
 ### Step 6b — Resolve the codegen step: regenerate, or consume an in-flight regeneration
 
 Applies to every feature whose plan regenerates generated code in a component repo (a new or changed operation, async surface or entity the generator emits). Before planning a regeneration of its own, find out whether one is already in flight in that repo. Work elsewhere (a component-roadmap feature moving to a new generator pin, a drift hygiene PR) may already be regenerating the same groups; a second regeneration then conflicts with it, and the feature's trial regenerations are wasted (#207).
@@ -178,6 +185,7 @@ Before writing, the skill runs these checks against the draft graph in memory:
 3. **Orphan check.** Every `TNN` appearing in any `depends_on` array matches a task `id` in the graph.
 4. **Assigned-repo sanity.** Every task's `assigned_repo` is a member of `involved_repos`. A task assigned to a repo not declared in `involved_repos` means the decomposition is reaching outside the feature's declared footprint — escalate `spec_level_blocker`.
 5. **QA pairing.** Every `qa_execution` task has exactly one matching `qa_authoring` task on its same repo, and vice versa (unless the implementation task is an internal refactor with no observable behavior, in which case both QA tasks are absent by design).
+6. **Verification plan (when `verification` is set).** `specfuse pm verification --initiative <id>` runs and prints no warning (a `per_component` key outside `involved_repos` is a correctable error).
 
 Note on the orphan check (check 3): the failure shape is asymmetric by edit direction. Adding a task risks orphans only on the new task's own `depends_on` entries — typically under the human's immediate attention during plan editing. Removing a task risks orphans in any surviving task's `depends_on` array, which may be far from the human's focus at the moment of the edit. The same check catches both directions; the asymmetry is worth keeping in mind when reviewing a plan-review edit that removes tasks.
 

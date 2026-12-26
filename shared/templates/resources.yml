@@ -1,0 +1,52 @@
+# Shared execution resources
+#
+# Seeded by `specfuse pm init` (or `specfuse pm upgrade`, when absent) from the orchestrator's
+# template `shared/templates/resources.yml` (template version 1). This file is yours once
+# written: `upgrade` never overwrites it.
+#
+# A resource is something features use while their loops run and cannot always share: a local
+# test bench, a pool of functional databases, containers started from a worktree, standing
+# end-to-end users. A registry entry names what it needs:
+#
+#   feature_graph:
+#     - id: F07
+#       ...
+#       resources:
+#         - {name: bench, mode: exclusive}    # nobody else may hold it meanwhile
+#         - {name: e2e-users, mode: shared}   # other shared holders are fine
+#
+# `specfuse runner` (and the QA dispatcher) will not start a feature while a resource it needs
+# is held: by another running feature of any initiative in this orchestration repo, or by
+# whatever the resource's check command reports. The feature waits (it is not failed), the
+# runner says who holds what, and the next `specfuse runner` pass tries again.
+# `specfuse pm status` lists the holders; add `--check-resources` to run the check commands.
+#
+# Each resource, keyed by a kebab-case name:
+#
+#   description            what it is, one line.
+#   check                  optional. A shell command (`sh -c`, run in this repo's root) that
+#                          prints who holds the resource, or nothing when it is free. This is
+#                          how the orchestrator learns about sessions it did not start: a loop
+#                          run by hand, another machine, a nightly job. It must exit 0 in both
+#                          cases; a non-zero exit or running past check_timeout_seconds means
+#                          "unknown", which is reported as a warning and does NOT block.
+#                          Keep it fast and side-effect free: it runs before every start.
+#   check_timeout_seconds  optional, default 10, at most 60.
+#   exclusive_with         optional notes: what else takes the resource (a nightly job, a
+#                          manual procedure), for the humans and agents reading this file.
+#
+# Example:
+#
+#   resources:
+#     bench:
+#       description: The local functional-test bench (one run at a time).
+#       check: "cat ~/.acme/bench.lock 2>/dev/null || true"
+#       exclusive_with:
+#         - the nightly full-suite run on main takes the bench from 02:00 to 03:00
+#     e2e-users:
+#       description: Standing end-to-end test users in the staging tenant.
+#
+# TODO(project): list the resources your features share, or leave this empty when they share
+# none.
+
+resources: {}
