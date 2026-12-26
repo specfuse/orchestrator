@@ -87,6 +87,25 @@ It reacts only *after* a PR is merged, so by definition all required checks have
    repo's `events/<INITIATIVE>.jsonl` and pushes it. When a concurrent merge pushed first, it
    re-appends the line to the fresh tip and pushes again (no merge, so no conflict).
 
+**The loop's close verdict (#229).** The event carries
+`payload.close` = `{verdict, judged, judge_disabled, source: "loop"}` when the feature's loop
+folder in the merged tree (the one whose `PLAN.md` has the feature's `feature_id:`) records a
+verdict. The watcher reads, in this order and stopping at the first that gives one:
+
+1. the last `judged` event for the feature in the folder's `events.jsonl`: its `verdict` is
+   the one that stands after the judge, and `judged` is true when its `judge_verdict` is set
+   (a judge session returned one). It wins over a close unit edited afterwards;
+2. the `verdict:` of the folder's close unit (`WU-*.md` with `type: close`), `judged: false`.
+   Close units that carry different verdicts give none;
+3. the `verdict:` of `RETROSPECTIVE.md`, `judged: false`.
+
+`judge_disabled` is `PLAN.md`'s `judge_disabled: true`. With no folder for the feature, more
+than one, or no verdict in any of the three places, the event has no `close`: the watcher
+never guesses one, and an event without `close` says nothing either way. The merge is not
+held: a feature merged over a `not_met` close is still `done`, and `specfuse pm status` marks
+it (`done without a met close`, with its open gaps) so that the PM records who accepted it or
+opens the follow-up (`docs/status-json.md` §"Done without a met close").
+
 The orchestrator poller (`specfuse poller`) picks up from there: it sees the feature done
 (via the `state:done` label / closed issue) and recomputes dependents `pending → ready`.
 
@@ -96,7 +115,8 @@ feature (its deliverable is the event set), a `qa_curation` feature on the empty
 branch, or a feature whose PR merges on another repo (for example a specs-repo PR tracked on a
 component-repo issue) with no watcher there — stays `in_review` until the human closes it. The
 human records that closure as `task_completed` with `source: human` and
-`payload.to_state: "done"`; see `shared/rules/state-vocabulary.md` §"Closing a task with no PR
+`payload.to_state: "done"`, plus `payload.close` with `source: "human"` when the closure
+overrides the loop; see `shared/rules/state-vocabulary.md` §"Closing a task with no PR
 to watch".
 
 ### Install (per component repo)

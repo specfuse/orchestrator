@@ -2,8 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://specfuse.dev/orchestrator/schemas/events/task_completed.schema.json",
   "title": "task_completed event payload",
-  "$comment": "Provenance (#150): authored to pin the human-owned `in_review → done` closure of a task with no PR to watch (shared/rules/state-vocabulary.md §\"Closing a task with no PR to watch\"). `task_completed` is a Phase 1 frozen, multi-emitter event type: component agents carry a verification payload ({pr_url, branch, verification, ...}), QA skills carry {issue}, {issue, empty_curation} or an empty object, the merge watcher carries {pr_url, merge_commit_sha, issue?}, the loop driver carries {attempts, attempts_usage}. The schema is therefore open (`additionalProperties: true`, a deliberate exception to this directory's default) and types only the fields it names, so every historical shape still validates. A typed field is checked whenever it is present, whoever emits it.",
-  "description": "Payload shape for the `task_completed` event. Emitted by a component or QA agent when it moves its task to `in_review`, by the merge watcher when the task's PR merges, and by the human (or by the PM agent on the human's explicit instruction) when it moves a task with no PR to watch from `in_review` to `done`. The last form carries `to_state: \"done\"` and the task `issue`, an optional `note`, and, when the deliverable is a PR merged on a repo no merge watcher watches, that PR's `pr_url` and `merge_commit_sha`.",
+  "$comment": "Provenance (#150): authored to pin the human-owned `in_review → done` closure of a task with no PR to watch (shared/rules/state-vocabulary.md §\"Closing a task with no PR to watch\"). `task_completed` is a Phase 1 frozen, multi-emitter event type: component agents carry a verification payload ({pr_url, branch, verification, ...}), QA skills carry {issue}, {issue, empty_curation} or an empty object, the merge watcher carries {pr_url, merge_commit_sha, issue?}, the loop driver carries {attempts, attempts_usage}. The schema is therefore open (`additionalProperties: true`, a deliberate exception to this directory's default) and types only the fields it names, so every historical shape still validates. A typed field is checked whenever it is present, whoever emits it. Added 2026-12-26 for #229 (additive): optional `close`, the loop's close verdict behind a completion, so a feature that is done without a `met` close can be told from a clean one. The merge watcher fills it from the feature's loop folder at the merge commit (`source: loop`) and omits it when the folder records no verdict; a human, or the PM agent on the human's instruction, sets it on a closure recorded by hand that overrides the loop (`source: human` or `pm`). `close` itself is closed (`additionalProperties: false`).",
+  "description": "Payload shape for the `task_completed` event. Emitted by a component or QA agent when it moves its task to `in_review`, by the merge watcher when the task's PR merges, and by the human (or by the PM agent on the human's explicit instruction) when it moves a task with no PR to watch from `in_review` to `done`. The last form carries `to_state: \"done\"` and the task `issue`, an optional `note`, and, when the deliverable is a PR merged on a repo no merge watcher watches, that PR's `pr_url` and `merge_commit_sha`. Any completion may carry `close`: what the loop's terminal close said about the work.",
   "type": "object",
   "additionalProperties": true,
   "properties": {
@@ -34,10 +34,101 @@
     "empty_curation": {
       "type": "boolean",
       "description": "Set to `true` by the qa-curation skill on the empty-curation branch (no PR opened)."
+    },
+    "close": {
+      "type": "object",
+      "description": "The loop's close verdict behind this completion (#229). Absent when nothing recorded one: an absent `close` says nothing either way. `specfuse pm status` marks a feature that is done with a `verdict` other than `met`, with `judge_disabled: true`, or with `source` `human` or `pm`, and the PM agent then records who accepted it and why, or opens the follow-up.",
+      "additionalProperties": false,
+      "required": [
+        "source"
+      ],
+      "properties": {
+        "verdict": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "The verdict that stands on the feature's terminal close: `met` or `not_met`. A folder closed by an older loop may hold a hedged value (`met_locally`); it is carried as written and read as not `met`."
+        },
+        "judged": {
+          "type": "boolean",
+          "description": "Whether a separate judge session returned a verdict on the close that stands. `false` when no judge ran (the feature's autonomy does not call one, it was disabled, it timed out) or when the folder predates the judge."
+        },
+        "judge_disabled": {
+          "type": "boolean",
+          "description": "Whether the feature's `PLAN.md` sets `judge_disabled: true`: a person accepted the close without a judge."
+        },
+        "source": {
+          "enum": [
+            "loop",
+            "human",
+            "pm"
+          ],
+          "description": "Where these facts come from. `loop`: read by the merge watcher from the feature's loop folder at the merge commit; `verdict`, `judged` and `judge_disabled` are then all required. `human`: stated by the person who closed the task by hand over the loop's close (a `not_met` close, no close at all, known failures). `pm`: the same closure recorded by the PM agent on the human's explicit instruction. `human` and `pm` mark a human override; a closure by hand that overrides nothing carries no `close`."
+        }
+      },
+      "if": {
+        "properties": {
+          "source": {
+            "const": "loop"
+          }
+        },
+        "required": [
+          "source"
+        ]
+      },
+      "then": {
+        "required": [
+          "verdict",
+          "judged",
+          "judge_disabled"
+        ]
+      }
     }
   },
   "dependentRequired": {
-    "to_state": ["issue"],
-    "merge_commit_sha": ["pr_url"]
-  }
+    "to_state": [
+      "issue"
+    ],
+    "merge_commit_sha": [
+      "pr_url"
+    ]
+  },
+  "examples": [
+    {
+      "pr_url": "https://github.com/acme/api-sample/pull/28",
+      "merge_commit_sha": "4b2e9c0d1f8a7e6b5c4d3e2f1a0b9c8d7e6f5a4b",
+      "issue": "acme/api-sample#24",
+      "close": {
+        "verdict": "met",
+        "judged": true,
+        "judge_disabled": false,
+        "source": "loop"
+      }
+    },
+    {
+      "pr_url": "https://github.com/acme/api-sample/pull/31",
+      "merge_commit_sha": "4b2e9c0d1f8a7e6b5c4d3e2f1a0b9c8d7e6f5a4b",
+      "issue": "acme/api-sample#27",
+      "close": {
+        "verdict": "not_met",
+        "judged": true,
+        "judge_disabled": false,
+        "source": "loop"
+      }
+    },
+    {
+      "to_state": "done",
+      "issue": "acme/api-sample#58",
+      "note": "The human said: close F05, the two open gaps are tracked as acme/api-sample#60 and #61.",
+      "close": {
+        "verdict": "not_met",
+        "judged": true,
+        "source": "pm"
+      }
+    },
+    {
+      "to_state": "done",
+      "issue": "acme/api-sample#211",
+      "note": "qa_execution passed every test in the plan; accepted."
+    }
+  ]
 }

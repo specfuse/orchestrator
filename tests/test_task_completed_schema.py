@@ -60,6 +60,66 @@ REJECTED = {
 }
 
 
+# --- #229: the loop's close verdict ----------------------------------------------------------
+
+MERGED = {"pr_url": "https://github.com/acme/api-sample/pull/28", "merge_commit_sha": SHA}
+CLOSURE = {"to_state": "done", "issue": "acme/api-sample#211"}
+
+WITH_CLOSE = {
+    "watcher-met-judged": {**MERGED, "close": {"verdict": "met", "judged": True,
+                                               "judge_disabled": False, "source": "loop"}},
+    "watcher-not-met": {**MERGED, "close": {"verdict": "not_met", "judged": True,
+                                            "judge_disabled": False, "source": "loop"}},
+    "watcher-judge-disabled": {**MERGED, "close": {"verdict": "met", "judged": False,
+                                                   "judge_disabled": True, "source": "loop"}},
+    "watcher-legacy-hedged-verdict": {**MERGED, "close": {"verdict": "met_locally", "judged": False,
+                                                          "judge_disabled": False, "source": "loop"}},
+    "human-override-no-verdict": {**CLOSURE, "note": "accepted with F03's two gaps open",
+                                  "close": {"source": "human"}},
+    "pm-override-with-verdict": {**CLOSURE, "note": "the human said: close it, the gaps are tracked",
+                                 "close": {"verdict": "not_met", "judged": True, "source": "pm"}},
+}
+
+BAD_CLOSE = {
+    "close-not-an-object": {**MERGED, "close": "not_met"},
+    "close-without-source": {**MERGED, "close": {"verdict": "met", "judged": True, "judge_disabled": False}},
+    "close-unknown-source": {**MERGED, "close": {"verdict": "met", "judged": True,
+                                                 "judge_disabled": False, "source": "merge-watcher"}},
+    "loop-close-without-verdict": {**MERGED, "close": {"judged": False, "judge_disabled": False,
+                                                       "source": "loop"}},
+    "loop-close-without-judged": {**MERGED, "close": {"verdict": "met", "judge_disabled": False,
+                                                      "source": "loop"}},
+    "loop-close-without-judge-disabled": {**MERGED, "close": {"verdict": "met", "judged": True,
+                                                              "source": "loop"}},
+    "verdict-not-a-token": {**MERGED, "close": {"verdict": "Mostly met", "judged": True,
+                                                "judge_disabled": False, "source": "loop"}},
+    "judged-not-a-boolean": {**MERGED, "close": {"verdict": "met", "judged": "yes",
+                                                 "judge_disabled": False, "source": "loop"}},
+    "close-unknown-field": {**MERGED, "close": {"verdict": "met", "judged": True, "judge_disabled": False,
+                                                "source": "loop", "gaps": 2}},
+}
+
+
+@pytest.mark.parametrize("payload", WITH_CLOSE.values(), ids=WITH_CLOSE.keys())
+def test_close_verdict_validates(validator, payload):
+    validator.validate(payload)
+
+
+@pytest.mark.parametrize("payload", BAD_CLOSE.values(), ids=BAD_CLOSE.keys())
+def test_malformed_close_rejected(validator, payload):
+    with pytest.raises(jsonschema.ValidationError):
+        validator.validate(payload)
+
+
+def test_examples_show_a_close(validator):
+    example = json.loads((REPO_ROOT / "shared" / "schemas" / "examples"
+                          / "task_completed.json").read_text(encoding="utf-8"))
+    assert example["payload"]["close"]["source"] in ("human", "pm")
+    assert any("close" in e for e in validator.schema["examples"])
+    for e in validator.schema["examples"]:
+        validator.validate(e)
+
+
 @pytest.mark.parametrize("payload", EXISTING_SHAPES.values(), ids=EXISTING_SHAPES.keys())
 def test_existing_shapes_still_validate(validator, payload):
     validator.validate(payload)

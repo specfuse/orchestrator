@@ -16,7 +16,14 @@
 #      nothing below.
 #   3. flips the feature issue (this repo) to state:done and closes it,
 #   4. appends a validated `task_completed` event (source: merge-watcher) to the
-#      orchestration repo's events/<INITIATIVE>.jsonl and pushes it.
+#      orchestration repo's events/<INITIATIVE>.jsonl and pushes it. The event carries the
+#      loop's close verdict as `payload.close` = {verdict, judged, judge_disabled, source: loop}
+#      when the feature's folder in the merged tree records one (#229): the verdict of the last
+#      `judged` event in its events.jsonl (`judged` says whether a judge session returned one),
+#      else the `verdict:` of its close unit (`WU-*.md`, `type: close`), else the one in
+#      RETROSPECTIVE.md; `judge_disabled` is PLAN.md's. With no folder, two folders, or no
+#      verdict, `close` is left out: never guessed. `specfuse pm status` marks a feature that
+#      is done without a `met` close.
 # The orchestrator poller's next pass sees the feature done and recomputes dependents.
 #
 # INSTALL: copy to .github/workflows/merge-watcher.yml in the component repo.
@@ -92,8 +99,9 @@ jobs:
             echo "complete=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           python3 - "$CID" "$FEATURES_DIR" <<'PY'
-          import os, pathlib, re, sys
+          import json, os, pathlib, re, sys
           cid, root = sys.argv[1], pathlib.Path(sys.argv[2])
+          VERDICT = re.compile(r"[a-z][a-z0-9_]*")
 
           def frontmatter(path):
               lines = path.read_text(errors="replace").splitlines()
@@ -108,7 +116,38 @@ jobs:
                       fields[m.group(1)] = m.group(2).strip("\"'")
               return fields
 
+          def verdict_of(value):
+              return value if isinstance(value, str) and VERDICT.fullmatch(value) else None
+
+          def close_of(folder, plan):
+              """The loop's close verdict as the feature folder records it (#229), or None."""
+              verdict, judged = None, False
+              log = folder / "events.jsonl"
+              for line in log.read_text(errors="replace").splitlines() if log.is_file() else []:
+                  try:
+                      ev = json.loads(line)
+                  except ValueError:
+                      continue
+                  if (isinstance(ev, dict) and ev.get("event_type") == "judged"
+                          and str(ev.get("correlation_id", "")).startswith(cid + "/")):
+                      payload = ev.get("payload") if isinstance(ev.get("payload"), dict) else {}
+                      # the last judged event is the close that stands
+                      verdict = verdict_of(payload.get("verdict"))
+                      judged = verdict is not None and verdict_of(payload.get("judge_verdict")) is not None
+              if verdict is None:
+                  units = [frontmatter(p) for p in sorted(folder.glob("WU-*.md"))]
+                  found = {fm["verdict"] for fm in units if fm.get("type") == "close" and fm.get("verdict")}
+                  if len(found) == 1:
+                      verdict = verdict_of(found.pop())
+                  elif not found and (folder / "RETROSPECTIVE.md").is_file():
+                      verdict = verdict_of(frontmatter(folder / "RETROSPECTIVE.md").get("verdict"))
+              if verdict is None:
+                  return None
+              return {"verdict": verdict, "judged": judged,
+                      "judge_disabled": plan.get("judge_disabled", "").lower() == "true", "source": "loop"}
+
           plans = [(p, frontmatter(p)) for p in sorted(root.glob("*/PLAN.md"))] if root.is_dir() else []
+          folders = [(p.parent, fm) for p, fm in plans if fm.get("feature_id") == cid]
           mine = [(p, fm.get("status", "")) for p, fm in plans if fm.get("feature_id") == cid]
           if not mine:
               complete = True
@@ -120,8 +159,15 @@ jobs:
               if not complete:
                   print(f"::notice::{cid} is not done in its PLAN.md: partial merge, the feature issue "
                         "stays open and no event is recorded")
+          close = close_of(*folders[0]) if complete and len(folders) == 1 else None
+          if close:
+              print(f"loop close: {json.dumps(close)}")
+          elif complete:
+              print("no close verdict read from the merged tree: the event carries no payload.close")
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"complete={'true' if complete else 'false'}\n")
+              if close:
+                  out.write(f"close={json.dumps(close)}\n")
           PY
 
       - name: Resolve the orchestration repo
@@ -188,6 +234,7 @@ jobs:
           INIT: ${{ steps.cid.outputs.init }}
           PR_URL: ${{ github.event.pull_request.html_url }}
           MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          CLOSE: ${{ steps.complete.outputs.close }}
         run: |
           set -euo pipefail
           cd orchestrator
@@ -198,6 +245,8 @@ jobs:
           payload = {"pr_url": pr, "merge_commit_sha": sha}
           if num:
               payload["issue"] = f"{repo}#{num}"
+          if os.environ.get("CLOSE"):
+              payload["close"] = json.loads(os.environ["CLOSE"])
           ev = {
               "timestamp": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "correlation_id": cid,

@@ -294,6 +294,201 @@ def test_nothing_closes_or_records_unless_the_merge_completes_the_feature():
         assert step["if"] == "steps.complete.outputs.complete == 'true'", step.get("name")
 
 
+# --- #229: the loop's close verdict rides on the event --------------------------------------
+
+import json  # noqa: E402
+
+FOLDER = "INIT-2026-0036-F01-triggered-work-items"
+
+
+def _folder(root: Path, name: str = FOLDER) -> Path:
+    return root / "component" / ".specfuse" / "features" / name
+
+
+def _judged(verdict, judge_verdict, cid: str = f"{CID}/G1-CLOSE", **extra) -> str:
+    return json.dumps({"timestamp": "2026-12-03T06:10:26+00:00", "correlation_id": cid,
+                       "event_type": "judged", "source": "driver", "source_version": "0.37.0",
+                       "payload": {"gate": 1, "close_verdict": "met", "judge_verdict": judge_verdict,
+                                   "verdict": verdict, **extra}})
+
+
+def _done_plan(root: Path, *extra_frontmatter: str, name: str = FOLDER) -> Path:
+    d = _folder(root, name)
+    d.mkdir(parents=True)
+    d.joinpath("PLAN.md").write_text("\n".join(
+        ["---", f"feature_id: {CID}", "status: done", *extra_frontmatter, "---", "", "# Plan", ""]))
+    return d
+
+
+def _close_unit(d: Path, verdict: str | None, name: str = "WU-99-gate-1-close.md") -> None:
+    lines = ["---", f"id: {CID}/G1-CLOSE", "type: close", "status: done"]
+    if verdict is not None:
+        lines.append(f"verdict: {verdict}")
+    d.joinpath(name).write_text("\n".join(lines + ["---", "", "verdict: not_met in the body", ""]))
+
+
+def _close(tmp_path: Path) -> dict | None:
+    code, outputs, output = _decide(tmp_path)
+    assert code == 0, output
+    assert outputs["complete"] == "true", output
+    return json.loads(outputs["close"]) if "close" in outputs else None
+
+
+def test_judged_met_close_is_carried(tmp_path):
+    d = _done_plan(tmp_path)
+    d.joinpath("events.jsonl").write_text(_judged("met", "met") + "\n")
+    assert _close(tmp_path) == {"verdict": "met", "judged": True, "judge_disabled": False, "source": "loop"}
+
+
+def test_the_last_judged_event_is_the_verdict_that_stands(tmp_path):
+    d = _done_plan(tmp_path)
+    d.joinpath("events.jsonl").write_text("\n".join([
+        _judged("not_met", "not_met"), "not json", "", json.dumps(["not", "an", "event"]),
+        json.dumps({"event_type": "task_completed", "correlation_id": f"{CID}/T01", "payload": {}}),
+        _judged("met", "met"), _judged("not_met", "not_met", cid="INIT-2026-0036/F02/G1-CLOSE")]) + "\n")
+    assert _close(tmp_path)["verdict"] == "met"
+
+
+def test_a_lowered_verdict_wins_over_the_close_units_own(tmp_path):
+    # The close unit says met (edited by hand after the judge lowered it): the judged event stands.
+    d = _done_plan(tmp_path)
+    _close_unit(d, "met")
+    d.joinpath("events.jsonl").write_text(_judged("not_met", "not_met", lowered=True) + "\n")
+    assert _close(tmp_path) == {"verdict": "not_met", "judged": True, "judge_disabled": False,
+                                "source": "loop"}
+
+
+def test_judge_disabled_close_is_unjudged(tmp_path):
+    d = _done_plan(tmp_path, "judge_disabled: true", 'judge_disabled_reason: "accepted without a judge"')
+    d.joinpath("events.jsonl").write_text(
+        _judged("met", None, reason="judge_disabled: true in PLAN.md frontmatter") + "\n")
+    assert _close(tmp_path) == {"verdict": "met", "judged": False, "judge_disabled": True, "source": "loop"}
+
+
+def test_judge_that_timed_out_did_not_judge(tmp_path):
+    d = _done_plan(tmp_path)
+    d.joinpath("events.jsonl").write_text(_judged("met", None, unjudged=True) + "\n")
+    assert _close(tmp_path) == {"verdict": "met", "judged": False, "judge_disabled": False, "source": "loop"}
+
+
+def test_without_a_judged_event_the_close_units_verdict_is_read(tmp_path):
+    d = _done_plan(tmp_path)
+    _close_unit(d, None, name="WU-90-gate-1-close.md")   # an intermediate close carries none
+    _close_unit(d, "not_met", name="WU-99-gate-2-close.md")
+    d.joinpath("WU-01-work.md").write_text("---\ntype: implementation\nverdict: met\n---\n")
+    assert _close(tmp_path) == {"verdict": "not_met", "judged": False, "judge_disabled": False,
+                                "source": "loop"}
+
+
+def test_close_units_that_disagree_give_no_verdict(tmp_path):
+    d = _done_plan(tmp_path)
+    _close_unit(d, "met", name="WU-90-gate-1-close.md")
+    _close_unit(d, "not_met", name="WU-99-gate-2-close.md")
+    assert _close(tmp_path) is None
+
+
+def test_the_retrospectives_verdict_is_the_last_resort(tmp_path):
+    d = _done_plan(tmp_path)
+    d.joinpath("RETROSPECTIVE.md").write_text(
+        f"---\nfeature_id: {CID}\nclosed_by: {CID}/G1-CLOSE\nverdict: met_locally\n---\n")
+    assert _close(tmp_path) == {"verdict": "met_locally", "judged": False, "judge_disabled": False,
+                                "source": "loop"}
+
+
+def test_no_verdict_anywhere_means_no_close(tmp_path):
+    d = _done_plan(tmp_path, "judge_disabled: true")
+    _close_unit(d, None)
+    d.joinpath("events.jsonl").write_text(_judged(None, None) + "\n")
+    assert _close(tmp_path) is None
+
+
+def test_a_verdict_that_is_not_a_token_is_not_carried(tmp_path):
+    d = _done_plan(tmp_path)
+    _close_unit(d, "Mostly met")
+    assert _close(tmp_path) is None
+
+
+def test_no_feature_folder_means_no_close(tmp_path):
+    assert _close(tmp_path) is None
+
+
+def test_two_folders_for_the_feature_mean_no_close(tmp_path):
+    for name in (FOLDER, "INIT-2026-0036-F01-copy"):
+        d = _done_plan(tmp_path, name=name)
+        d.joinpath("events.jsonl").write_text(_judged("met", "met") + "\n")
+    assert _close(tmp_path) is None
+
+
+def test_partial_merge_reads_no_close(tmp_path):
+    d = _done_plan(tmp_path)
+    d.joinpath("events.jsonl").write_text(_judged("met", "met") + "\n")
+    code, outputs, output = _decide(tmp_path, partial_label=True)
+    assert outputs == {"complete": "false"}, output
+
+
+def _append(tmp_path: Path, close: str) -> tuple[subprocess.CompletedProcess, list[dict]]:
+    """Run the append step up to its commit, with `specfuse validate-event` being this
+    checkout's validator and `pip` and `git` stubbed (git reports nothing staged)."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    stubs = {
+        "pip": "exit 0\n",
+        "git": 'if [ "$1" = diff ]; then exit 0; fi\nexit 0\n',
+        "specfuse": f'shift\nexec "{sys.executable}" -m specfuse.orchestrator.validate_event "$@"\n',
+        "python3": f'exec "{sys.executable}" "$@"\n',
+    }
+    for name, body in stubs.items():
+        (bindir / name).write_text("#!/usr/bin/env bash\n" + body)
+        (bindir / name).chmod(0o755)
+    (tmp_path / "orchestrator" / "events").mkdir(parents=True)
+    step = next(s for s in _steps() if s.get("name") == APPEND_STEP)
+    r = subprocess.run(
+        ["bash", "-c", step["run"]], cwd=tmp_path,
+        env={"PATH": f"{bindir}:/usr/bin:/bin", "RUNNER_TEMP": str(tmp_path),
+             "PYTHONPATH": str(WORKFLOW.parent.parent.parent),
+             "CID": CID, "INIT": "INIT-2026-0036", "CLOSE": close,
+             "PR_URL": "https://github.com/example-org/api/pull/28",
+             "MERGE_SHA": "0123456789abcdef0123456789abcdef01234567",
+             "GITHUB_REPOSITORY": "example-org/api", "ISSUE_NUM": "24"},
+        capture_output=True, text=True,
+    )
+    log = tmp_path / "orchestrator" / "events" / "INIT-2026-0036.jsonl"
+    events = [json.loads(line) for line in log.read_text().splitlines()] if log.is_file() else []
+    return r, events
+
+
+def test_event_carries_the_close_the_watcher_read(tmp_path):
+    close = {"verdict": "not_met", "judged": True, "judge_disabled": False, "source": "loop"}
+    r, events = _append(tmp_path, json.dumps(close))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert len(events) == 1 and events[0]["source"] == "merge-watcher"
+    assert events[0]["payload"] == {"pr_url": "https://github.com/example-org/api/pull/28",
+                                    "merge_commit_sha": "0123456789abcdef0123456789abcdef01234567",
+                                    "issue": "example-org/api#24", "close": close}
+
+
+def test_event_has_no_close_when_the_watcher_read_none(tmp_path):
+    r, events = _append(tmp_path, "")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert len(events) == 1 and "close" not in events[0]["payload"]
+
+
+def test_event_with_a_malformed_close_is_not_appended(tmp_path):
+    r, events = _append(tmp_path, json.dumps({"verdict": "met", "source": "loop"}))
+    assert r.returncode != 0
+    assert events == []
+
+
+def test_append_step_reads_the_close_from_the_decide_step():
+    step = next(s for s in _steps() if s.get("name") == APPEND_STEP)
+    assert step["env"]["CLOSE"] == "${{ steps.complete.outputs.close }}"
+
+
+def test_header_documents_the_close_verdict():
+    header = WORKFLOW.read_text().split("\nname:", 1)[0]
+    assert "payload.close" in header and "judged" in header
+
+
 # --- #162: concurrent merges racing on the event log ----------------------------------------
 
 def _git(cwd: Path, *args: str) -> str:
