@@ -17,8 +17,9 @@ Usage:
     specfuse pm status --json                  # the same, as JSON
     specfuse pm status --initiative INIT-2026-0036
     specfuse pm status --all                   # include done / abandoned initiatives
-    specfuse pm status --github                # also read live labels from GitHub and
-                                               # evaluate next_step.blocked_by (#206)
+    specfuse pm status --github                # also read live labels from GitHub, evaluate
+                                               # next_step.blocked_by (#206) and read the checks
+                                               # of each regen entry's pull request (#228)
     specfuse pm status --feature-table         # the generated feature-states tables (#156)
     specfuse pm status --check-resources       # also run project/resources.yml check commands (#209)
 """
@@ -34,7 +35,16 @@ from pathlib import Path
 
 import yaml
 
-from specfuse.orchestrator import blockers, decisions, herdr, locate, paths, registry_history, resources
+from specfuse.orchestrator import (
+    blockers,
+    decisions,
+    herdr,
+    locate,
+    paths,
+    regen,
+    registry_history,
+    resources,
+)
 
 SCHEMA_VERSION = 1
 TERMINAL_STATES = {"done", "abandoned"}
@@ -345,6 +355,8 @@ def initiative_view(path: Path, state_root: Path, repos_root: Path, *,
     if live is None:
         live = _github_labels(fm, path) if github else {}
     amended = decisions.amendments(state_root, init_id)
+    declared_blockers = (fm.get("next_step") or {}).get("blocked_by") or [] \
+        if isinstance(fm.get("next_step"), dict) else []
     features = []
     for entry in fm.get("feature_graph") or fm.get("task_graph") or []:
         fid = entry["id"]
@@ -374,6 +386,8 @@ def initiative_view(path: Path, state_root: Path, repos_root: Path, *,
             "amended_by": amended.get(fid, []),
             "resources": resources.feature_needs(entry),
             "running": _running(claim_by.get(cid)),
+            "regen": regen.view(entry, github=github, blocked_by=declared_blockers),
+            "needs_regen": regen.needs(entry),
         })
     return {
         "id": init_id,
@@ -495,7 +509,8 @@ def render_text(status: dict) -> str:
                 lines.append(f"  needs you [{item.get('level')}] {item.get('what')}{do}")
         for b in init.get("blockers") or []:
             detail = f" — {b['detail']}" if b.get("detail") else ""
-            lines.append(f"  blocked by {blockers.describe(b)}: {b['status']}{detail}")
+            against = f" (reported against {b['feature']})" if b.get("feature") else ""
+            lines.append(f"  blocked by {blockers.describe(b)}{against}: {b['status']}{detail}")
         for f in init["features"]:
             label = f["label"]["state"] if f["label"] else "?"
             deps = ",".join(f["depends_on"]) or "-"
@@ -503,6 +518,9 @@ def render_text(status: dict) -> str:
             where = f"  @ {loc['worktree']}" + ("" if loc["exists"] else " (gone)") if loc else ""
             amended = f"  brief amended by {', '.join(f['amended_by'])}" if f.get("amended_by") else ""
             lines.append(f"  {f['id']} {f['type'] or '?':16} {label:20} deps={deps:10}{where}{amended}")
+            if f.get("regen"):
+                held = "".join(f"; blocked by {ref}" for ref in f["regen"]["blocked_by"])
+                lines.append(f"      regen {regen.describe(f['id'], f['regen']).split(' ', 1)[1]}{held}")
             review = f.get("close_review")
             if review:
                 lines.append(f"      done without a met close ({describe_close(f['close'], review['reasons'])}): "
@@ -557,7 +575,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--all", action="store_true", help="include done and abandoned initiatives")
     ap.add_argument("--github", action="store_true",
                     help="also read live feature labels and issues from GitHub, and evaluate "
-                         "the next step's external blockers (network)")
+                         "the next step's external blockers and each regen entry's pull request "
+                         "checks (network)")
     ap.add_argument("--feature-table", action="store_true",
                     help="print each initiative's generated feature-states table (markdown)")
     ap.add_argument("--check-resources", action="store_true",

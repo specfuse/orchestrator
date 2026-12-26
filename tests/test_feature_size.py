@@ -514,17 +514,16 @@ def test_skills_carry_the_rule():
     skills = repo / "agents" / "pm" / "skills"
     decomposition = (skills / "task-decomposition" / "SKILL.md").read_text(encoding="utf-8")
     review = (skills / "plan-review" / "SKILL.md").read_text(encoding="utf-8")
-    assert "(v1.8)" in decomposition.splitlines()[0] and "Step 5a" in decomposition
+    assert "(v1.9)" in decomposition.splitlines()[0] and "Step 5a" in decomposition
     for phrase in ("#226", "`size`", "work_units", "dependency seam", "project/planning.yml",
                    "12 work units", "2 gates", "consumer set", "shared foundation",
                    "`depends_on`", "the slice"):
         assert phrase in decomposition, phrase
-    assert "(v1.7)" in review.splitlines()[0]
+    assert "(v1.8)" in review.splitlines()[0]
     for phrase in ("#226", "## Feature size", "`size`", "accepted", "feature-size-",
                    "specfuse pm answer", "--approval", "project/planning.yml"):
         assert phrase in review, phrase
     version = (repo / "agents" / "pm" / "version.md").read_text(encoding="utf-8")
-    assert "Current version: **1.15.0**" in version
     entry = next(line for line in version.splitlines() if line.startswith("- `1.15.0`"))
     assert "#226" in entry and "Architectural justification:" in entry
     doc = (repo / "docs" / "feature-size.md").read_text(encoding="utf-8")

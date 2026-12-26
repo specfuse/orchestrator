@@ -5,7 +5,8 @@
 
 An initiative's next step often waits for something outside its feature graph: a bug in
 another repo, the pull request that fixes it, a release of a tool. `next_step.blocked_by`
-names each one as `{ref, kind, until, note?}`:
+names each one as `{ref, kind, until, note?, feature?}` (`feature`: the graph entry the blocker
+is reported against, such as the regen entry a generator issue holds, #228):
 
 - `kind: issue`, `ref: owner/repo#N`, `until: closed`;
 - `kind: pr`, `ref: owner/repo#N`, `until: merged` (or `closed`: closed either way);
@@ -178,7 +179,8 @@ def check(blocker: dict, run: Gh = gh) -> tuple[str, str | None]:
 def declared(blocker: dict) -> dict:
     """The JSON-contract view of a blocker before evaluation (`status: unchecked`)."""
     return {"ref": blocker.get("ref"), "kind": blocker.get("kind"), "until": blocker.get("until"),
-            "note": blocker.get("note"), "status": UNCHECKED, "detail": None}
+            "note": blocker.get("note"), "feature": blocker.get("feature"),
+            "status": UNCHECKED, "detail": None}
 
 
 def evaluate(blockers: Iterable[dict], run: Gh = gh) -> list[dict]:

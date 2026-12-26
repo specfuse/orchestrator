@@ -79,6 +79,11 @@ feature_graph:
     type: implementation
     depends_on: []
     assigned_repo: acme/Backend
+    regen:
+      groups: [Orders]
+      specs_ref: 3f2a9c1d0
+      pr: acme/Backend#412
+      acceptance: "build and generated suites green on the regen branch"
 next_step:
   summary: "Loop grinds F01"
   owner: component-loop
@@ -89,6 +94,7 @@ next_step:
       kind: release
       until: published
       note: "F01 needs the fixed template"
+      feature: F01
   updated: "2026-12-19"
   blocked_by_cleared:
     - ref: acme/generator#4025

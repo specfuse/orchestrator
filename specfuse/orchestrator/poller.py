@@ -65,7 +65,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from specfuse.orchestrator import blockers, herdr, ids, paths, registry_history
+from specfuse.orchestrator import blockers, herdr, ids, paths, regen, registry_history
 from specfuse.orchestrator._version import resolve_agent_version
 from specfuse.orchestrator.cli import self_provision_if_stale
 from specfuse.orchestrator.validate_event import validate as validate_event
@@ -174,6 +174,10 @@ class Feature:
     gh_state: str | None = None   # OPEN / CLOSED
     state_label: str | None = None  # state:ready ...
     autonomy_label: str | None = None  # autonomy:review ...
+    # a regeneration planned as its own entry (#228): the entry's `regen` mapping, and what
+    # its pull request's checks said this pass (`regen.pr_status`); None for other features
+    regen: dict | None = None
+    regen_status: dict | None = None
 
 
 @dataclass
@@ -210,6 +214,7 @@ def load_initiative(path: Path) -> Initiative:
             ftype=entry["type"],
             depends_on=list(entry.get("depends_on", [])),
             assigned_repo=entry["assigned_repo"],
+            regen=entry.get(regen.FIELD) if isinstance(entry.get(regen.FIELD), dict) else None,
         )
         init.features[f.fid] = f
     return init
@@ -248,7 +253,33 @@ def hydrate_from_github(init: Initiative) -> None:
 # --------------------------------------------------------------------------- #
 
 def is_done(feat: Feature) -> bool:
-    return feat.state_label == "state:done" or feat.gh_state == "CLOSED"
+    """Done: the issue says so, or (a regen entry, #228) its pull request is merged with no
+    failed or running check."""
+    return (feat.state_label == "state:done" or feat.gh_state == "CLOSED"
+            or regen.done(feat.regen_status))
+
+
+def evaluate_regens(init: Initiative, run: blockers.Gh | None = None) -> None:
+    """Read the pull request of every regen entry that names one (#228) and print where each
+    regeneration stands. A failure is reported against the regen entry, naming the features
+    that wait for it, never against one of their work units."""
+    entries = {fid: f for fid, f in sorted(init.features.items()) if f.regen is not None}
+    if not entries:
+        return
+    print("  regen:")
+    graph = [{"id": f.fid, "depends_on": f.depends_on, **({regen.FIELD: f.regen} if f.regen else {})}
+             for f in init.features.values()]
+    for fid, feat in entries.items():
+        entry = {"id": fid, regen.FIELD: feat.regen}
+        if regen.pr_ref(entry) and not (feat.state_label == "state:done" or feat.gh_state == "CLOSED"):
+            feat.regen_status = regen.pr_status(regen.pr_ref(entry), run)
+        view = regen.view(entry) | (feat.regen_status or {})
+        if is_done(feat) and feat.regen_status is None:
+            view["status"], view["detail"] = "done", "its issue is done"
+        print(f"    {regen.describe(fid, view)}")
+        if view["status"] == regen.FAILING:
+            waiting = [g["id"] for g in graph if fid in regen.unmet(g["id"], graph, set())]
+            print(f"      {regen.report_against(fid, waiting)}")
 
 
 def feature_autonomy(init: Initiative, feat: Feature) -> str:
@@ -325,7 +356,7 @@ def _validate_frontmatter(path: Path) -> None:
 # by a later schema) follow in their own order, so a rewrite never drops one.
 _NEXT_STEP_ORDER = ("summary", "owner", "owner_repo", "blocking_on", "blocked_by", "needs_human",
                     "updated", "blocked_by_cleared", "needs_human_answered")
-_ITEM_ORDER = ("id", "what", "do", "level", "since", "ref", "kind", "until", "note",
+_ITEM_ORDER = ("id", "what", "do", "level", "since", "ref", "kind", "until", "feature", "note",
                "cleared_at", "evidence", "answer", "text", "at", "via", "scope", "revoked_at",
                "revoked_text")
 
@@ -980,6 +1011,9 @@ def run_pass(init: Initiative, backend: DispatchBackend, dry_run: bool) -> None:
     if not n:
         print("    (no unrecorded label changes)")
 
+    # 0b. Regeneration entries (#228): is each regen branch green, is its pull request merged.
+    evaluate_regens(init)
+
     # 1. Dependency recomputation (single-writer pending -> ready)
     print("  recompute:")
     for fid, feat in sorted(init.features.items()):
@@ -1012,6 +1046,12 @@ def run_pass(init: Initiative, backend: DispatchBackend, dry_run: bool) -> None:
         if level == "supervised":
             print(f"    [hold] {init.correlation_id}/{fid} is supervised — "
                   f"awaiting human go before dispatch (autonomy_requires_approval)")
+            continue
+        if feat.regen is not None:
+            # A regeneration is done by whoever owns the generator hand-off, not by a loop.
+            owner = feat.regen.get("owner") or "the PM"
+            print(f"    [regen] {init.correlation_id}/{fid} is a regeneration, owned by the "
+                  f"generator hand-off ({owner}); not handed to the component loop")
             continue
         backend.dispatch(init, feat, dry_run)
     if not any_ready:

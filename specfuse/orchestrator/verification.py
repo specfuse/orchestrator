@@ -131,7 +131,8 @@ def compute(fm: dict, closed: dict[str, str] | None = None) -> dict:
     warnings = [f"verification.per_component names {repo}, which is not in involved_repos"
                 for repo in overrides if repo not in involved]
     after = _descendants(graph)
-    impl = [e for e in graph if e.get("type") == "implementation"]
+    # A regen entry (#228) is an implementation entry with no loop: no close unit to stamp.
+    impl = [e for e in graph if e.get("type") == "implementation" and "regen" not in e]
     repos = list(dict.fromkeys([*involved, *(e.get("assigned_repo") for e in impl)]))
 
     components = []
@@ -161,7 +162,7 @@ def compute(fm: dict, closed: dict[str, str] | None = None) -> dict:
     for entry in graph:
         fid, repo = entry["id"], entry.get("assigned_repo")
         state = closed.get(fid, "open")
-        if entry.get("type") != "implementation":
+        if entry.get("type") != "implementation" or "regen" in entry:
             features.append({"id": fid, "type": entry.get("type"), "assigned_repo": repo,
                              "state": state, "close": None, "stamp": None,
                              "reason": "not a loop feature: no close unit to stamp"})

@@ -1,4 +1,4 @@
-# PM agent — task decomposition skill (v1.8)
+# PM agent — task decomposition skill (v1.9)
 
 ## Purpose
 
@@ -18,6 +18,7 @@ In scope:
 - Proposing how the close of each task that needs a live host, or whose suite outlasts the loop's terminal-judge timeout, is judged (`close_judge`: `default`, `human-proof` or `disabled`, with the reason), for the human to confirm at plan review (v1.7, #225).
 - Constructing the `depends_on` edges between tasks.
 - Estimating the size of each implementation task (`size`: work units, gates, operations, hand-written surfaces) and, when one exceeds the project's bound (`project/planning.yml`; 12 work units and 2 gates by default), splitting it along the dependency seam so each dependent hangs off the slice it needs (v1.8, #226).
+- Planning a regeneration as its own graph entry (`regen`), and making every task that needs the regenerated code (`needs_regen`) depend on it (v1.9, #228).
 - Setting autonomy (feature-level default, with skill-driven overrides where safety policy requires).
 - Writing the resulting graph to the feature frontmatter and emitting `task_graph_drafted`.
 
@@ -50,7 +51,7 @@ No GitHub API calls. No issue creation. No state flip on the feature (it stays i
 
 ## The decomposition procedure
 
-**The procedure consists of 8 numbered steps** (Step 1 through Step 8), plus Step 3a (check each implementation task against the default branch), Step 4a (name the environment of each QA-execution and live-host task), Step 4b (propose the terminal judge mode of each live-host or long-suite task), Step 5a (estimate each implementation task and split one above the bound), Step 6a (shared resources and verification cadence) and Step 6b, which only applies when the plan regenerates code. Downstream references — in the work unit issue body's `## Verification` section, in [`../../CLAUDE.md`](../../CLAUDE.md) §"Role-specific verification", or in any other consumer — should use this SKILL's step numbering as the canonical source. Step 1 (Read the feature context), Step 2 (Identify capabilities from the spec), Step 3 (Derive implementation tasks + target-repo assignment), Step 3a (Check each implementation task against the assigned repo's default branch), Step 4 (Derive QA tasks), Step 4a (Name the environment of each QA-execution and live-host task), Step 4b (Propose the terminal judge mode of each live-host or long-suite task), Step 5 (Construct `depends_on` edges), Step 5a (Estimate each implementation task and split one above the bound along the dependency seam), Step 6 (Set autonomy levels), Step 6b (Resolve the codegen step: regenerate, or consume an in-flight regeneration), Step 7 (Validate the graph), Step 8 (Write to frontmatter and emit `task_graph_drafted`).
+**The procedure consists of 8 numbered steps** (Step 1 through Step 8), plus Step 3a (check each implementation task against the default branch), Step 4a (name the environment of each QA-execution and live-host task), Step 4b (propose the terminal judge mode of each live-host or long-suite task), Step 5a (estimate each implementation task and split one above the bound), Step 6a (shared resources and verification cadence) and Steps 6b and 6c, which only apply when the plan regenerates code (6c plans the regeneration as its own graph entry, #228). Downstream references — in the work unit issue body's `## Verification` section, in [`../../CLAUDE.md`](../../CLAUDE.md) §"Role-specific verification", or in any other consumer — should use this SKILL's step numbering as the canonical source. Step 1 (Read the feature context), Step 2 (Identify capabilities from the spec), Step 3 (Derive implementation tasks + target-repo assignment), Step 3a (Check each implementation task against the assigned repo's default branch), Step 4 (Derive QA tasks), Step 4a (Name the environment of each QA-execution and live-host task), Step 4b (Propose the terminal judge mode of each live-host or long-suite task), Step 5 (Construct `depends_on` edges), Step 5a (Estimate each implementation task and split one above the bound along the dependency seam), Step 6 (Set autonomy levels), Step 6b (Resolve the codegen step: regenerate, or consume an in-flight regeneration), Step 6c (Plan the regeneration as its own graph entry), Step 7 (Validate the graph), Step 8 (Write to frontmatter and emit `task_graph_drafted`).
 
 ### Step 1 — Read the feature context
 
@@ -312,6 +313,37 @@ Applies to every feature whose plan regenerates generated code in a component re
 
 A `gh` failure leaves groups `behind` with a warning: the check never reports a group covered it could not verify. Treat a warning as "not known to be covered" and say so in the plan.
 
+### Step 6c — Plan the regeneration as its own graph entry (v1.9; #228)
+
+Applies whenever Step 6b found a group to regenerate in a component repo, or a covering PR to consume. Step 6b decides **which** regeneration the feature builds on; this step makes that regeneration **an entry of the graph**, so that nothing is dispatched on top of a regenerated branch nobody has seen build. In two initiatives the first work unit after a regeneration was, in effect, "make the branch build" (six `preexisting_gate_failure` escalations, generated tests that did not compile); in three others a generator defect or release held a feature for hours to days, and the loop attributed it to that feature's first work unit.
+
+1. **One regen entry per component repo that regenerates.** An `implementation` entry carrying `regen` (schema: [`feature-frontmatter.schema.json`](../../../../shared/schemas/feature-frontmatter.schema.json)):
+
+   ```yaml
+   - id: T01
+     type: implementation
+     depends_on: []
+     assigned_repo: acme/api
+     regen:
+       groups: [Orders, Billing]       # every group Step 6b found behind, unknown or covered
+       specs_ref: 3f2a9c1d0            # the specs commit of Step 6b's --specs-ref
+       generator_version: "0.32.1"     # the pin, when the project has one
+       pr: acme/api#412                # the covering PR when Step 6b consumes one; else absent
+       owner: pm-agent                 # who owns the generator hand-off
+       acceptance: "build, generated suites and format are green on the regen branch"
+   ```
+
+   - **`acceptance` is the component's gates on the regen branch**: the build, the generated suites and the format check, as the repo's verification names them. Nothing else belongs in it; behaviour is the dependents' business.
+   - **`owner` is whoever owns the generator hand-off** (the PM for a `/codegen-run`, the person or team named by the project's conventions otherwise). A regen entry is never handed to the component loop, and it carries no `main_evidence` (Step 3a does not apply: it builds no behaviour the default branch could already hold) and no `size` estimate (Step 5a does not apply: it has no loop, so no work units or gates to count; the size check skips it). Its issue is drafted like any entry's, with the acceptance as its one criterion; that issue is where a failure of the regeneration is recorded.
+   - **`pr`**: when Step 6b's answer is "consume regen <owner/repo>#<N>", the entry **points at that PR**. When the plan regenerates itself, `pr` is absent at plan time and is added to the entry when the owner opens the regeneration PR.
+2. **Every task of that repo that needs the regenerated code names the groups and depends on the entry**: `needs_regen: [Orders]` on the task, and the regen entry's id in its `depends_on` (directly, or through a task that already depends on it). This is one more Step 5 rule: a task that builds on a new or changed operation, model, reason code or status code the generator emits waits for the regen entry. A task that touches no regenerated group carries no `needs_regen` and does not wait.
+3. **The entry is done when its acceptance is met**: its issue is `state:done`, or, when it names `pr`, that PR is merged with no failed or running check. Until then the poller leaves its dependents `pending` and `specfuse runner` does not start their loops (status `waiting_regen`). `specfuse pm status --github` shows whether the regen branch is green (`green`, `pending`, `failing`; offline `unchecked`).
+4. **A failure is reported against the regen entry, not against a work unit.** When the regen branch does not build, a generated suite fails or the generator has a defect, file or find the generator issue and record it on the registry's `next_step.blocked_by` as `{ref: <owner/repo>#<N>, kind: issue, until: closed, feature: <the regen entry's id>}` (#206). No work unit of a dependent task is opened, re-armed or blocked for it.
+
+**When the specs change mid-initiative.** When a specs PR that changes response models, reason codes or status codes merges while the initiative is `in_progress`, record a regen owner at merge time, before any further dispatch: either add a regen entry for each component repo whose generated groups it touches (with the merged commit as `specs_ref`), and add it to the `depends_on` and `needs_regen` of every task not yet done that needs the regenerated code; or, when the regeneration is someone else's to do, write a handover that lists the items (the groups, the specs commit, the tasks that wait) and name its owner in `next_step`. This is a re-decomposition: the plan file is re-emitted and the human sees the change. Nothing detects the merge for you: `specfuse pm drift check` compares a component repo's stamps with the specs and is run on request, so run it when a specs PR merges.
+
+The regeneration is shown to the human in the plan's **"Regeneration"** section, which plan-review writes from these fields (`specfuse pm evidence --markdown`). A task with `needs_regen` that does not depend on a regen entry of its repo for those groups is refused by plan-review Phase A ([`../plan-review/SKILL.md`](../plan-review/SKILL.md)).
+
 ### Step 7 — Validate the graph
 
 Before writing, the skill runs these checks against the draft graph in memory:
@@ -326,6 +358,7 @@ Before writing, the skill runs these checks against the draft graph in memory:
 8. **Close judge (v1.7, #225).** The same run covers it: every entry whose `environment.host` is needed has `close_judge`, and every mode other than `default` has a `reason`. The warning that such a mode has no `answer_ref` is expected at this point: the human has not been asked yet (plan-review asks).
 9. **Feature size (v1.8, #226).** The same run lists the `size` of each implementation entry against the project's bound. It prints no warning that an implementation entry has no estimate. A warning that an entry is above the bound, or that others depend on such an entry, is answered by the split of Step 5a, or, when no seam exists, left for the human: plan-review asks, and the check refuses the plan at approval (`--approval`) until the entry is split or accepted.
 10. **Verification plan (when `verification` is set).** `specfuse pm verification --initiative <id>` runs and prints no warning (a `per_component` key outside `involved_repos` is a correctable error).
+11. **Regeneration gate (v1.9, #228).** The same `specfuse pm evidence --initiative <id> --check` run covers it: every `regen` entry is an `implementation` entry with `groups`, `specs_ref` and `acceptance`, and every entry with `needs_regen` depends, directly or through other tasks, on a regen entry of its own repo that regenerates each group it names. A warning that nothing depends on a regen entry is answered by naming the tasks that need it, or by removing the entry.
 
 Note on the orphan check (check 3): the failure shape is asymmetric by edit direction. Adding a task risks orphans only on the new task's own `depends_on` entries — typically under the human's immediate attention during plan editing. Removing a task risks orphans in any surviving task's `depends_on` array, which may be far from the human's focus at the moment of the edit. The same check catches both directions; the asymmetry is worth keeping in mind when reviewing a plan-review edit that removes tasks.
 

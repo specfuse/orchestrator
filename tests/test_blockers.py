@@ -280,7 +280,8 @@ def test_status_offline_lists_blockers_unchecked_and_calls_no_gh(tmp_path, monke
     [init] = _status_json(root, capsys)["initiatives"]
     assert [b["status"] for b in init["blockers"]] == ["unchecked"] * 3
     assert init["blockers"][1] == {"ref": "acme/generator#4031", "kind": "pr", "until": "merged",
-                                   "note": "the fix", "status": "unchecked", "detail": None}
+                                   "note": "the fix", "feature": None, "status": "unchecked",
+                                   "detail": None}
     assert init["next_step"]["blocked_by"][0]["ref"] == "acme/generator#4025"
     assert status.main(["--state-root", str(root), "--repos-root", str(root.parent)]) == 0
     assert "blocked by acme/generator#4031 (pr until merged): unchecked" in capsys.readouterr().out

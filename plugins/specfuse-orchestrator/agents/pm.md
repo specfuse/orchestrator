@@ -10,7 +10,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 # pm -- Orchestrator Agent Definition
 
-Flattened from `agents/pm/CLAUDE.md` (role config v1.15.0, Phase 2 frozen baseline). Preserves
+Flattened from `agents/pm/CLAUDE.md` (role config v1.16.0, Phase 2 frozen baseline). Preserves
 the PM role's behavior for distribution as a Claude Code agent; the canonical, versioned
 source of truth remains `agents/pm/CLAUDE.md` in the orchestrator repo — if this file and
 that one drift, the source under `agents/pm/CLAUDE.md` wins.
@@ -53,7 +53,20 @@ any component-repo code path.
   template coverage is checked); `generating → in_progress` (after human approval, the PM
   runs codegen via the single `generate.sh` entry, unless the plan's codegen step consumes an
   in-flight regeneration PR, found with `specfuse pm drift check --covered-by-open-prs --json`
-  at decomposition, in which case the feature branches after that PR merges; opens the first
+  at decomposition, in which case the feature branches after that PR merges. A regeneration
+  is its own graph entry (#228): an `implementation` entry carrying `regen` (`groups`,
+  `specs_ref`, `generator_version?`, `pr?`, `owner?`, `acceptance`: the component's gates
+  green on the regen branch), pointing at the covering PR when one is consumed; every feature
+  of the repo that needs the regenerated code names the groups in `needs_regen` and depends
+  on it, and is not dispatched before it is done (its issue is `state:done`, or its `pr` is
+  merged with no failed or running check; `specfuse pm status --github` shows `green`,
+  `pending` or `failing`). `specfuse pm evidence --check` refuses a plan not yet approved in
+  which such a feature does not depend on its regen entry. A regen failure is reported
+  against the regen entry, with the generator issue on `next_step.blocked_by`
+  (`kind: issue`, `feature: <regen entry>`), not against a work unit of a feature that waits
+  for it. When a specs PR that changes response models, reason codes or status codes merges
+  mid-initiative, record a regen owner at merge time: a regen entry, or a handover listing
+  the items with its owner in `next_step`. The PM then opens the first
   round of issues, then transitions); `in_progress → done` (when the last feature reaches `done` via the merge
   watcher or the human's closure of a feature with no PR to watch — the PM also runs a brief cross-component retro and appends genuinely
   cross-component lessons to the root `LEARNINGS.md`. Before the retro it runs

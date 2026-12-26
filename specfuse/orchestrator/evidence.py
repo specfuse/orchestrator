@@ -65,6 +65,12 @@ refusal with `--approval`; a missing estimate is only a warning; a feature above
 that others depend on is flagged, because each of them waits for the whole of it. `--markdown`
 prints the plan's "Feature size" section last; `--from-plan` wants it to name each
 implementation feature by the time the plan is approved.
+It also checks that a regeneration gates the features that need it (#228,
+`specfuse.orchestrator.regen`): a feature that names regenerated groups in `needs_regen` must
+depend on a `regen` entry of its repo that regenerates them. `--check` refuses a plan not yet
+approved in which one does not; `--markdown` prints the plan's "Regeneration" section when the
+graph has such entries; `--from-plan` wants that section to name each of them. A `regen` entry
+carries no `main_evidence`: it builds no behaviour the default branch could already hold.
 
 Read only; offline (a clone is read, never fetched).
 
@@ -91,6 +97,7 @@ from specfuse.orchestrator import (
     environment,
     feature_size,
     paths,
+    regen,
     registry_history,
     status,
 )
@@ -229,7 +236,8 @@ def check(fm: dict, *, plan_text: str | None = None, clones: dict[str, Path] | N
     feature. *clones* maps `owner/repo` to a local clone to verify against. Returns
     `{initiative, state, enforced, approval, ok, source, features[], environment[],
     close_judge[], size[], size_bound, findings[], warnings[]}`; `ok` is False only when the
-    check is enforced and there is a finding.
+    check is enforced and there is a finding. `regen[]` is also returned: one row per regen
+    entry and per entry that needs regenerated groups (#228, `regen.check_graph`).
 
     `environment` has one row per QA-execution or live-host entry (#224,
     `environment.check_graph`); *preflight_checks* are the check names
@@ -270,8 +278,8 @@ def check(fm: dict, *, plan_text: str | None = None, clones: dict[str, Path] | N
 
     features = []
     for entry in graph:
-        if entry.get("type") != "implementation":
-            continue
+        if entry.get("type") != "implementation" or regen.is_regen(entry):
+            continue  # a regen entry builds no behaviour the default branch could carry (#228)
         fid, repo = entry["id"], entry.get("assigned_repo")
         ev = entry.get(FIELD)
         row = {"id": fid, "assigned_repo": repo,
@@ -373,6 +381,23 @@ def check(fm: dict, *, plan_text: str | None = None, clones: dict[str, Path] | N
                     owed(row["id"], f'{row["id"]} ({row["assigned_repo"]}): the plan\'s '
                                     f'"{feature_size.SECTION}" does not name {row["id"]}; show '
                                     "its size there (`specfuse pm evidence --markdown`)")
+    # A regeneration gates the features that need it (#228).
+    regen_rows, regen_findings, regen_warnings = regen.check_graph(graph)
+    for fid, message in regen_findings:
+        finding(fid, message)
+    warnings.extend(regen_warnings)
+    if plan_text is not None and regen_rows:
+        regen_section = plan_section(plan_text, regen.SECTION)
+        if regen_section is None:
+            finding(None, f'the plan has no "{regen.SECTION}" section: it is where each regen '
+                          "entry, its acceptance and the features that wait for it are shown "
+                          "(`specfuse pm evidence --markdown`)")
+        else:
+            for row in regen_rows:
+                if not re.search(rf"\b{re.escape(row['id'])}\b", regen_section):
+                    finding(row["id"], f'{row["id"]} ({row["assigned_repo"]}): the plan\'s '
+                                       f'"{regen.SECTION}" does not name {row["id"]}; show it '
+                                       "there (`specfuse pm evidence --markdown`)")
 
     return {
         "initiative": fm.get("correlation_id"),
@@ -386,6 +411,7 @@ def check(fm: dict, *, plan_text: str | None = None, clones: dict[str, Path] | N
         "close_judge": judge_rows,
         "size": size_rows,
         "size_bound": bound.to_json(),
+        "regen": regen_rows,
         "findings": findings,
         "warnings": warnings,
     }
@@ -416,7 +442,7 @@ def render_section(fm: dict) -> str:
              "Each implementation feature was checked against its repo's default branch before it "
              "was planned (#223). Where the behaviour is already there, the feature validates and "
              "pins it instead of building it.", ""]
-    impl = [e for e in graph_of(fm) if e.get("type") == "implementation"]
+    impl = [e for e in graph_of(fm) if e.get("type") == "implementation" and not regen.is_regen(e)]
     lines.extend(_line(e) for e in impl)
     if not impl:
         lines.append("No implementation feature in the graph.")
@@ -459,6 +485,15 @@ def render_text(report: dict) -> str:
         for row in report["size"]:
             lines.append(f"  {row['id']} {row['assigned_repo'] or '?':28} "
                          f"size: {feature_size.describe(row, bound)}")
+    for row in report.get("regen") or []:
+        if row["role"] == "regen":
+            via = f" via {row['pr']}" if row["pr"] else ""
+            what = (f"regen: {', '.join(row['groups']) or '?'} @ {row['specs_ref'] or '?'}{via}; "
+                    f"gates {', '.join(row['gates']) or 'nothing'}")
+        else:
+            what = (f"needs regen: {', '.join(row['groups']) or '?'}; waits for "
+                    f"{', '.join(row['gated_by']) or 'no regen entry'}")
+        lines.append(f"  {row['id']} {row['assigned_repo'] or '?':28} {what}")
     for w in report["warnings"]:
         lines.append(f"warning: {w}")
     if report["findings"] and not report["enforced"]:
@@ -488,7 +523,8 @@ def main(argv: list[str] | None = None) -> int:
                     "estimated size of each implementation feature against the project's bound "
                     "(`size`, project/planning.yml). --check refuses a plan not yet approved in "
                     "which one of the first three is missing, and warns about a feature above "
-                    "the bound. Read only.",
+                    "the bound. It also refuses one in which a feature that needs regenerated "
+                    "code does not depend on its regen entry (`regen`, `needs_regen`). Read only.",
     )
     ap.add_argument("--initiative", metavar="ID", required=True, help="INIT-YYYY-NNNN or FEAT-YYYY-NNNN")
     ap.add_argument("--check", action="store_true",
@@ -546,8 +582,11 @@ def main(argv: list[str] | None = None) -> int:
             except (ValueError, yaml.YAMLError) as exc:
                 sys.stderr.write(f"error: plan file: {exc}\n")
                 return 2
-        sys.stdout.write(render_section(source) + "\n" + environment.render_section(source)
-                         + "\n" + close_judge.render_section(source)
+        text = render_section(source) + "\n" + environment.render_section(source)
+        # "Regeneration" (#228) only when the graph regenerates; "Feature size" stays last.
+        if any(regen.is_regen(e) or regen.NEEDS_FIELD in e for e in graph_of(source)):
+            text += "\n" + regen.render_section(source)
+        sys.stdout.write(text + "\n" + close_judge.render_section(source)
                          + "\n" + feature_size.render_section(source, bound))
         return 0
 

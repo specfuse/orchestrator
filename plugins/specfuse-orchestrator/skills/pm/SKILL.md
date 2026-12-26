@@ -9,7 +9,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -->
 
 Converted from the orchestrator repo's PM role (`agents/pm/CLAUDE.md`, role
-config v1.15.0); preserves that role's behavior for human-driven, conversational
+config v1.16.0); preserves that role's behavior for human-driven, conversational
 invocation as a plugin skill. Read-and-act router: the human asks in natural
 language, this skill loads the PM role and routes to the right sub-behavior.
 
@@ -109,6 +109,22 @@ status question, or trigger one of the PM role's owned transitions.
      `task-decomposition` skill's Step 6b): then the feature branches after that PR
      merges -- open the first round of feature issues, then
      `generating -> in_progress`.
+   - **Gate the regeneration** (#228): plan each regeneration as its own graph
+     entry, an `implementation` entry carrying `regen` (`groups`, `specs_ref`,
+     `generator_version?`, `pr?`, `owner?`, `acceptance`: the component's gates
+     green on the regen branch), pointing at the covering PR when one is consumed
+     (the `task-decomposition` skill's Step 6c). Every feature of that repo that
+     needs the regenerated code names the groups in `needs_regen` and depends on
+     the entry; `specfuse pm evidence --initiative <INIT> --check` refuses a plan
+     not yet approved in which one does not. Do not dispatch a dependent before
+     the regen entry is done: `specfuse pm status --github` shows the regen
+     branch `green`, `pending` or `failing`, and `specfuse runner` leaves the
+     dependent `waiting_regen`. Report a failure against the regen entry: the
+     generator issue goes on `next_step.blocked_by` (`kind: issue`,
+     `feature: <regen entry>`), never on a work unit of a waiting feature. When a
+     specs PR that changes response models, reason codes or status codes merges
+     mid-initiative, record a regen owner at merge time: a regen entry, or a
+     handover listing the items with its owner in `next_step`.
    - **Recompute dependencies**: on a completion event, walk every `pending`
      feature and flip to `ready` only those whose every `depends_on` target is
      confirmed `done` by direct inspection of that dependency's own issue. The PM
