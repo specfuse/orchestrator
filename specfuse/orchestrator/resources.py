@@ -245,14 +245,23 @@ def _prune(state_root: Path) -> None:
                 path.unlink()
 
 
-def _ensure_run_dir(state_root: Path) -> Path:
-    folder = _claims_dir(state_root)
-    folder.mkdir(parents=True, exist_ok=True)
-    ignore = state_root / RUN_DIR / ".gitignore"
+def ensure_run_root(state_root: Path) -> Path:
+    """`<state root>/.specfuse-run/`, created with the `.gitignore` that keeps it out of git.
+    Shared with the other runtime state kept there (preflight "could not run" records, #224)."""
+    root = state_root / RUN_DIR
+    root.mkdir(parents=True, exist_ok=True)
+    ignore = root / ".gitignore"
     if not ignore.exists():
         # Runtime state, never committed: the folder ignores itself.
         ignore.write_text("# specfuse runtime state (resource claims); never committed\n*\n",
                           encoding="utf-8")
+    return root
+
+
+def _ensure_run_dir(state_root: Path) -> Path:
+    ensure_run_root(state_root)
+    folder = _claims_dir(state_root)
+    folder.mkdir(parents=True, exist_ok=True)
     return folder
 
 

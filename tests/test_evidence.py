@@ -71,9 +71,13 @@ def test_an_implementation_feature_without_evidence_is_refused_and_named():
 
 
 def test_qa_features_need_no_evidence():
+    # A qa_execution feature names its environment instead (#224, tests/test_environment.py).
+    execution = _f("F03", ftype="qa_execution", deps=["F01", "F02"])
+    execution["preflight"] = ["api-up"]
+    execution["environment"] = {"host": {"needs": "the local API", "exists": True},
+                                "auth": {"needs": "none"}, "data": {"needs": "none"}}
     report = evidence.check(_fm([_f("F01", ev=_exists()), _f("F02", ftype="qa_authoring"),
-                                 _f("F03", ftype="qa_execution", deps=["F01", "F02"]),
-                                 _f("F04", ftype="qa_curation", deps=["F03"])]))
+                                 execution, _f("F04", ftype="qa_curation", deps=["F03"])]))
     assert report["ok"] is True
     assert [f["id"] for f in report["features"]] == ["F01"]
 

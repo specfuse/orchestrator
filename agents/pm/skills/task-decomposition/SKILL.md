@@ -1,4 +1,4 @@
-# PM agent — task decomposition skill (v1.5)
+# PM agent — task decomposition skill (v1.6)
 
 ## Purpose
 
@@ -14,6 +14,7 @@ In scope:
 - Identifying implementation tasks and QA tasks (with QA subtypes per architecture §6.2).
 - Assigning each task to a specific component repo from the feature's `involved_repos`.
 - Checking each candidate implementation task against the assigned repo's default branch, recording what was found, and planning one validate-and-pin task where the behaviour already exists (v1.5, #223).
+- Naming the environment each `qa_execution` or live-host task needs (host, auth, data setup), saying whether each piece exists today, and resolving the pieces that do not before the plan is approved (v1.6, #224).
 - Constructing the `depends_on` edges between tasks.
 - Setting autonomy (feature-level default, with skill-driven overrides where safety policy requires).
 - Writing the resulting graph to the feature frontmatter and emitting `task_graph_drafted`.
@@ -40,14 +41,14 @@ Beyond Step 3a the skill does **not** read the target component repos' source. E
 
 ## Outputs
 
-- The `task_graph` array in `/features/<correlation_id>.md`'s frontmatter, populated, each implementation entry carrying `main_evidence` (Step 3a).
+- The `task_graph` array in `/features/<correlation_id>.md`'s frontmatter, populated, each implementation entry carrying `main_evidence` (Step 3a) and each `qa_execution` or live-host entry carrying `environment`, and `preflight` where the project declares checks (Step 4a).
 - A `task_graph_drafted` event appended to `/events/<root_correlation_id>.jsonl`.
 
 No GitHub API calls. No issue creation. No state flip on the feature (it stays in `planning`).
 
 ## The decomposition procedure
 
-**The procedure consists of 8 numbered steps** (Step 1 through Step 8), plus Step 3a (check each implementation task against the default branch), Step 6a (shared resources and verification cadence) and Step 6b, which only applies when the plan regenerates code. Downstream references — in the work unit issue body's `## Verification` section, in [`../../CLAUDE.md`](../../CLAUDE.md) §"Role-specific verification", or in any other consumer — should use this SKILL's step numbering as the canonical source. Step 1 (Read the feature context), Step 2 (Identify capabilities from the spec), Step 3 (Derive implementation tasks + target-repo assignment), Step 3a (Check each implementation task against the assigned repo's default branch), Step 4 (Derive QA tasks), Step 5 (Construct `depends_on` edges), Step 6 (Set autonomy levels), Step 6b (Resolve the codegen step: regenerate, or consume an in-flight regeneration), Step 7 (Validate the graph), Step 8 (Write to frontmatter and emit `task_graph_drafted`).
+**The procedure consists of 8 numbered steps** (Step 1 through Step 8), plus Step 3a (check each implementation task against the default branch), Step 4a (name the environment of each QA-execution and live-host task), Step 6a (shared resources and verification cadence) and Step 6b, which only applies when the plan regenerates code. Downstream references — in the work unit issue body's `## Verification` section, in [`../../CLAUDE.md`](../../CLAUDE.md) §"Role-specific verification", or in any other consumer — should use this SKILL's step numbering as the canonical source. Step 1 (Read the feature context), Step 2 (Identify capabilities from the spec), Step 3 (Derive implementation tasks + target-repo assignment), Step 3a (Check each implementation task against the assigned repo's default branch), Step 4 (Derive QA tasks), Step 4a (Name the environment of each QA-execution and live-host task), Step 5 (Construct `depends_on` edges), Step 6 (Set autonomy levels), Step 6b (Resolve the codegen step: regenerate, or consume an in-flight regeneration), Step 7 (Validate the graph), Step 8 (Write to frontmatter and emit `task_graph_drafted`).
 
 ### Step 1 — Read the feature context
 
@@ -149,6 +150,45 @@ QA task repo assignment:
 
 QA task IDs continue the same sequence (`T03`, `T04`, …).
 
+### Step 4a — Name the environment of each QA-execution and live-host task (v1.6; #224)
+
+A `qa_execution` task, and any task whose acceptance needs a running host (an end-to-end journey, a contract test against a deployed service), depends on things no implementation task of the plan may build: a host to run against, tokens from an identity provider, seeded data. When nobody asks whether they exist, the plan finds out last: one QA-execution feature blocked after every implementation feature had merged (no audience for the tokens its plan needed, no way to mint them for the test users, no runner for the live host) and four features were added mid-flight to build the environment; a test plan asserted behaviour only a real OAuth client with a consent grant can show while the fixtures used a password grant, so the assertion could never pass and held up three features.
+
+For each `qa_execution` task, and each task of another type whose acceptance needs a running host:
+
+1. **Name the three pieces**, from the spec, the test plan's subject, the manifest's design notes and the project's conventions. Ask the human when the inputs do not say; never write a piece from a guess.
+   - **`host`**: what must be running and reachable (which services, local or deployed, over what scheme).
+   - **`auth`**: the identities and tokens the task needs (which users or clients, which audience), and in `identity_provider` **what its assertions need from the identity provider**: the grant type, whether a consent screen or grant must be shown, the audience and claims. An assertion about consent cannot pass on a password grant; say which grant the assertion needs and compare it with the one the fixtures use.
+   - **`data`**: the setup the run needs (seeded tenants, records, feature flags).
+
+   A piece the task does not need is written `needs: none`. All three pieces are always present.
+2. **Say whether each piece exists today** (`exists: true | false`). "Exists" means usable now by the agent that will run the task: the host can be started with a command that works, the tokens can be obtained for those users, the data is seeded or a script seeds it. When you cannot tell, ask; do not write `true` for something nobody confirmed.
+3. **Resolve every piece that does not exist**, before the plan reaches the human, with one of:
+   - **Plan the feature that builds it.** Add the implementation task to the graph (it goes through Step 3a like any other) and record `resolution: {kind: feature, feature: TNN}`. In Step 5 the QA task **depends on that task**, so it cannot be dispatched before its environment exists.
+   - **Scope the plan to what exists.** Drop or change the assertions that need the missing piece (in the task's prompt and, for a `qa_authoring` pair, in what the plan may assert) and record `resolution: {kind: scoped, note: "<what was left out>"}`.
+   - **Move the QA pair, or the assertions that need the piece**, to where the environment will exist (a later initiative, another repo's QA) and record `resolution: {kind: moved, note: "<where>"}`. When the whole pair moves, the tasks leave this graph.
+4. **Name the preflight checks.** Read `project/preflight.yml` and add `preflight: [name, ...]` with the declared checks that confirm the pieces this task needs (the host answers, the development certificate is valid, the test users can sign in). `specfuse runner` and the QA dispatcher run them before starting the task; a failed check stops the dispatch as "could not run" instead of spending an agent session that tests nothing. Use only names the file declares. When a needed piece has no check, say so in the plan for the human to add one; do not invent a name.
+5. **Record it on the graph entry**, in `environment` (schema: [`feature-frontmatter.schema.json`](../../../../shared/schemas/feature-frontmatter.schema.json)):
+
+   ```yaml
+   preflight: [api-up, test-users]
+   environment:
+     host:
+       needs: "the API on the local HTTPS host"
+       exists: true
+     auth:
+       needs: "access tokens for the two standing test users, audience `orders`"
+       identity_provider: "authorization-code grant with a consent screen; the fixtures' password grant cannot show consent"
+       exists: false
+       resolution: {kind: feature, feature: T03}
+     data:
+       needs: none
+   ```
+
+**Tasks that share standing users get the same `resources` entry.** When two tasks sign in as the same standing test users (or use the same tenant, the same seeded records), running them at the same time breaks each other's tokens and data. Give both the same `resources` entry, with `mode: exclusive` (for example `{name: e2e-users, mode: exclusive}`, a name `project/resources.yml` declares), in Step 6a: the runner and the QA dispatcher then serialize them (#209). The `auth` piece naming the same users on two entries is the cue; this is the one case where `resources` follows from what this step recorded and not only from prose in the inputs.
+
+The environment is shown to the human in the plan's **"Environment"** section, which plan-review writes from these fields (`specfuse pm evidence --markdown`). A `qa_execution` entry without `environment`, or with a missing piece and no resolution, is refused by plan-review Phase A ([`../plan-review/SKILL.md`](../plan-review/SKILL.md)).
+
 ### Step 5 — Construct `depends_on` edges
 
 The skill constructs dependencies using these rules, each applied independently:
@@ -185,7 +225,7 @@ The skill does not apply overrides beyond rules 1 and 2. Extending the override 
 
 Two optional registry fields, set only from what the inputs say:
 
-1. **`resources` per graph entry.** When the spec, the manifest's design notes, the `## Task routing` section or the initiative prose says a feature needs a shared execution resource while its loop runs (a local test bench, a functional database pool, standing end-to-end users, containers another feature starts), add `resources: [{name, mode}]` to that entry: `exclusive` when no other feature may use it meanwhile, `shared` when other `shared` users are fine. Use the names `project/resources.yml` declares (read it); a needed resource it does not declare is named anyway and listed in the plan-review file for the human to declare. **Never infer a resource from a repo name or from the fact that a feature runs tests.** Prose such as "F07 and F08 must run one after the other because they share the e2e users" is the cue: it becomes `resources` on both entries (the runner then serializes them at run time, across initiatives too), not prose alone. When the inputs say nothing, leave `resources` absent; the human adds it during plan review.
+1. **`resources` per graph entry.** When the spec, the manifest's design notes, the `## Task routing` section or the initiative prose says a feature needs a shared execution resource while its loop runs (a local test bench, a functional database pool, standing end-to-end users, containers another feature starts), add `resources: [{name, mode}]` to that entry: `exclusive` when no other feature may use it meanwhile, `shared` when other `shared` users are fine. Use the names `project/resources.yml` declares (read it); a needed resource it does not declare is named anyway and listed in the plan-review file for the human to declare. **Never infer a resource from a repo name or from the fact that a feature runs tests.** Features whose `environment.auth` (Step 4a) names the same standing users get the same `resources` entry, `exclusive`, so they are serialized (#224). Prose such as "F07 and F08 must run one after the other because they share the e2e users" is the cue: it becomes `resources` on both entries (the runner then serializes them at run time, across initiatives too), not prose alone. When the inputs say nothing, leave `resources` absent; the human adds it during plan review.
 2. **`verification` at the root.** When the initiative prose or the project's coordination conventions (§11) set a verification cadence, write `verification: {full_suite: last-close-per-component | every-close, per_component?: {owner/repo: mode}}`. Absent means `every-close` for every repo, the behaviour before the field existed; do not set it on your own judgment. The stamps it produces are computed later, by `specfuse pm verification`, at plan-review and issue-drafting time.
 
 ### Step 6b — Resolve the codegen step: regenerate, or consume an in-flight regeneration
@@ -221,7 +261,8 @@ Before writing, the skill runs these checks against the draft graph in memory:
 4. **Assigned-repo sanity.** Every task's `assigned_repo` is a member of `involved_repos`. A task assigned to a repo not declared in `involved_repos` means the decomposition is reaching outside the feature's declared footprint — escalate `spec_level_blocker`.
 5. **QA pairing.** Every `qa_execution` task has exactly one matching `qa_authoring` task on its same repo, and vice versa (unless the implementation task is an internal refactor with no observable behavior, in which case both QA tasks are absent by design).
 6. **Default-branch evidence (v1.5, #223).** `specfuse pm evidence --initiative <id> --check` exits `0` on the draft: every implementation entry has `main_evidence` with a commit and either paths or an explicit not-found with what was searched, and no entry whose behaviour exists is planned as `build`. Add `--clone <owner/repo>=<path>` for each clone read in Step 3a: the command then confirms the commit is on the default branch and each path exists at it. A warning that a repo has several validate-and-pin tasks is answered by merging them or by the `note` that says why not.
-7. **Verification plan (when `verification` is set).** `specfuse pm verification --initiative <id>` runs and prints no warning (a `per_component` key outside `involved_repos` is a correctable error).
+7. **Environment (v1.6, #224).** The same `specfuse pm evidence --initiative <id> --check` run covers it: every `qa_execution` entry, and every entry that names an `environment` or declares `preflight` checks, has `host`, `auth` and `data`, each with what is needed and whether it exists; `auth` says what the assertions need from the identity provider; a piece that does not exist has a resolution, and a `feature` resolution names a task of this graph the entry depends on; every `preflight` name is declared in `project/preflight.yml`. A warning that an entry needs a host and declares no preflight check is answered by naming one or by telling the human which check is missing.
+8. **Verification plan (when `verification` is set).** `specfuse pm verification --initiative <id>` runs and prints no warning (a `per_component` key outside `involved_repos` is a correctable error).
 
 Note on the orphan check (check 3): the failure shape is asymmetric by edit direction. Adding a task risks orphans only on the new task's own `depends_on` entries — typically under the human's immediate attention during plan editing. Removing a task risks orphans in any surviving task's `depends_on` array, which may be far from the human's focus at the moment of the edit. The same check catches both directions; the asymmetry is worth keeping in mind when reviewing a plan-review edit that removes tasks.
 
@@ -269,7 +310,7 @@ Before emitting `task_graph_drafted`, every check from step 7 must have passed w
 - The orphan-check output (the set of `TNN` references minus the set of task IDs — must be empty).
 - The assigned-repo check (every `assigned_repo` ∈ `involved_repos`).
 - The QA-pairing check.
-- The `specfuse pm evidence --check` output (exit `0`), with the `--clone` verification of every repo read in Step 3a.
+- The `specfuse pm evidence --check` output (exit `0`), with the `--clone` verification of every repo read in Step 3a; the same output lists the environment of each QA-execution and live-host entry (Step 4a).
 
 Beyond the skill's local checks, the universal checks from [`/shared/rules/verify-before-report.md`](../../../../shared/rules/verify-before-report.md) apply:
 
@@ -356,6 +397,18 @@ The API endpoint is user-observable (new HTTP response), so it gets `qa_authorin
 - `T04 qa_execution` → `acme/api-sample`.
 - `T05 qa_curation` → `acme/api-sample` (dominant-suite repo: api-sample has 2 QA tasks vs 0 for persistence).
 
+### Environment (step 4a)
+
+T04 runs the authored plan against the API. Its spec says the endpoint is called by a signed-in user and returns the tenant's widgets:
+
+- `host`: the API on the local HTTPS host. It can be started today with the repo's run script: `exists: true`.
+- `auth`: an access token for one standing test user. The assertions need only a valid token for that user; the fixtures' password grant gives one: `exists: true`.
+- `data`: one tenant with three widgets. The functional-test seed script creates it: `exists: true`.
+
+`project/preflight.yml` declares `api-up` and `test-users`; both confirm pieces T04 needs, so `preflight: [api-up, test-users]`. No other task signs in as that user, so no `resources` entry follows.
+
+Had the plan asserted that a third-party client sees a consent screen, `auth.identity_provider` would read "authorization-code grant with consent" and `exists: false`: the PM would then add the implementation task that registers such a client (and make T04 depend on it), scope the consent assertion out of the plan, or move it to a later initiative, and record which.
+
 ### Dependencies (step 5)
 
 - T01 (persistence port) → no deps. Capability chain puts it before T02.
@@ -413,6 +466,18 @@ task_graph:
     depends_on: [T01, T02, T03]
     assigned_repo: acme/api-sample
     autonomy: review
+    preflight: [api-up, test-users]
+    environment:
+      host:
+        needs: "the API on the local HTTPS host"
+        exists: true
+      auth:
+        needs: "an access token for one standing test user"
+        identity_provider: "a valid token for that user is enough; the fixtures' password grant gives one"
+        exists: true
+      data:
+        needs: "one tenant with three widgets (the functional-test seed script)"
+        exists: true
   - id: T05
     type: qa_curation
     depends_on: [T04]
@@ -447,6 +512,7 @@ The event passes `specfuse validate-event` (exit 0) and is appended to `/events/
 - It does **not** flip `state: planning` to `state: plan_review`. That is the plan-review skill, after template-coverage has also succeeded.
 - It does **not** verify the claims of an issue body. Step 3a reads the default branch to decide whether a task builds or validates; every claim a body makes about target-repo state is re-verified at issue-drafting time per [`../../issue-drafting-spec.md`](../../issue-drafting-spec.md) — the two skills have different verification windows and responsibilities.
 - It does **not** plan a build task for behaviour the default branch already has. Step 3a plans one validate-and-pin task for the repo instead.
+- It does **not** leave a QA-execution or live-host task's environment unnamed, and does not write `exists: true` for a host, a token or a data set nobody confirmed. Step 4a names each piece and resolves the missing ones.
 - It does **not** plan a regeneration that an open PR already provides. Step 6b consumes it instead.
 - It does **not** guess. Every escalation point in the procedure above is `spec_level_blocker` — the specs or routing information is insufficient, and the human (or specs agent) must resolve it before decomposition continues.
 
@@ -460,4 +526,5 @@ The event passes `specfuse validate-event` (exit 0) and is appended to `/events/
 - [`../../CLAUDE.md`](../../CLAUDE.md) — the PM role config that orchestrates this skill alongside its siblings.
 - [`../../issue-drafting-spec.md`](../../issue-drafting-spec.md) — inherited contract the downstream issue-drafting skill must honor; referenced here for the split verification windows.
 - [`/docs/default-branch-evidence.md`](../../../../docs/default-branch-evidence.md) — `main_evidence`, `specfuse pm evidence` and the "How the graph was derived" section (#223).
+- [`/docs/environment-and-preflight.md`](../../../../docs/environment-and-preflight.md) — `environment`, `preflight`, `project/preflight.yml`, `specfuse pm preflight` and the plan's `## Environment` section (#224).
 - [`/docs/orchestrator-implementation-plan.md`](../../../../docs/orchestrator-implementation-plan.md) §"Work unit 2.2 — Task decomposition skill" — the work unit that authored this skill.

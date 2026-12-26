@@ -15,8 +15,9 @@ writes `project/NEXT_STEPS.md` — the remainder of the
 specs-seam contracts the authoring kit reads, `project/specs-handoff-contract.md`
 and `project/coordination-conventions.md`, from the packaged templates under
 `paths.substrate("templates")` (#173), `project/readiness.yml`, which
-`specfuse pm readiness` reads (#213), and `project/resources.yml`, the shared execution
-resources the runner serializes features on (#209). `gh repo create` and the interactive
+`specfuse pm readiness` reads (#213), `project/resources.yml`, the shared execution
+resources the runner serializes features on (#209), and `project/preflight.yml`, the checks
+the runner and the QA dispatcher run before starting a feature that needs a host (#224). `gh repo create` and the interactive
 org/repo prompts stay out of scope (operator-run or a later flag).
 
 `init` is local-first (FEAT-2026-0001/T01): it does NOT run `git init` unless
@@ -361,6 +362,8 @@ _PROJECT_SEEDS: tuple[tuple[str, str], ...] = (
     ("readiness.yml", "readiness.yml"),
     # The shared execution resources the runner serializes features on (#209).
     ("resources.yml", "resources.yml"),
+    # The checks run before a feature that needs a host is dispatched (#224).
+    ("preflight.yml", "preflight.yml"),
 )
 
 
@@ -716,6 +719,12 @@ def build_parser() -> argparse.ArgumentParser:
         add_help=False,
     )
     subparsers.add_parser(
+        "preflight",
+        help="run the project's preflight checks (project/preflight.yml): those a feature "
+             "declares, those named, or all; exit 1 when one fails (the feature could not run)",
+        add_help=False,
+    )
+    subparsers.add_parser(
         "validate-changes",
         help="validate the event lines a branch appends and the registry frontmatter it "
              "changes, against --base (what the specfuse-validate workflow runs)",
@@ -780,6 +789,10 @@ def main(argv: list[str] | None = None) -> int:
         from specfuse.orchestrator import evidence
 
         return evidence.main([*argv[1:], *remainder])
+    if args.command == "preflight":
+        from specfuse.orchestrator import preflight
+
+        return preflight.main([*argv[1:], *remainder])
     if args.command == "validate-changes":
         from specfuse.orchestrator import validate_changes
 

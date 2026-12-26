@@ -40,6 +40,15 @@ plan's "How the graph was derived" to name each implementation feature. `--clone
 owner/repo=PATH` confirms, in a local clone, that the commit is on the default branch and
 that each path exists at it.
 
+The same command checks the environment of QA-execution and live-host features (#224,
+`specfuse.orchestrator.environment`): a `qa_execution` entry, and any entry that names an
+`environment` or declares `preflight` checks, must say what it needs from the host, the auth
+(and the identity provider) and the data setup, whether each exists today, and how the plan
+resolves a piece that does not. `--check` refuses a plan not yet approved in which one does
+not, or names a preflight check `project/preflight.yml` does not declare; `--markdown` also
+prints the plan's "Environment" section; `--from-plan` also wants that section to name each
+such feature. One command, because plan-review asks both questions at the same two points.
+
 Read only; offline (a clone is read, never fetched).
 
 Usage:
@@ -59,7 +68,7 @@ from pathlib import Path
 
 import yaml
 
-from specfuse.orchestrator import paths, status
+from specfuse.orchestrator import environment, paths, status
 
 FIELD = "main_evidence"
 EXISTS = "exists"
@@ -76,8 +85,6 @@ ENFORCED_STATES = ("planning", "plan_review")
 _COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
 _GRAPH_HEADING = re.compile(r"^##\s+(?:Task|Feature) graph\s*$", re.MULTILINE)
 _FENCE = re.compile(r"^```ya?ml\s*\n(.*?)^```\s*$", re.MULTILINE | re.DOTALL)
-_SECTION_START = re.compile(
-    rf"^(?:(?P<hashes>#{{1,6}})\s+{SECTION}\b.*|\*\*{SECTION}\.?\*\*.*)$", re.MULTILINE | re.IGNORECASE)
 _HEADING = re.compile(r"^(#{1,6})\s+\S", re.MULTILINE)
 
 
@@ -100,14 +107,15 @@ def plan_graph(plan_text: str) -> dict:
     return block
 
 
-def derivation_section(plan_text: str) -> str | None:
-    """The text of the plan's "How the graph was derived", or None when it has none.
+def plan_section(plan_text: str, title: str) -> str | None:
+    """The text of the plan section titled *title*, or None when the plan has none.
 
     A heading of any level or a bold paragraph lead (`**How the graph was derived.**`) starts
     it. It ends at the next heading of the same or a higher level (the next `##` or higher
     for the bold form).
     """
-    start = _SECTION_START.search(plan_text)
+    start = re.search(rf"^(?:(?P<hashes>#{{1,6}})\s+{re.escape(title)}\b.*$|\*\*{re.escape(title)}\.?\*\*.*$)",
+                      plan_text, re.MULTILINE | re.IGNORECASE)
     if not start:
         return None
     level = len(start.group("hashes") or "##")
@@ -115,6 +123,11 @@ def derivation_section(plan_text: str) -> str | None:
         if len(nxt.group(1)) <= level:
             return plan_text[start.start():nxt.start()]
     return plan_text[start.start():]
+
+
+def derivation_section(plan_text: str) -> str | None:
+    """The text of the plan's "How the graph was derived", or None when it has none."""
+    return plan_section(plan_text, SECTION)
 
 
 def _problems(ev) -> list[str]:
@@ -182,14 +195,18 @@ def _verify(ev: dict, clone: Path) -> tuple[list[str], list[str]]:
 
 
 def check(fm: dict, *, plan_text: str | None = None, clones: dict[str, Path] | None = None,
-          strict: bool = False) -> dict:
+          strict: bool = False, preflight_checks: set[str] | None = None) -> dict:
     """The evidence report for a registry front matter.
 
     With *plan_text*, the graph is read from the plan file's YAML block instead of the
     registry, and the plan's "How the graph was derived" must name every implementation
     feature. *clones* maps `owner/repo` to a local clone to verify against. Returns
-    `{initiative, state, enforced, ok, source, features[], findings[], warnings[]}`; `ok` is
-    False only when the check is enforced and there is a finding.
+    `{initiative, state, enforced, ok, source, features[], environment[], findings[],
+    warnings[]}`; `ok` is False only when the check is enforced and there is a finding.
+
+    `environment` has one row per QA-execution or live-host entry (#224,
+    `environment.check_graph`); *preflight_checks* are the check names
+    `project/preflight.yml` declares, compared with each entry's `preflight` (None skips it).
     """
     clones = clones or {}
     state = fm.get("state")
@@ -254,6 +271,25 @@ def check(fm: dict, *, plan_text: str | None = None, clones: dict[str, Path] | N
                             "where behaviour already exists, plan one validate-and-pin feature for "
                             "the repo, not one per surface, unless they cannot be proven together")
 
+    # The environment of QA-execution and live-host features (#224).
+    env_rows, env_findings, env_warnings = environment.check_graph(
+        graph, preflight_checks=preflight_checks)
+    for fid, message in env_findings:
+        finding(fid, message)
+    warnings.extend(env_warnings)
+    if plan_text is not None and env_rows:
+        env_section = plan_section(plan_text, environment.SECTION)
+        if env_section is None:
+            finding(None, f'the plan has no "{environment.SECTION}" section: it is where the host, '
+                          "auth and data setup of each QA-execution or live-host feature are shown "
+                          "(`specfuse pm evidence --markdown`)")
+        else:
+            for row in env_rows:
+                if not re.search(rf"\b{re.escape(row['id'])}\b", env_section):
+                    finding(row["id"], f'{row["id"]} ({row["assigned_repo"]}): the plan\'s '
+                                       f'"{environment.SECTION}" does not name {row["id"]}; show its '
+                                       "environment there (`specfuse pm evidence --markdown`)")
+
     return {
         "initiative": fm.get("correlation_id"),
         "state": state,
@@ -261,6 +297,7 @@ def check(fm: dict, *, plan_text: str | None = None, clones: dict[str, Path] | N
         "ok": not (enforced and findings),
         "source": source,
         "features": features,
+        "environment": env_rows,
         "findings": findings,
         "warnings": warnings,
     }
@@ -308,6 +345,21 @@ def render_text(report: dict) -> str:
         lines.append(f"  {f['id']} {f['assigned_repo'] or '?':28} {what}{mark}")
     if not report["features"]:
         lines.append("  no implementation feature in the graph")
+    for row in report.get("environment") or []:
+        if not row["recorded"]:
+            what = "no environment"
+        else:
+            parts = []
+            for name, piece in row["pieces"].items():
+                if piece is None:
+                    parts.append(f"{name} not recorded")
+                elif not piece["needed"]:
+                    parts.append(f"{name} not needed")
+                else:
+                    parts.append(f"{name} {'exists' if piece['exists'] else 'missing'}")
+            what = "environment: " + ", ".join(parts)
+        checks = f"; preflight: {', '.join(row['preflight'])}" if row["preflight"] else ""
+        lines.append(f"  {row['id']} {row['assigned_repo'] or '?':28} {what}{checks}")
     for w in report["warnings"]:
         lines.append(f"warning: {w}")
     if report["findings"] and not report["enforced"]:
@@ -331,8 +383,9 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="specfuse pm evidence",
         description="What each implementation feature of an initiative found on its repo's default "
-                    "branch (`main_evidence` on the graph entry). --check refuses a plan not yet "
-                    "approved in which one has none. Read only.",
+                    "branch (`main_evidence` on the graph entry), and the environment each "
+                    "QA-execution or live-host feature needs (`environment`). --check refuses a "
+                    "plan not yet approved in which one has none. Read only.",
     )
     ap.add_argument("--initiative", metavar="ID", required=True, help="INIT-YYYY-NNNN or FEAT-YYYY-NNNN")
     ap.add_argument("--check", action="store_true",
@@ -340,11 +393,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--strict", action="store_true", help="with --check: refuse whatever the state")
     ap.add_argument("--from-plan", action="store_true",
                     help="read the graph from features/<ID>-plan.md and check its "
-                         f'"{SECTION}" names each implementation feature')
+                         f'"{SECTION}" names each implementation feature and its '
+                         f'"{environment.SECTION}" each QA-execution or live-host feature')
     ap.add_argument("--clone", metavar="OWNER/REPO=PATH", action="append", default=[],
                     help="a local clone to confirm commits and paths in (repeatable; not fetched)")
     ap.add_argument("--markdown", action="store_true",
-                    help=f'print the plan\'s "{SECTION}" section and exit')
+                    help=f'print the plan\'s "{SECTION}" and "{environment.SECTION}" sections and exit')
     ap.add_argument("--json", action="store_true", help="print the report as JSON")
     ap.add_argument("--state-root", metavar="PATH", help="orchestration repo (default: discovered)")
     args = ap.parse_args(argv)
@@ -379,10 +433,15 @@ def main(argv: list[str] | None = None) -> int:
             except (ValueError, yaml.YAMLError) as exc:
                 sys.stderr.write(f"error: plan file: {exc}\n")
                 return 2
-        sys.stdout.write(render_section(source))
+        sys.stdout.write(render_section(source) + "\n" + environment.render_section(source))
         return 0
 
-    report = check(fm, plan_text=plan_text, clones=clones, strict=args.strict)
+    from specfuse.orchestrator import preflight
+
+    declared, file_problems = preflight.load_config(state_root)
+    report = check(fm, plan_text=plan_text, clones=clones, strict=args.strict,
+                   preflight_checks=set(declared))
+    report["warnings"].extend(file_problems)
     if args.json:
         sys.stdout.write(json.dumps(report, indent=2) + "\n")
     else:

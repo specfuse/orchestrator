@@ -1,0 +1,60 @@
+# Preflight checks
+#
+# Seeded by `specfuse pm init` (or `specfuse pm upgrade`, when absent) from the orchestrator's
+# template `shared/templates/preflight.yml` (template version 1). This file is yours once
+# written: `upgrade` never overwrites it.
+#
+# A preflight check is a command that says, in seconds, whether something a run depends on is
+# there: the local host answers, the HTTPS development certificate has not expired, the
+# standing test users can still sign in, the seeded data is present. A registry entry names
+# the checks it needs:
+#
+#   feature_graph:
+#     - id: F05
+#       type: qa_execution
+#       ...
+#       preflight: [dev-cert, test-users]
+#
+# `specfuse runner` (before it runs a feature's loop) and the QA dispatcher (before it starts a
+# QA session) run the feature's checks. When one fails, the feature is NOT started: the driver
+# prints the check's name and output and records the feature as "could not run". That is not a
+# failed QA run and not a failed attempt: nothing was tested. Fix what the check names, confirm
+# with `specfuse pm preflight --initiative <INIT> --feature <FNN>`, and run the driver again.
+#
+# Each check, keyed by a kebab-case name:
+#
+#   command          required. A shell command (`sh -c`), run from this repo's root with the
+#                    environment of whoever runs the driver, standard input closed.
+#   expected_exit    optional, default 0. The exit code that means "passed".
+#   timeout_seconds  optional, default 60, at most 900. Running past it is a failure.
+#   description      optional. What the check confirms, one line.
+#
+# A check that cannot start, times out, or is named by a feature but not declared here has
+# failed, and stops the dispatch.
+#
+# SECRETS. The command's output is printed by the driver and kept in the "could not run"
+# record. A check must not echo a secret: no `set -x`, no `curl -v` with an authorization
+# header, no printing of a token or password it read or fetched. Read credentials from the
+# environment or a credential store, test them, and print only the verdict. The orchestrator
+# never prints environment values itself.
+#
+# Keep checks fast and free of side effects: they run before every dispatch that names them.
+#
+# Example:
+#
+#   checks:
+#     api-up:
+#       description: The local API answers its health endpoint.
+#       command: "curl -fsS -o /dev/null https://localhost:8443/health"
+#       timeout_seconds: 15
+#     dev-cert:
+#       description: The local HTTPS development certificate is valid for another day.
+#       command: "openssl x509 -checkend 86400 -noout -in certs/dev.pem"
+#     test-users:
+#       description: The standing test users can obtain a token.
+#       command: "scripts/check-test-users.sh"
+#
+# TODO(project): declare the checks your QA and live-host features need, or leave this empty
+# when none of them needs a running host.
+
+checks: {}

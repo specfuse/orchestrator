@@ -34,6 +34,13 @@ feature_graph:
 them during decomposition when the inputs say a feature needs one, and the human adds or
 corrects them during plan review (`feature-frontmatter.schema.json`, `$defs.task.resources`).
 
+**Features that share standing users get the same entry.** Two features that sign in as the
+same standing test users (or use the same tenant or seeded records) break each other's
+tokens and data when they run together. Give both the same `resources` entry, `exclusive`
+(`e2e-users` above): that is the whole mechanism. The PM adds it at decomposition when two
+entries' `environment.auth` names the same users (#224,
+[`environment-and-preflight.md`](environment-and-preflight.md)).
+
 **Per project**, in `project/resources.yml`, seeded by `specfuse pm init` (and by
 `specfuse pm upgrade` when missing) from `shared/templates/resources.yml`:
 
@@ -115,7 +122,9 @@ outside the orchestrator. The guard therefore sits at that single dispatch point
 the loop runs, and protects across runners and against external holders. The poller only
 adopts features into their component repos (it starts nothing), so it has no guard. The QA
 dispatcher, which does start sessions, applies the same guard to QA features that name
-resources.
+resources. Both drivers then run the feature's preflight checks, with its resources claimed,
+and release them when a check fails
+([`environment-and-preflight.md`](environment-and-preflight.md)).
 
 When a feature is blocked:
 

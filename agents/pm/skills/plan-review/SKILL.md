@@ -1,4 +1,4 @@
-# PM agent — plan-review UX skill (v1.4)
+# PM agent — plan-review UX skill (v1.5)
 
 ## Purpose
 
@@ -52,7 +52,7 @@ Out of scope (and therefore not touched by this skill):
 
 ## Plan-file format
 
-The plan-review file has four parts, in order: a YAML frontmatter header, a `## How the graph was derived` section showing the default-branch evidence of each implementation task (v1.4, #223; see §"How the graph was derived"), one canonical `## Task graph` fenced YAML block (the source of truth for structural fields), and one `### Task TNN` prose section per task (the source of truth for work unit prompt drafts).
+The plan-review file has five parts, in order: a YAML frontmatter header, a `## How the graph was derived` section showing the default-branch evidence of each implementation task (v1.4, #223; see §"How the graph was derived"), a `## Environment` section showing what each QA-execution or live-host task needs running and whether it exists today (v1.5, #224; see §"Environment"), one canonical `## Task graph` fenced YAML block (the source of truth for structural fields), and one `### Task TNN` prose section per task (the source of truth for work unit prompt drafts).
 
 ```markdown
 ---
@@ -69,6 +69,15 @@ plan_pass: 1
 <the output of `specfuse pm evidence --markdown`: one line per implementation task>
 
 - **T01** (`owner/repo-a`, build): not found on main at `4d7f0c3`; searched: git grep -i 'WidgetExport' 4d7f0c3 -- src.
+
+## Environment
+
+<the second section `specfuse pm evidence --markdown` prints: one entry per QA-execution or live-host task>
+
+- **T03** (`owner/repo-a`, qa_execution; preflight: api-up):
+  - host: the API on the local HTTPS host — exists today.
+  - auth: not needed.
+  - data: three widgets with tags (the functional-test seed script) — exists today.
 
 ## Task graph
 
@@ -96,6 +105,11 @@ task_graph:
     depends_on: [T01, T02]
     assigned_repo: owner/repo-a
     autonomy: review
+    preflight: [api-up]
+    environment:
+      host: {needs: "the API on the local HTTPS host", exists: true}
+      auth: {needs: none}
+      data: {needs: "three widgets with tags (the functional-test seed script)", exists: true}
 ```
 
 ## Task T01 — implementation, owner/repo-a
@@ -123,7 +137,7 @@ work-unit-issue.md-compliant body.>
 
 The file has two kinds of editable content, with a clear split:
 
-- **Structural edits** — changes inside the single fenced YAML block under `## Task graph`: task additions, task removals, `assigned_repo` changes, `depends_on` changes, `required_templates` changes, `resources` changes, `involved_repos` changes, `autonomy_default` changes, `verification` changes. These are the fields the feature-frontmatter schema governs. **Structural edits trigger Phase B re-ingest.**
+- **Structural edits** — changes inside the single fenced YAML block under `## Task graph`: task additions, task removals, `assigned_repo` changes, `depends_on` changes, `required_templates` changes, `resources` changes, `environment` and `preflight` changes, `involved_repos` changes, `autonomy_default` changes, `verification` changes. These are the fields the feature-frontmatter schema governs. **Structural edits trigger Phase B re-ingest.**
 - **Prose edits** — drafting or revising the text of `### Work unit prompt` sections. Free-form; the schema does not constrain them. They live in the plan file only and are consumed by [`../issue-drafting/SKILL.md`](../issue-drafting/SKILL.md) (WU 2.4) at drafting time. **Prose edits are the primary human authoring task during `plan_review` and do not trigger Phase B re-ingest in a structural-validation sense.** (A Phase B re-invocation on an unchanged YAML block — prose-only edit — still runs the full read-parse-validate cycle and the template-coverage re-chain per §"Template-coverage re-chain"; this is acceptable and by design.)
 
 When WU 2.7's acceptance criterion says "no edits during plan review", it means **no structural edits** — no YAML-block changes — during that particular happy-path walkthrough. It does not mean prompt prose must remain empty; drafting work unit prompts is expected at this stage.
@@ -149,6 +163,21 @@ The plan shows that record in its `## How the graph was derived` section, before
 - **Plans approved before v1.4 are not refused.** The check is enforced while the registry state is `planning` or `plan_review`; on a later state it reports the entries without evidence and exits `0`. When such an initiative is re-decomposed, the new pass records evidence for every implementation task as usual. `--strict` enforces whatever the state.
 
 A legacy plan may carry the section as a bold paragraph lead (`**How the graph was derived.**`) instead of a heading; the check reads both.
+
+### Environment (v1.5; #224)
+
+[`task-decomposition`](../task-decomposition/SKILL.md) Step 4a names, on every `qa_execution` entry and on any other entry whose acceptance needs a running host, the `environment` the task needs: the `host`, the `auth` (with `identity_provider`: what the assertions need from the identity provider, such as the grant type or a consent grant) and the `data` setup, each with whether it exists today and, when it does not, a `resolution` (a task of this graph builds it, the plan is scoped to what exists, or the assertions that need it were moved). The entry's `preflight` names the checks of `project/preflight.yml` that `specfuse runner` and the QA dispatcher run before starting it.
+
+The plan shows that record in its `## Environment` section, after `## How the graph was derived` and before the graph, so the human approving the plan sees, before any implementation task is dispatched, whether the QA run at the end of the graph has something to run against:
+
+- **The section is written from the fields**, by the same `specfuse pm evidence --initiative <correlation_id> --markdown` call that writes "How the graph was derived" (it prints both sections, in this order); do not write the lines by hand. Prose the PM adds (a check the project should declare, a piece the human should confirm) goes under the generated lines, in the same section.
+- **The fields are canonical, the section is their rendering.** A human who adds a `qa_execution` task, or changes what one needs, edits `environment` and `preflight` in the YAML block (a structural edit) and names the task in the section.
+- **A plan whose `qa_execution` task has no environment is refused, and so is one with a piece that does not exist and has no resolution**: Phase A does not emit it and Phase B does not re-ingest it. The check is the same `specfuse pm evidence --check`; it names the task, its repo and the piece. It also refuses an environment without all three pieces, an `auth` piece that does not say what is needed from the identity provider, a `feature` resolution naming a task that is not in the graph or that the entry does not depend on, and a `preflight` name `project/preflight.yml` does not declare.
+- **A task that needs a host and names no preflight check is a warning**, shown to the human: nothing would confirm the host before the task is dispatched.
+- **Plans approved before v1.5 are not refused**, as for default-branch evidence: the check is enforced while the registry state is `planning` or `plan_review`.
+- **Tasks that share standing users are serialized by `resources`** (#209): when two entries' `auth` names the same standing test users, both carry the same `resources` entry, `exclusive`. A plan where they do not is corrected in the YAML block before approval; point it out to the human.
+
+A plan with no QA-execution or live-host task still carries the section; it says that no task needs a running host.
 
 ### Progress log and amended briefs
 
@@ -187,11 +216,12 @@ The skill confirms, by direct read:
 ### Procedure
 
 1. State intent per [`verify-before-report.md`](../../../../shared/rules/verify-before-report.md) §1: "I will emit the plan-review file for `<correlation_id>`."
-2. **Refuse a plan without default-branch evidence (v1.4; #223).** Run `specfuse pm evidence --initiative <correlation_id> --check`, with `--clone <owner/repo>=<path>` for every component clone at hand. On a non-zero exit, **stop: write no plan file, flip no state, emit no `plan_ready`.** Each error names an implementation task and its repo (no `main_evidence`, evidence without a path or a searched statement, a commit or path the clone does not have, behaviour that exists planned as `build`). Return to [`task-decomposition`](../task-decomposition/SKILL.md) Step 3a for the named tasks, then run Phase A again. Never fill in `main_evidence` here to get past the check: evidence is what a search of the default branch returned, and Phase A runs none.
+2. **Refuse a plan without default-branch evidence (v1.4; #223) or without a named environment (v1.5; #224).** Run `specfuse pm evidence --initiative <correlation_id> --check`, with `--clone <owner/repo>=<path>` for every component clone at hand. On a non-zero exit, **stop: write no plan file, flip no state, emit no `plan_ready`.** Each error names an implementation task and its repo (no `main_evidence`, evidence without a path or a searched statement, a commit or path the clone does not have, behaviour that exists planned as `build`), or a QA-execution or live-host task and its repo (no `environment`, a piece not named, a piece that does not exist with no resolution, a preflight check `project/preflight.yml` does not declare). Return to [`task-decomposition`](../task-decomposition/SKILL.md) Step 3a for the named implementation tasks and Step 4a for the named QA-execution and live-host tasks, then run Phase A again. Never write `exists: true` or a resolution here to get past the check. Never fill in `main_evidence` here to get past the check: evidence is what a search of the default branch returned, and Phase A runs none.
 3. Construct the plan-file content:
    - Frontmatter `feature_correlation_id: <id>`, `plan_pass: <n>` (1 for initial emission, else the previous pass + 1).
    - The `## How the graph was derived` section: the output of `specfuse pm evidence --initiative <correlation_id> --markdown`, placed before `## Task graph` (§"How the graph was derived"). On emission pass ≥ 2, regenerate the generated lines and keep the prose the previous plan file had under them.
-   - Copy `involved_repos`, `autonomy_default`, `verification` (when the registry sets it), and `task_graph` (or `feature_graph`) verbatim into the `## Task graph` YAML block. Per-entry `resources` and `main_evidence` ride inside the graph entries.
+   - The `## Environment` section: the second section the same `--markdown` call prints, placed after "How the graph was derived" and before `## Task graph` (§"Environment"). Same rule on emission pass ≥ 2.
+   - Copy `involved_repos`, `autonomy_default`, `verification` (when the registry sets it), and `task_graph` (or `feature_graph`) verbatim into the `## Task graph` YAML block. Per-entry `resources`, `main_evidence`, `environment` and `preflight` ride inside the graph entries.
    - Generate a `### Task TNN — <type>, <assigned_repo>` section per task, in `task_graph` order. The `### Work unit prompt` subsection starts with a placeholder line (`<draft the work unit prompt for this task>`) on initial emission. On emission pass ≥ 2, preserve any existing prose from the previous plan file for tasks whose `id` is unchanged — re-emission is about structural refresh, not prose reset.
    - On emission pass ≥ 2, carry an existing progress log (§"Progress log and amended briefs") over verbatim as the file's last section.
    - **Close verification and resources (v1.3; #211, #209).** Under each implementation entry's heading, before `### Work unit prompt`, add two informational lines: `**Close verification:**` with the entry's `close` and `reason` from `specfuse pm verification --initiative <correlation_id> --json` (`full`: its close runs the full suite; `area`: the gate's tests plus the nearby functional areas), and `**Resources:**` with the entry's `resources` (or `none`). When the graph has `contenders` in `specfuse.orchestrator.resources.assess` (two entries needing one resource, one side exclusive, with no `depends_on` path between them), say so in the plan's opening paragraph: the runner will serialize them at run time; a `depends_on` edge makes the order explicit. Like heading lines, these are regenerated on Phase A emission only and are not machine-read.
@@ -244,6 +274,7 @@ Invoked each time the human edits the plan file. The trigger-detection mechanism
    - **Assigned-repo sanity**: every task's `assigned_repo` ∈ `involved_repos`.
    - **Task-ID uniqueness**: no duplicate `id`.
    - **Default-branch evidence (v1.4; #223)**: `specfuse pm evidence --initiative <correlation_id> --check --from-plan` exits `0`. It reads the graph from the plan file's YAML block, so an implementation task the human added or retargeted without `main_evidence`, or one the plan's "How the graph was derived" does not name, fails here and is named in the error. Not applied retroactively: once the plan is approved (a state after `plan_review`), the command reports and exits `0`.
+   - **Environment (v1.5; #224)**: the same `--check --from-plan` run. A `qa_execution` task the human added without `environment`, a piece changed to `exists: false` with no resolution, or a QA-execution or live-host task the plan's "Environment" section does not name, fails here and is named in the error.
    - **Correlation-ID immutability**: the plan file's YAML block must not attempt to change the feature correlation ID (step 5 already enforces this, but check explicitly for the case where someone adds a `correlation_id` field inside the YAML block).
    Any failure → escalate `spec_level_blocker`.
 8. Write the validated object to `/features/<correlation_id>.md` frontmatter. Preserve the prose body unchanged.
@@ -335,7 +366,7 @@ Before the human signals approval (step 5 of §"Human-authoring steps during `pl
 
 Before returning from Phase A:
 
-- `specfuse pm evidence --initiative <correlation_id> --check` exited `0` before anything was written, and `--check --from-plan` exits `0` on the written file (v1.4, #223).
+- `specfuse pm evidence --initiative <correlation_id> --check` exited `0` before anything was written, and `--check --from-plan` exits `0` on the written file (v1.4, #223): this covers the default-branch evidence of every implementation task and the environment of every QA-execution and live-host task (v1.5, #224).
 - The plan file exists at the declared path.
 - The YAML block inside the plan file parses and matches the source frontmatter.
 - The feature frontmatter's `state` is `plan_review`.
@@ -350,7 +381,7 @@ Before returning from Phase B (success — full pass):
 - No orphan `TNN` references.
 - Every `assigned_repo` ∈ `involved_repos`.
 - No duplicate task IDs.
-- `specfuse pm evidence --check --from-plan` exits `0`: every implementation task has default-branch evidence and is named in "How the graph was derived".
+- `specfuse pm evidence --check --from-plan` exits `0`: every implementation task has default-branch evidence and is named in "How the graph was derived", and every QA-execution and live-host task has its environment, with no unresolved missing piece, and is named in "Environment".
 - The feature file's prose body is byte-identical to its pre-ingest content. The skill touches the frontmatter only.
 - The template-coverage re-chain (§"Template-coverage re-chain") ran against the post-edit graph and passed.
 - A `template_coverage_checked` event passed `specfuse validate-event` (top-level + per-type payload schema) with exit 0, was appended to the event log, and was re-read.
@@ -401,12 +432,17 @@ task_graph:
     type: qa_execution
     depends_on: [T01, T02]
     assigned_repo: acme/api-sample
+    preflight: [api-up]
+    environment:
+      host: {needs: "the API on the local HTTPS host", exists: true}
+      auth: {needs: none}
+      data: {needs: "three widgets with tags (the functional-test seed script)", exists: true}
 ---
 ```
 
 ### Phase A — emission
 
-`specfuse pm evidence --initiative FEAT-2026-0051 --check` exits `0`: T01, the only implementation task, carries `main_evidence`. Had it carried none, the command would exit `1` with `error: T01 (acme/api-sample): implementation feature has no evidence from the default branch of acme/api-sample. …` and Phase A would stop here, with no plan file, no state flip and no `plan_ready`.
+`specfuse pm evidence --initiative FEAT-2026-0051 --check` exits `0`: T01, the only implementation task, carries `main_evidence`, and T03, the `qa_execution` task, carries its `environment` (a host and seeded data that exist today, no auth) and names the `api-up` check `project/preflight.yml` declares. Had T03 carried no `environment`, the command would exit `1` with `error: T03 (acme/api-sample): no `environment` on the entry …`. Had it carried none, the command would exit `1` with `error: T01 (acme/api-sample): implementation feature has no evidence from the default branch of acme/api-sample. …` and Phase A would stop here, with no plan file, no state flip and no `plan_ready`.
 
 The skill writes `/features/FEAT-2026-0051-plan.md`:
 
@@ -429,6 +465,15 @@ line is regenerated on every round-trip; edits to it are ignored.
 Each implementation feature was checked against its repo's default branch before it was planned (#223). Where the behaviour is already there, the feature validates and pins it instead of building it.
 
 - **T01** (`acme/api-sample`, build): not found on main at `4d7f0c3`; searched: git grep -n -i 'SearchByTag' 4d7f0c3 -- src.
+
+## Environment
+
+What each QA-execution or live-host feature needs running, and whether it exists today (#224). A piece that does not exist names the feature that builds it, or how the plan was scoped or the assertions moved.
+
+- **T03** (`acme/api-sample`, qa_execution; preflight: api-up):
+  - host: the API on the local HTTPS host — exists today.
+  - auth: not needed.
+  - data: three widgets with tags (the functional-test seed script) — exists today.
 
 ## Task graph
 
@@ -454,6 +499,11 @@ task_graph:
     type: qa_execution
     depends_on: [T01, T02]
     assigned_repo: acme/api-sample
+    preflight: [api-up]
+    environment:
+      host: {needs: "the API on the local HTTPS host", exists: true}
+      auth: {needs: none}
+      data: {needs: "three widgets with tags (the functional-test seed script)", exists: true}
 ```
 
 ## Task T01 — implementation, acme/api-sample
@@ -507,6 +557,13 @@ The human edits the plan file:
 
 - **T01** (`acme/persistence-sample`, build): not found on main at `9c1e2ab`; searched: git grep -n -i 'SearchByTag' 9c1e2ab -- src.
 
+## Environment
+
+- **T03** (`acme/api-sample`, qa_execution; preflight: api-up):
+  - host: the API on the local HTTPS host — exists today.
+  - auth: not needed.
+  - data: three widgets with tags (the functional-test seed script) — exists today.
+
 ## Task graph
 
 ```yaml
@@ -532,6 +589,11 @@ task_graph:
     type: qa_execution
     depends_on: [T01, T02]
     assigned_repo: acme/api-sample
+    preflight: [api-up]
+    environment:
+      host: {needs: "the API on the local HTTPS host", exists: true}
+      auth: {needs: none}
+      data: {needs: "three widgets with tags (the functional-test seed script)", exists: true}
 ```
 
 ## Task T01 — implementation, acme/api-sample
@@ -592,13 +654,18 @@ The skill, invoked by whatever external trigger detected the edit:
        type: qa_execution
        depends_on: [T01, T02]
        assigned_repo: acme/api-sample
+       preflight: [api-up]
+       environment:
+         host: {needs: "the API on the local HTTPS host", exists: true}
+         auth: {needs: none}
+         data: {needs: "three widgets with tags (the functional-test seed script)", exists: true}
    ```
 4. Schema validation: passes. ✓
 5. Cycle check: `T01 → T02 → T03`, topologically sorted. ✓
 6. Orphan check: `{T01, T02}` ⊆ `{T01, T02, T03}`. ✓
 7. Assigned-repo sanity: `{persistence-sample, api-sample, api-sample}` ⊆ `{api-sample, persistence-sample}`. ✓
 8. Task-ID uniqueness: `{T01, T02, T03}` all distinct. ✓
-9. Default-branch evidence: `specfuse pm evidence --initiative FEAT-2026-0051 --check --from-plan` exits `0`; T01 has `main_evidence` and is named in "How the graph was derived". ✓ (Had the human retargeted T01 and deleted its evidence, this is where re-ingest would stop, naming T01.)
+9. Default-branch evidence: `specfuse pm evidence --initiative FEAT-2026-0051 --check --from-plan` exits `0`; T01 has `main_evidence` and is named in "How the graph was derived"; T03 has its `environment` and is named in "Environment". ✓ (Had the human retargeted T01 and deleted its evidence, this is where re-ingest would stop, naming T01.)
 10. Writes the frontmatter.
 11. Re-reads; confirms.
 12. **No event emitted.** Re-ingest is silent.
@@ -631,6 +698,11 @@ task_graph:
     type: qa_execution
     depends_on: [T01, T02]
     assigned_repo: acme/api-sample
+    preflight: [api-up]
+    environment:
+      host: {needs: "the API on the local HTTPS host", exists: true}
+      auth: {needs: none}
+      data: {needs: "three widgets with tags (the functional-test seed script)", exists: true}
 ---
 ```
 
@@ -649,6 +721,7 @@ The human, satisfied, signals approval — e.g. by writing `/inbox/plan-approved
 - It does **not** emit a `plan_reingested` event on re-ingest. Git history is the primary audit surface for per-edit changes; the `template_coverage_checked` event emitted by the re-chain (§"Template-coverage re-chain") provides the machine-readable signal that re-ingest succeeded and coverage held.
 - It does **not** re-apply task-decomposition heuristics (QA pairing, target-repo inference rules, autonomy override rules) on re-ingest. The human is the authority during `plan_review`; the skill validates structural integrity only.
 - It does **not** search a component repo, and does not write `main_evidence`. It shows the evidence task-decomposition recorded and refuses a plan that lacks it (#223).
+- It does **not** decide whether a host, a token or a data set exists, and does not run a preflight check. It shows the environment task-decomposition recorded and refuses a plan that lacks it (#224); the checks run at dispatch.
 - It does **not** draft GitHub issue bodies. That is [`../issue-drafting/SKILL.md`](../issue-drafting/SKILL.md) (WU 2.4), invoked after `plan_approved` and the state flip to `generating`.
 
 ## References
@@ -662,6 +735,7 @@ The human, satisfied, signals approval — e.g. by writing `/inbox/plan-approved
 - [`/shared/rules/escalation-protocol.md`](../../../../shared/rules/escalation-protocol.md) — inbox conventions for human signaling, relied on by the suggested `plan_approved` mechanism.
 - [`../task-decomposition/SKILL.md`](../task-decomposition/SKILL.md) — the upstream skill whose output this one materializes for review.
 - [`/docs/default-branch-evidence.md`](../../../../docs/default-branch-evidence.md) — `main_evidence`, `specfuse pm evidence` and the "How the graph was derived" section (#223).
+- [`/docs/environment-and-preflight.md`](../../../../docs/environment-and-preflight.md) — `environment`, `preflight`, `project/preflight.yml`, `specfuse pm preflight` and the `## Environment` section (#224).
 - [`../template-coverage-check/SKILL.md`](../template-coverage-check/SKILL.md) — the sibling skill Phase B chains to after every successful structural validation; see §"Template-coverage re-chain" for the full chaining contract including escalation paths.
 - [`/shared/schemas/events/template_coverage_checked.schema.json`](../../../../shared/schemas/events/template_coverage_checked.schema.json) — per-type payload schema for the `template_coverage_checked` event emitted by the re-chain.
 - [`../issue-drafting/SKILL.md`](../issue-drafting/SKILL.md) — the downstream skill that consumes the approved plan (WU 2.4).
