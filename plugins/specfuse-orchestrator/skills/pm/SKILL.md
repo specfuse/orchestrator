@@ -9,7 +9,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -->
 
 Converted from the orchestrator repo's PM role (`agents/pm/CLAUDE.md`, role
-config v1.11.0); preserves that role's behavior for human-driven, conversational
+config v1.12.0); preserves that role's behavior for human-driven, conversational
 invocation as a plugin skill. Read-and-act router: the human asks in natural
 language, this skill loads the PM role and routes to the right sub-behavior.
 
@@ -88,8 +88,14 @@ status question, or trigger one of the PM role's owned transitions.
      gap. Never infer a verdict the event does not carry.
    - **Close**: when the last feature reaches `done` (via the merge watcher, or
      the human's closure of a feature with no PR to watch),
-     run the brief cross-component retro, append genuinely cross-component
-     lessons to root `LEARNINGS.md`, then `in_progress -> done`.
+     run `specfuse pm learnings --repo <clone> [--repo <clone> ...]` over local
+     clones of the involved component repos (read only; `docs/learnings.md`) and
+     bring its report to the brief cross-component retro: lessons recorded in two
+     or more repos, failures that recurred in a repo after another had recorded
+     the lesson, and a proposed destination for each (root `LEARNINGS.md`, a
+     `shared/rules/` rule proposed to the human, or an upstream issue for a lint
+     or driver change). Read each cluster, decide, append genuinely
+     cross-component lessons to root `LEARNINGS.md`, then `in_progress -> done`.
    - **Record a status change**: `specfuse pm update` rewrites the registry's
      `next_step`, appends the plan's progress line, adds decisions and re-renders their
      page, validates it all, and commits once (`docs/pm-update.md`).

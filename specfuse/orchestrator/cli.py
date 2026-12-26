@@ -670,6 +670,13 @@ def build_parser() -> argparse.ArgumentParser:
         add_help=False,
     )
     subparsers.add_parser(
+        "learnings",
+        help="lessons that recur across component repos' loop LEARNINGS.md, failures that "
+             "recurred after another repo recorded the lesson, and where to promote each "
+             "(read only, local clones; docs/learnings.md)",
+        add_help=False,
+    )
+    subparsers.add_parser(
         "readiness",
         help="delivery readiness of an initiative before it is picked or planned: "
              "toolchain, concurrent work, blockers, resources, human load, spec readiness "
@@ -745,6 +752,10 @@ def main(argv: list[str] | None = None) -> int:
         from specfuse.orchestrator import drift
 
         return drift.main([*argv[1:], *remainder])
+    if args.command == "learnings":
+        from specfuse.orchestrator import learnings
+
+        return learnings.main([*argv[1:], *remainder])
     if args.command == "readiness":
         from specfuse.orchestrator import readiness
 
