@@ -17,7 +17,8 @@ Usage:
     specfuse pm status --json                  # the same, as JSON
     specfuse pm status --initiative INIT-2026-0036
     specfuse pm status --all                   # include done / abandoned initiatives
-    specfuse pm status --github                # also read live labels from GitHub
+    specfuse pm status --github                # also read live labels from GitHub and
+                                               # evaluate next_step.blocked_by (#206)
     specfuse pm status --feature-table         # the generated feature-states tables (#156)
 """
 
@@ -32,7 +33,7 @@ from pathlib import Path
 
 import yaml
 
-from specfuse.orchestrator import decisions, locate, paths
+from specfuse.orchestrator import blockers, decisions, herdr, locate, paths
 
 SCHEMA_VERSION = 1
 TERMINAL_STATES = {"done", "abandoned"}
@@ -222,11 +223,22 @@ def _github_labels(fm: dict, path: Path) -> dict[str, dict]:
             for fid, f in init.features.items()}
 
 
+def blocker_views(next_step: dict | None, *, github: bool = False,
+                  run: blockers.Gh | None = None) -> list[dict]:
+    """`next_step.blocked_by` as the JSON contract shows it (#206): declared only
+    (`status: unchecked`) offline; evaluated through `gh` with *github*."""
+    declared = (next_step or {}).get("blocked_by") or []
+    if not github:
+        return [blockers.declared(b) for b in declared]
+    return blockers.evaluate(declared, run or blockers.gh)
+
+
 def initiative_view(path: Path, state_root: Path, repos_root: Path, *,
                     github: bool = False, escalations: list[dict] | None = None,
                     live: dict[str, dict] | None = None) -> dict:
     """One initiative's view. *live* (`{fid: {"state", "issue"}}`) overlays labels already
-    read from GitHub, as the poller has them; *github* reads them here instead."""
+    read from GitHub, as the poller has them; *github* reads them here instead, and evaluates
+    the step's external blockers."""
     fm, body = read_registry(path)
     init_id = fm["correlation_id"]
     events = read_events(state_root, init_id)
@@ -263,6 +275,7 @@ def initiative_view(path: Path, state_root: Path, repos_root: Path, *,
         "state": state,
         "state_since": state_since(events, init_id, state),
         "next_step": _jsonable(fm.get("next_step")),
+        "blockers": blocker_views(fm.get("next_step"), github=github),
         "features": features,
         "decisions": decisions.summary(state_root, init_id),
         "escalations": [e for e in (escalations or [])
@@ -359,9 +372,12 @@ def render_text(status: dict) -> str:
         step = init["next_step"]
         if step:
             lines.append(f"  next: {step.get('summary')} (owner: {step.get('owner')})")
-            for item in step.get("needs_human") or []:
+            for item in herdr.owed(step):
                 do = f" — do: {item['do']}" if item.get("do") else ""
                 lines.append(f"  needs you [{item.get('level')}] {item.get('what')}{do}")
+        for b in init.get("blockers") or []:
+            detail = f" — {b['detail']}" if b.get("detail") else ""
+            lines.append(f"  blocked by {blockers.describe(b)}: {b['status']}{detail}")
         for f in init["features"]:
             label = f["label"]["state"] if f["label"] else "?"
             deps = ",".join(f["depends_on"]) or "-"
@@ -397,7 +413,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--initiative", metavar="ID", help="only this initiative (INIT-YYYY-NNNN)")
     ap.add_argument("--all", action="store_true", help="include done and abandoned initiatives")
     ap.add_argument("--github", action="store_true",
-                    help="also read live feature labels and issues from GitHub (network)")
+                    help="also read live feature labels and issues from GitHub, and evaluate "
+                         "the next step's external blockers (network)")
     ap.add_argument("--feature-table", action="store_true",
                     help="print each initiative's generated feature-states table (markdown)")
     ap.add_argument("--state-root", metavar="PATH", help="orchestration repo (default: discovered)")

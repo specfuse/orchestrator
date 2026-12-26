@@ -146,16 +146,60 @@ def _is_mint_echo(err, validator: Draft202012Validator, frontmatter: dict) -> bo
     return set(frontmatter) <= declared
 
 
+# What a typed external blocker's kind allows (#206), for an error a person can act on: the
+# schema's own if/then message ("'closed' was expected") does not say why.
+BLOCKER_RULE = ("`issue` takes `until: closed` and a ref `owner/repo#N`; `pr` takes `until: merged` "
+                "or `closed` and a ref `owner/repo#N`; `release` takes `until: published` and a ref "
+                "`owner/repo@<version or glob>`")
+_BLOCKER_LISTS = ("blocked_by", "blocked_by_cleared")
+
+
+def _message(err, frontmatter: dict) -> str:
+    """*err*'s message, made specific for a blocker whose `until` or `ref` does not fit its kind."""
+    path = list(err.absolute_path)
+    if (len(path) == 4 and path[0] == "next_step" and path[1] in _BLOCKER_LISTS
+            and path[3] in ("until", "ref") and "then" in err.schema_path):
+        try:
+            kind = frontmatter["next_step"][path[1]][path[2]]["kind"]
+        except (KeyError, IndexError, TypeError):
+            return err.message
+        return f"{path[3]} {err.instance!r} does not fit kind `{kind}`: {BLOCKER_RULE}"
+    return err.message
+
+
 def errors_for(validator: Draft202012Validator, frontmatter: dict, source: str) -> list[str]:
-    """Error strings for *frontmatter*, sorted by path; empty means it validated."""
+    """Error strings for *frontmatter*, sorted by path; empty means it validated. Also the
+    rules the schema cannot state: `needs_human` ids unique across the step's lists (#212)."""
     errors = sorted(
         validator.iter_errors(frontmatter), key=lambda e: list(e.absolute_path)
     )
     return [
-        f"{source} at {'/'.join(str(p) for p in err.absolute_path) or '(root)'}: {err.message}"
+        f"{source} at {'/'.join(str(p) for p in err.absolute_path) or '(root)'}: "
+        f"{_message(err, frontmatter)}"
         for err in errors
         if not _is_mint_echo(err, validator, frontmatter)
-    ]
+    ] + needs_human_id_errors(frontmatter, source)
+
+
+def needs_human_id_errors(frontmatter: dict, source: str) -> list[str]:
+    """Errors for a `needs_human` id used twice across `needs_human` and `needs_human_answered`:
+    a reference `<INIT>#needs_human/<id>` must name one answer (#212)."""
+    step = frontmatter.get("next_step") if isinstance(frontmatter, dict) else None
+    if not isinstance(step, dict):
+        return []
+    seen: set[str] = set()
+    errors = []
+    for key in ("needs_human", "needs_human_answered"):
+        items = step.get(key)
+        for i, item in enumerate(items if isinstance(items, list) else []):
+            nid = item.get("id") if isinstance(item, dict) else None
+            if not isinstance(nid, str):
+                continue
+            if nid in seen:
+                errors.append(f"{source} at next_step/{key}/{i}/id: id {nid!r} is used more than "
+                              "once across needs_human and needs_human_answered")
+            seen.add(nid)
+    return errors
 
 
 # Project-defined vocabularies. Core's mint schema fixes the shape of `track` (#132,
@@ -264,20 +308,33 @@ def membership_findings(frontmatter: dict, source: str, repo: Path | None) -> tu
 
 
 def needs_human_findings(frontmatter: dict, source: str) -> list[str]:
-    """Warnings for a `next_step` a person owns that does not say, in structure, what they owe.
+    """Warnings for a `next_step` a person owns that does not say, in structure, what they owe,
+    and for an answered item still listed as owed (#212).
 
-    `owner: human` with no `needs_human` leaves coordinators parsing prose. A warning for
-    now, so registries written before the field existed keep validating; it becomes an
+    `owner: human` with no owed `needs_human` item leaves coordinators parsing prose. A warning
+    for now, so registries written before the field existed keep validating; it becomes an
     error once they are backfilled.
     """
     step = frontmatter.get("next_step")
-    if not isinstance(step, dict) or step.get("owner") != "human" or step.get("needs_human"):
+    if not isinstance(step, dict):
         return []
-    return [
-        f"{source}: next_step.owner is `human` but next_step.needs_human is missing — "
-        "add `needs_human: [{what, do, level: stops|call, since}]` so coordinators "
-        "need not parse summary/blocking_on (will become an error in a later release)"
-    ]
+    warnings = []
+    needs = step.get("needs_human") if isinstance(step.get("needs_human"), list) else []
+    owed = [item for item in needs if isinstance(item, dict) and not item.get("answer")]
+    if step.get("owner") == "human" and not owed:
+        warnings.append(
+            f"{source}: next_step.owner is `human` but next_step.needs_human is missing — "
+            "add `needs_human: [{what, do, level: stops|call, since}]` so coordinators "
+            "need not parse summary/blocking_on (will become an error in a later release)"
+        )
+    for i, item in enumerate(needs):
+        if isinstance(item, dict) and item.get("answer"):
+            warnings.append(
+                f"{source}: next_step.needs_human[{i}] carries an answer but is still listed as "
+                "owed — record answers with `specfuse pm answer`, which moves the item to "
+                "needs_human_answered"
+            )
+    return warnings
 
 
 def check(path: Path | str) -> tuple[list[str], list[str]]:

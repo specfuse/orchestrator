@@ -687,6 +687,12 @@ def build_parser() -> argparse.ArgumentParser:
         add_help=False,
     )
     subparsers.add_parser(
+        "answer",
+        help="record a person's answer to a needs_human item verbatim and move it to the "
+             "answered history; `answer show` prints it with its reference",
+        add_help=False,
+    )
+    subparsers.add_parser(
         "validate-changes",
         help="validate the event lines a branch appends and the registry frontmatter it "
              "changes, against --base (what the specfuse-validate workflow runs)",
@@ -729,6 +735,10 @@ def main(argv: list[str] | None = None) -> int:
         from specfuse.orchestrator import update
 
         return update.main([*argv[1:], *remainder])
+    if args.command == "answer":
+        from specfuse.orchestrator import answer
+
+        return answer.main([*argv[1:], *remainder])
     if args.command == "validate-changes":
         from specfuse.orchestrator import validate_changes
 

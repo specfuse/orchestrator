@@ -61,6 +61,11 @@ Open a Claude Code session with `agents/pm/CLAUDE.md` as the role prompt. Tell i
 4. Agent invokes issue-drafting to open issues in component repos. Watch the agent's `gh issue create` output and verify each issue lands.
 5. Agent recomputes dependencies; the entry tasks (no upstream deps) flip to `ready`. The first task opened triggers `generating → in_progress`.
 
+### Waiting on another repo, and answering the PM
+
+- **External blockers.** When an initiative's next step waits for something outside its features (a generator bug, its fix PR, a generator release, another repo's PR), the PM records each one in `next_step.blocked_by` (`{ref: owner/repo#N, kind: issue|pr, until: closed|merged}`, or `{ref: owner/repo@0.32.*, kind: release, until: published}`). `specfuse pm status --github` shows which are still open. The poller checks them on every pass; once all have cleared it hands the step to `pm-agent` and adds a `needs_human` item `blockers-cleared` asking you to open a PM session (Herdr shows the initiative `blocked`). Field rules and matching: [`status-json.md`](status-json.md) §"External blockers".
+- **Answers in your own words.** When the PM asks you something through `needs_human` and you reply, it records your reply verbatim with `specfuse pm answer` before copying it into any loop field that must be in your words (a re-arm reason, a judge-disable reason, a waiver, a human step's evidence). The answered item moves to `next_step.needs_human_answered`; `specfuse pm answer show --initiative <INIT> --id <id>` prints what was recorded and its reference, `<INIT>#needs_human/<id>`. You can record one yourself the same way: `specfuse pm answer --initiative <INIT> --id <id> --via chat --text "<your words>"`.
+
 ### PM gotchas
 
 - **`task-decomposition` cardinality wording.** F3.17 / F4.6: the skill's parsing of `## Scope` cardinality clauses can miss narrative specs without `### Behavior` headings. If the agent proposes a task count that surprises you, re-check your spec's scope language (the spec-drafting skill's F3.32 absorption is the upstream defense).
@@ -176,9 +181,9 @@ A single feature can have several concurrent sessions: one specs (during draftin
 
 | Herdr | When |
 |---|---|
-| `blocked` | the registry's `next_step.needs_human` has a `level: stops` item; an escalation for the initiative is in `inbox/human-escalation/`; the initiative is in `plan_review` or `blocked`; a decision is `under-review`; a feature is labelled `state:blocked-*`; under the runner, a feature's loop stopped for a person (exit 1 or 2, a gate awaiting review, a crash) |
+| `blocked` | the registry's `next_step.needs_human` has an unanswered `level: stops` item (including the `blockers-cleared` notice the poller adds when a step's external blockers have all cleared); an escalation for the initiative is in `inbox/human-escalation/`; the initiative is in `plan_review` or `blocked`; a decision is `under-review`; a feature is labelled `state:blocked-*`; under the runner, a feature's loop stopped for a person (exit 1 or 2, a gate awaiting review, a crash) |
 | `working` | a feature is `state:in-progress`, the runner is driving (poller passes, worktree setup, a loop), or a `level: call` decision is owed with work going on |
-| `idle` | waiting on something external (PR review, the merge watcher) with nothing owed by a person |
+| `idle` | waiting on something external (PR review, the merge watcher, `next_step.blocked_by`) with nothing owed by a person |
 | `done` | the initiative is `done` or `abandoned` |
 
 - **The runner owns the terminal.** Before it starts any loop it sets `SPECFUSE_HERDR_OWNER` to its own pid, so the drivers it runs report nothing and cannot overwrite its line. A feature that stops keeps the initiative `blocked` until the runner exits, even when the next feature completes.

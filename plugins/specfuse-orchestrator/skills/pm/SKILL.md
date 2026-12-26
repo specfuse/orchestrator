@@ -33,6 +33,8 @@ status question, or trigger one of the PM role's owned transitions.
    - Initiative status: current lifecycle state, feature count by state.
    - What's `ready` / `pending` / `blocked`, and *why* a given feature is
      blocked (name the unmet `depends_on` target and its actual state).
+   - Which external blockers the next step still waits for:
+     `specfuse pm status --github --initiative <INIT>`.
    - The dependency graph or a single feature's dependency chain.
    - Verification/coverage status for a plan under `plan_review`.
    - The decisions taken on an initiative: the committed page `features/<INIT>-decisions.html`
@@ -71,6 +73,14 @@ status question, or trigger one of the PM role's owned transitions.
    - **Record a status change**: `specfuse pm update` rewrites the registry's
      `next_step`, appends the plan's progress line, adds decisions and re-renders their
      page, validates it all, and commits once (`docs/pm-update.md`).
+   - **Wait on something outside the initiative**: record each external issue, PR
+     or release the next step waits for as a typed `next_step.blocked_by` entry
+     beside `blocking_on`; the poller hands the step back once all have cleared.
+   - **Record the human's answer**: `specfuse pm answer` stores a reply to a
+     `needs_human` item verbatim and moves it to `needs_human_answered`; copy
+     `specfuse pm answer show ... --text-only` byte for byte into any loop field
+     that must be in the human's own words, with its `<INIT>#needs_human/<id>`
+     reference. Never paraphrase it.
    - Emit an event-log entry for every transition and lifecycle milestone this
      role owns.
 
