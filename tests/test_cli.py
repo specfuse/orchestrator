@@ -413,7 +413,7 @@ def test_init_still_wires_the_marketplace_into_existing_settings(tmp_path):
 # --- #173: project/ seeds the authoring kit reads ------------------------------------
 
 _SEEDS = ("README.md", "specs-handoff-contract.md", "coordination-conventions.md", "readiness.yml",
-          "resources.yml", "preflight.yml")
+          "resources.yml", "preflight.yml", "planning.yml")
 
 # The manifest headings the authoring kit's handoff-composer emits, in order. The
 # contract must name each one exactly: the producer composes against them.

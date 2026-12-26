@@ -144,5 +144,10 @@ on the graph entry) and prints the plan's "Close judge" section last (#225): see
 a mode other than `default` cites the human's recorded answer; `--json` gains `approval` and
 `close_judge`.
 
+And it shows the estimated size of each implementation feature (`size` on the graph entry)
+against the project's bound, and prints the plan's "Feature size" section last (#226): see
+[`feature-size.md`](feature-size.md). A feature above the bound is a warning, and a refusal
+with `--approval` unless the human accepted it; `--json` gains `size` and `size_bound`.
+
 Code: `specfuse/orchestrator/evidence.py`. Skills: `agents/pm/skills/task-decomposition`
 (Step 3a) and `agents/pm/skills/plan-review` (§"How the graph was derived").

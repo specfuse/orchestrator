@@ -101,8 +101,10 @@ which plan-review already runs at each of its points:
 - `--from-plan` reads the graph from the plan file and requires the plan's "Close judge"
   section to exist and to name each such feature (only when the graph has one). The
   `answer_ref` is still resolved in the registry, where the answers are kept.
-- `--markdown` prints the plan's three generated sections: "How the graph was derived",
-  "Environment", then "Close judge".
+- `--markdown` prints the plan's generated sections: "How the graph was derived",
+  "Environment", "Close judge", then "Feature size" ([`feature-size.md`](feature-size.md)).
+  `--approval` also refuses an implementation feature above the project's size bound that
+  the human has not accepted (#226).
 - `--json` adds `approval` and `close_judge`: one row per entry that needs a live host or
   names a mode, `{id, type, assigned_repo, host_needed, recorded, mode, reason, answer_ref,
   confirmed}`; `confirmed` is true when the `answer_ref` resolves.
