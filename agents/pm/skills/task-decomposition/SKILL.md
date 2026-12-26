@@ -1,4 +1,4 @@
-# PM agent — task decomposition skill (v1.6)
+# PM agent — task decomposition skill (v1.7)
 
 ## Purpose
 
@@ -15,6 +15,7 @@ In scope:
 - Assigning each task to a specific component repo from the feature's `involved_repos`.
 - Checking each candidate implementation task against the assigned repo's default branch, recording what was found, and planning one validate-and-pin task where the behaviour already exists (v1.5, #223).
 - Naming the environment each `qa_execution` or live-host task needs (host, auth, data setup), saying whether each piece exists today, and resolving the pieces that do not before the plan is approved (v1.6, #224).
+- Proposing how the close of each task that needs a live host, or whose suite outlasts the loop's terminal-judge timeout, is judged (`close_judge`: `default`, `human-proof` or `disabled`, with the reason), for the human to confirm at plan review (v1.7, #225).
 - Constructing the `depends_on` edges between tasks.
 - Setting autonomy (feature-level default, with skill-driven overrides where safety policy requires).
 - Writing the resulting graph to the feature frontmatter and emitting `task_graph_drafted`.
@@ -41,14 +42,14 @@ Beyond Step 3a the skill does **not** read the target component repos' source. E
 
 ## Outputs
 
-- The `task_graph` array in `/features/<correlation_id>.md`'s frontmatter, populated, each implementation entry carrying `main_evidence` (Step 3a) and each `qa_execution` or live-host entry carrying `environment`, and `preflight` where the project declares checks (Step 4a).
+- The `task_graph` array in `/features/<correlation_id>.md`'s frontmatter, populated, each implementation entry carrying `main_evidence` (Step 3a) and each `qa_execution` or live-host entry carrying `environment`, and `preflight` where the project declares checks (Step 4a), and each entry that needs a live host, or whose suite outlasts the judge's timeout, carrying the proposed `close_judge` (Step 4b).
 - A `task_graph_drafted` event appended to `/events/<root_correlation_id>.jsonl`.
 
 No GitHub API calls. No issue creation. No state flip on the feature (it stays in `planning`).
 
 ## The decomposition procedure
 
-**The procedure consists of 8 numbered steps** (Step 1 through Step 8), plus Step 3a (check each implementation task against the default branch), Step 4a (name the environment of each QA-execution and live-host task), Step 6a (shared resources and verification cadence) and Step 6b, which only applies when the plan regenerates code. Downstream references — in the work unit issue body's `## Verification` section, in [`../../CLAUDE.md`](../../CLAUDE.md) §"Role-specific verification", or in any other consumer — should use this SKILL's step numbering as the canonical source. Step 1 (Read the feature context), Step 2 (Identify capabilities from the spec), Step 3 (Derive implementation tasks + target-repo assignment), Step 3a (Check each implementation task against the assigned repo's default branch), Step 4 (Derive QA tasks), Step 4a (Name the environment of each QA-execution and live-host task), Step 5 (Construct `depends_on` edges), Step 6 (Set autonomy levels), Step 6b (Resolve the codegen step: regenerate, or consume an in-flight regeneration), Step 7 (Validate the graph), Step 8 (Write to frontmatter and emit `task_graph_drafted`).
+**The procedure consists of 8 numbered steps** (Step 1 through Step 8), plus Step 3a (check each implementation task against the default branch), Step 4a (name the environment of each QA-execution and live-host task), Step 4b (propose the terminal judge mode of each live-host or long-suite task), Step 6a (shared resources and verification cadence) and Step 6b, which only applies when the plan regenerates code. Downstream references — in the work unit issue body's `## Verification` section, in [`../../CLAUDE.md`](../../CLAUDE.md) §"Role-specific verification", or in any other consumer — should use this SKILL's step numbering as the canonical source. Step 1 (Read the feature context), Step 2 (Identify capabilities from the spec), Step 3 (Derive implementation tasks + target-repo assignment), Step 3a (Check each implementation task against the assigned repo's default branch), Step 4 (Derive QA tasks), Step 4a (Name the environment of each QA-execution and live-host task), Step 4b (Propose the terminal judge mode of each live-host or long-suite task), Step 5 (Construct `depends_on` edges), Step 6 (Set autonomy levels), Step 6b (Resolve the codegen step: regenerate, or consume an in-flight regeneration), Step 7 (Validate the graph), Step 8 (Write to frontmatter and emit `task_graph_drafted`).
 
 ### Step 1 — Read the feature context
 
@@ -189,6 +190,30 @@ For each `qa_execution` task, and each task of another type whose acceptance nee
 
 The environment is shown to the human in the plan's **"Environment"** section, which plan-review writes from these fields (`specfuse pm evidence --markdown`). A `qa_execution` entry without `environment`, or with a missing piece and no resolution, is refused by plan-review Phase A ([`../plan-review/SKILL.md`](../plan-review/SKILL.md)).
 
+### Step 4b — Propose the terminal judge mode of each live-host or long-suite task (v1.7; #225)
+
+When a feature closes in the loop, a terminal judge re-runs the feature's oracle **from its own sandbox** and writes the verdict. Two kinds of oracle defeat it: one that drives a **live host** (the judge's sandbox cannot reach a local host), and a **suite that runs longer than the judge's timeout** (an hour-long full suite). The human then turns the judge off for that feature, in their own words. Left to close time, that is settled after failed closes: in four consecutive initiatives of one project the question came up only at the close; one feature needed two extra closes before the judge was disabled, and another close took four attempts over 8.5 hours and three human re-arms. The lesson was written down after the first occurrence and recurred, because nothing in planning asked the question. This step asks it.
+
+1. **Find the tasks concerned.**
+   - Every task whose `environment.host` (Step 4a) is **needed**, that is, anything but `needs: none`. The cue is the field, not the task type: a `qa_execution` task and an implementation task with an end-to-end acceptance are treated the same. **Every such task carries `close_judge`**, even when the proposal is `default`.
+   - Every task whose acceptance oracle is a suite expected to run longer than the loop's terminal-judge timeout. Take the suite's duration from what the component records (its CI runs, its verification contract, a recent full run), and the timeout from the loop version the component repo runs. When either is unknown, ask the human; do not guess a duration or a timeout.
+2. **Propose one mode**, with the reason in one sentence the human can confirm or correct:
+   - **`default`**: the judge can re-run the oracle as it is (the host is reachable from the judge's sandbox, the suite fits the timeout). No reason is required; give one when the task needs a host, so the human sees why the judge is expected to cope.
+   - **`human-proof`**: the judge stays on for everything it can judge from evidence, and the **live proof moves to a human step**: the human runs the part that needs the host and gives the evidence. Prefer it to `disabled` whenever only part of the acceptance needs the host.
+   - **`disabled`**: the loop's terminal judge is off for the feature. Propose it only when the acceptance as a whole cannot be judged from the judge's sandbox (the whole oracle drives the live host, or is the long suite).
+3. **Record the proposal on the graph entry**, in `close_judge` (schema: [`feature-frontmatter.schema.json`](../../../../shared/schemas/feature-frontmatter.schema.json)):
+
+   ```yaml
+   close_judge:
+     mode: disabled            # default | human-proof | disabled
+     reason: "the oracle drives the local HTTPS host, which the judge's sandbox cannot reach"
+   ```
+
+   A task that is not concerned carries no `close_judge`: absent means `default`.
+4. **Do not write `answer_ref`.** A mode other than `default` is the human's decision. This step proposes it; [`plan-review`](../plan-review/SKILL.md) asks the human through a `needs_human` item, records the reply with `specfuse pm answer`, and only then does the entry cite it (`answer_ref: <INIT>#needs_human/<id>`). A standing authorization never covers it (#212): `specfuse pm evidence --check` refuses a `#standing/` reference there.
+
+The proposal is shown to the human in the plan's **"Close judge"** section, which plan-review writes from these fields (`specfuse pm evidence --markdown`). A task that needs a live host and has no `close_judge`, or a mode other than `default` without a `reason`, is refused by plan-review Phase A.
+
 ### Step 5 — Construct `depends_on` edges
 
 The skill constructs dependencies using these rules, each applied independently:
@@ -262,7 +287,8 @@ Before writing, the skill runs these checks against the draft graph in memory:
 5. **QA pairing.** Every `qa_execution` task has exactly one matching `qa_authoring` task on its same repo, and vice versa (unless the implementation task is an internal refactor with no observable behavior, in which case both QA tasks are absent by design).
 6. **Default-branch evidence (v1.5, #223).** `specfuse pm evidence --initiative <id> --check` exits `0` on the draft: every implementation entry has `main_evidence` with a commit and either paths or an explicit not-found with what was searched, and no entry whose behaviour exists is planned as `build`. Add `--clone <owner/repo>=<path>` for each clone read in Step 3a: the command then confirms the commit is on the default branch and each path exists at it. A warning that a repo has several validate-and-pin tasks is answered by merging them or by the `note` that says why not.
 7. **Environment (v1.6, #224).** The same `specfuse pm evidence --initiative <id> --check` run covers it: every `qa_execution` entry, and every entry that names an `environment` or declares `preflight` checks, has `host`, `auth` and `data`, each with what is needed and whether it exists; `auth` says what the assertions need from the identity provider; a piece that does not exist has a resolution, and a `feature` resolution names a task of this graph the entry depends on; every `preflight` name is declared in `project/preflight.yml`. A warning that an entry needs a host and declares no preflight check is answered by naming one or by telling the human which check is missing.
-8. **Verification plan (when `verification` is set).** `specfuse pm verification --initiative <id>` runs and prints no warning (a `per_component` key outside `involved_repos` is a correctable error).
+8. **Close judge (v1.7, #225).** The same run covers it: every entry whose `environment.host` is needed has `close_judge`, and every mode other than `default` has a `reason`. The warning that such a mode has no `answer_ref` is expected at this point: the human has not been asked yet (plan-review asks).
+9. **Verification plan (when `verification` is set).** `specfuse pm verification --initiative <id>` runs and prints no warning (a `per_component` key outside `involved_repos` is a correctable error).
 
 Note on the orphan check (check 3): the failure shape is asymmetric by edit direction. Adding a task risks orphans only on the new task's own `depends_on` entries — typically under the human's immediate attention during plan editing. Removing a task risks orphans in any surviving task's `depends_on` array, which may be far from the human's focus at the moment of the edit. The same check catches both directions; the asymmetry is worth keeping in mind when reviewing a plan-review edit that removes tasks.
 
@@ -310,7 +336,7 @@ Before emitting `task_graph_drafted`, every check from step 7 must have passed w
 - The orphan-check output (the set of `TNN` references minus the set of task IDs — must be empty).
 - The assigned-repo check (every `assigned_repo` ∈ `involved_repos`).
 - The QA-pairing check.
-- The `specfuse pm evidence --check` output (exit `0`), with the `--clone` verification of every repo read in Step 3a; the same output lists the environment of each QA-execution and live-host entry (Step 4a).
+- The `specfuse pm evidence --check` output (exit `0`), with the `--clone` verification of every repo read in Step 3a; the same output lists the environment of each QA-execution and live-host entry (Step 4a) and the proposed judge mode of each live-host or long-suite entry (Step 4b).
 
 Beyond the skill's local checks, the universal checks from [`/shared/rules/verify-before-report.md`](../../../../shared/rules/verify-before-report.md) apply:
 
@@ -409,6 +435,10 @@ T04 runs the authored plan against the API. Its spec says the endpoint is called
 
 Had the plan asserted that a third-party client sees a consent screen, `auth.identity_provider` would read "authorization-code grant with consent" and `exists: false`: the PM would then add the implementation task that registers such a client (and make T04 depend on it), scope the consent assertion out of the plan, or move it to a later initiative, and record which.
 
+### Close judge (step 4b)
+
+T04's `environment.host` is needed, so it carries `close_judge`. Its oracle is the authored plan run against the local HTTPS host, which the terminal judge's sandbox cannot reach, and nothing in T04's acceptance can be judged without that host: the PM proposes `mode: disabled` with that reason. No other task needs a host, and no suite in either repo outlasts the judge's timeout, so no other entry carries the field. The PM writes no `answer_ref`: plan-review asks the human.
+
 ### Dependencies (step 5)
 
 - T01 (persistence port) → no deps. Capability chain puts it before T02.
@@ -478,6 +508,9 @@ task_graph:
       data:
         needs: "one tenant with three widgets (the functional-test seed script)"
         exists: true
+    close_judge:
+      mode: disabled
+      reason: "the oracle runs against the local HTTPS host, which the judge's sandbox cannot reach"
   - id: T05
     type: qa_curation
     depends_on: [T04]
@@ -513,6 +546,7 @@ The event passes `specfuse validate-event` (exit 0) and is appended to `/events/
 - It does **not** verify the claims of an issue body. Step 3a reads the default branch to decide whether a task builds or validates; every claim a body makes about target-repo state is re-verified at issue-drafting time per [`../../issue-drafting-spec.md`](../../issue-drafting-spec.md) — the two skills have different verification windows and responsibilities.
 - It does **not** plan a build task for behaviour the default branch already has. Step 3a plans one validate-and-pin task for the repo instead.
 - It does **not** leave a QA-execution or live-host task's environment unnamed, and does not write `exists: true` for a host, a token or a data set nobody confirmed. Step 4a names each piece and resolves the missing ones.
+- It does **not** decide that a feature's terminal judge is off or that its live proof is a human step. Step 4b proposes the mode and the reason; the human confirms it at plan review, and the entry cites that answer.
 - It does **not** plan a regeneration that an open PR already provides. Step 6b consumes it instead.
 - It does **not** guess. Every escalation point in the procedure above is `spec_level_blocker` — the specs or routing information is insufficient, and the human (or specs agent) must resolve it before decomposition continues.
 
@@ -527,4 +561,5 @@ The event passes `specfuse validate-event` (exit 0) and is appended to `/events/
 - [`../../issue-drafting-spec.md`](../../issue-drafting-spec.md) — inherited contract the downstream issue-drafting skill must honor; referenced here for the split verification windows.
 - [`/docs/default-branch-evidence.md`](../../../../docs/default-branch-evidence.md) — `main_evidence`, `specfuse pm evidence` and the "How the graph was derived" section (#223).
 - [`/docs/environment-and-preflight.md`](../../../../docs/environment-and-preflight.md) — `environment`, `preflight`, `project/preflight.yml`, `specfuse pm preflight` and the plan's `## Environment` section (#224).
+- [`/docs/close-judge.md`](../../../../docs/close-judge.md) — `close_judge`, the `needs_human` confirmation, `specfuse pm evidence --approval` and the plan's `## Close judge` section (#225).
 - [`/docs/orchestrator-implementation-plan.md`](../../../../docs/orchestrator-implementation-plan.md) §"Work unit 2.2 — Task decomposition skill" — the work unit that authored this skill.

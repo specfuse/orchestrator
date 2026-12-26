@@ -9,7 +9,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -->
 
 Converted from the orchestrator repo's PM role (`agents/pm/CLAUDE.md`, role
-config v1.13.0); preserves that role's behavior for human-driven, conversational
+config v1.14.0); preserves that role's behavior for human-driven, conversational
 invocation as a plugin skill. Read-and-act router: the human asks in natural
 language, this skill loads the PM role and routes to the right sub-behavior.
 
@@ -44,6 +44,7 @@ status question, or trigger one of the PM role's owned transitions.
    - Which feature closes run the full suite and which run the gate's tests plus nearby areas: `specfuse pm verification --initiative <INIT>` (the registry's `verification` policy; the issue-drafting skill copies each feature's stamp into its close unit).
    - What each implementation feature found on its repo's default branch, and whether it builds or validates and pins: `specfuse pm evidence --initiative <INIT>` (`main_evidence` on each graph entry; `--markdown` prints the plan's "How the graph was derived").
    - What each QA-execution or live-host feature needs running and whether it exists today: the same `specfuse pm evidence --initiative <INIT>` (`environment` on the graph entry; `--markdown` also prints the plan's "Environment"). Whether a feature's environment is there right now: `specfuse pm preflight --initiative <INIT> --feature <FNN>` runs the checks it declares (`preflight` on the entry, `project/preflight.yml`); exit 1 names the failed check and prints its output. `specfuse runner` and the QA dispatcher run them before starting the feature, and a failed check is a dispatch that could not run, not a failed QA run.
+   - How each live-host or long-suite feature's close is judged, and whether the human has confirmed it: the same `specfuse pm evidence --initiative <INIT>` (`close_judge` on the graph entry: `default`, `human-proof` or `disabled`; `--markdown` also prints the plan's "Close judge"; `--check --approval` exits 1 while a changed mode cites no recorded answer).
    - Which running features hold which shared execution resources (bench, database pools, standing test users): `specfuse pm status`, plus `--check-resources` for holders the orchestrator did not start (`project/resources.yml` check commands).
    Resolve every factual claim about target-repo or feature state by inspecting
    the feature issue / registry entry itself at answer time -- the initiative
@@ -76,6 +77,18 @@ status question, or trigger one of the PM role's owned transitions.
      same standing test users the same `resources` entry. The same `--check`
      refuses a plan whose `qa_execution` feature has no environment or an
      unresolved missing piece (Step 4a).
+     For every feature whose `environment.host` is needed, and any feature whose
+     suite outlasts the loop's terminal-judge timeout, propose `close_judge` on
+     the entry: `mode: default`, `human-proof` (the live proof moves to a human
+     step) or `disabled` (the terminal judge is off for the feature), with a
+     `reason` (Step 4b). A mode other than `default` is the human's decision: at
+     plan review raise one `needs_human` item per such feature, record the reply
+     with `specfuse pm answer`, and write `close_judge.answer_ref`
+     (`<INIT>#needs_human/<id>`); never cite a standing authorization for it.
+     Before the human approves, `specfuse pm evidence --check --from-plan
+     --approval` must exit 0. When drafting the feature's issue, carry the mode,
+     the reason, the reference and the human's answer into the brief (the
+     `issue-drafting` skill).
    - **Check readiness**: at intake and before plan approval, run
      `specfuse pm readiness --stage plan` and present the report -- the
      `readiness-check` skill. A go-with-risks the human accepts is a decision.

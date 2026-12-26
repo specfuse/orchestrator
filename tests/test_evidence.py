@@ -76,6 +76,7 @@ def test_qa_features_need_no_evidence():
     execution["preflight"] = ["api-up"]
     execution["environment"] = {"host": {"needs": "the local API", "exists": True},
                                 "auth": {"needs": "none"}, "data": {"needs": "none"}}
+    execution["close_judge"] = {"mode": "default"}  # a live-host feature says so (#225)
     report = evidence.check(_fm([_f("F01", ev=_exists()), _f("F02", ftype="qa_authoring"),
                                  execution, _f("F04", ftype="qa_curation", deps=["F03"])]))
     assert report["ok"] is True
