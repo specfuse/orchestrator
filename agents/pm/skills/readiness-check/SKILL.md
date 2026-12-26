@@ -1,4 +1,4 @@
-# PM agent — readiness-check skill (v1.0)
+# PM agent — readiness-check skill (v1.1)
 
 ## Purpose
 
@@ -27,7 +27,7 @@ Out of scope:
 
 ## Inputs
 
-- `project/readiness.yml`: the generator repo and changelog, the areas, the component repos and the blocking label ([`docs/readiness.md`](../../../../docs/readiness.md) §"Configuration"). Seeded by `specfuse pm init` / `upgrade`; a value still marked `TODO(project)` is unset, and what it gates is reported as not assessed.
+- `project/readiness.yml`: the generator repo and changelog, the repo its releases are published to when that is another one (`generator.releases_repo`), the labels that mark a generator issue as a bug, the areas, the component repos, the dormancy threshold for other initiatives and the blocking label ([`docs/readiness.md`](../../../../docs/readiness.md) §"Configuration"). Seeded by `specfuse pm init` / `upgrade`; a value still marked `TODO(project)` is unset, and what it gates is reported as not assessed.
 - The registry `features/<INIT>.md` and, at plan approval, the plan file `features/<INIT>-plan.md`.
 - The areas the initiative needs: from the manifest's operations, async surface and §9 groups (an MCP tool host, AsyncAPI workers, a Flutter client), named as `project/readiness.yml` names them. Propose them; the human confirms.
 
@@ -35,7 +35,7 @@ Out of scope:
 
 ### Step 1 — Run the check
 
-Fetch the component repos and the specs repo first: the command reads local clones and never fetches. Then:
+Fetch the component repos, the specs repo and the generator clone (`generator.path`) first: the command reads local clones at their origin default branch, whatever is checked out, and never fetches. Then:
 
 ```sh
 specfuse pm readiness --stage plan --initiative <INIT> --area <area> [--area ...] --github --json
@@ -50,8 +50,10 @@ Give the human, in plain English:
 1. The recommendation first: `go`, `go-with-risks` or `wait`.
 2. One line per dimension with its rating: toolchain, concurrent work, upstream blockers, resources, human load, spec readiness.
 3. For every amber or red dimension, its evidence lines with their links (generator issues, changelog entries, active roadmap features, regeneration PRs, other initiatives, blocking issues, spec issues).
-4. What was **not assessed** and why (a `TODO(project)` value, a missing clone, a `gh` failure). Not assessed is not the same as fine: say so.
-5. For `wait`, what to wait for (`recommendation.wait_for`). For `go-with-risks`, the risks to accept (`recommendation.risks`).
+4. What was **not assessed** and why (a `TODO(project)` value, a missing clone, a `gh` failure, a generator clone behind its remote). Not assessed is not the same as fine: say so. When the gap says the generator clone is behind, fetch it and run the command again before presenting.
+5. For `wait`, what to wait for (`recommendation.wait_for`), in the order given: the generator bugs that name one of the initiative's `required_templates` come first. For `go-with-risks`, the risks to accept (`recommendation.risks`).
+6. The **context** of each dimension (`dimensions[].context`), as context: high-severity generator issues that are not bugs, the pin of a repo no feature targets, dormant initiatives on the same repos. They did not move a rating; do not present them as risks or blockers, and do not leave them out. If the human says one of them does block (a feature request the initiative needs), that is their call: treat it as a blocker and record it in Step 3.
+7. The generator pin per repo, and which repos the features target (`repos[].generator_versions`, `repos[].targeted_by`).
 
 An open regeneration PR in the concurrent work dimension is also input for the codegen step: [`../task-decomposition/SKILL.md`](../task-decomposition/SKILL.md) Step 6b decides whether the plan consumes it.
 
@@ -79,6 +81,7 @@ An open regeneration PR in the concurrent work dimension is also input for the c
 ## Anti-patterns
 
 - **Reporting a not-assessed dimension as fine.** It is a risk the human accepts knowingly or not at all.
+- **Promoting a context line to a blocker, or dropping it.** A high-severity feature request, an untargeted repo's old pin and a dormant initiative are shown as context; only the human makes one of them a reason to wait.
 - **Running it without `--github` and calling the result final.** The GitHub checks are most of the toolchain and blocker signal.
 - **Recording the decision afterwards.** It goes in the same change as the step that follows the human's go.
 - **Acting on a finding.** Commenting on a generator issue, pinging a blocking issue's owner or moving a roadmap row belongs to someone else.

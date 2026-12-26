@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 import subprocess
@@ -172,7 +173,11 @@ def _registry(root, init, *, state="planning", repos=("acme/backend",), graph=()
         "---\n" + yaml.safe_dump(fm, sort_keys=False) + "---\n# " + init + "\n" + body)
 
 
+TODAY = dt.date(2026, 12, 20)
+
+
 def _ctx(root, *, stage="pick", initiative=None, areas=("mcp",), gh=None, **kw):
+    kw.setdefault("today", TODAY)
     return readiness.make_context(root, stage=stage, initiative=initiative,
                                   area_names=list(areas), github=gh, **kw)
 
@@ -240,7 +245,7 @@ def test_open_generator_issues_in_the_area_are_amber(world):
 
 def test_a_high_severity_bug_in_the_area_is_red(world):
     gh = _quiet_gh(issues={("acme/generator", "area:mcp"): [
-        _issue(4038, "tools crash on start", "area:mcp", "severity:high")]})
+        _issue(4038, "tools crash on start", "area:mcp", "severity:high", "bug")]})
     report = readiness.build(_ctx(world, gh=gh))
     assert _dim(report, "toolchain")["rating"] == "red"
     rec = report["recommendation"]
@@ -280,14 +285,14 @@ def test_a_newest_release_breaking_the_area_is_red_only_when_the_pin_is_behind(w
     tool = _dim(readiness.build(_ctx(world, gh=gh)), "toolchain")
     assert tool["rating"] == "red"
     assert "0.32.0 breaks it and the pin 0.31.0 is behind" in _texts(tool)
-    assert "the latest generator release is v0.32.0; pinned 0.31.0" in _texts(tool)
+    assert "acme/backend: pin 0.31.0 is behind the latest generator release v0.32.0" in _texts(tool)
 
 
 def test_a_newer_minor_is_amber(world):
     gh = _quiet_gh(release={"acme/generator": {"tag": "v0.32.1", "url": "https://rel/0.32.1"}})
     tool = _dim(readiness.build(_ctx(world, gh=gh)), "toolchain")
     assert tool["rating"] == "amber"
-    assert "the generator pin 0.31.0 is behind the latest minor v0.32.1" in tool["risks"]
+    assert "acme/backend: the generator pin 0.31.0 is behind the latest minor v0.32.1" in tool["risks"]
     # a newer patch is not
     gh = _quiet_gh(release={"acme/generator": {"tag": "v0.31.4", "url": None}})
     assert _dim(readiness.build(_ctx(world, gh=gh)), "toolchain")["rating"] == "green"
@@ -379,10 +384,10 @@ def test_an_open_regeneration_pr_is_amber_with_its_branch_and_stamp(world):
 
 def test_another_initiative_on_the_same_repos_is_amber(world):
     _registry(world, "INIT-2026-0050", state="in_progress", repos=("acme/backend", "acme/app"),
-              next_step={"summary": "x", "owner": "pm-agent", "updated": "2026-12-01"})
+              next_step={"summary": "x", "owner": "pm-agent", "updated": "2026-12-10"})
     _registry(world, "INIT-2026-0030", state="done", repos=("acme/backend",))
     _registry(world, "INIT-2026-0031", state="generating", repos=("acme/web",),
-              next_step={"summary": "x", "owner": "pm-agent", "updated": "2026-12-01"})
+              next_step={"summary": "x", "owner": "pm-agent", "updated": "2026-12-10"})
     conc = _dim(readiness.build(_ctx(world, gh=_quiet_gh())), "concurrent")
     assert conc["rating"] == "amber"
     text = _texts(conc)
@@ -705,6 +710,332 @@ def test_repos_narrow_to_the_initiative_and_repo_flags_win(world, tmp_path):
 
 
 # --------------------------------------------------------------------------- #
+# #231: feedback from the first real use
+# --------------------------------------------------------------------------- #
+
+
+def _write_config(world, cfg):
+    (world / "project" / "readiness.yml").write_text(yaml.safe_dump(cfg))
+
+
+def _generator_clone(tmp_path, *changelogs, park=None):
+    """A clone at `tmp_path/generator` of an upstream with one commit per changelog. With
+    `park`, the clone's checkout is detached on that commit (0 = the first) while its
+    `origin/main` stays at the last one."""
+    upstream = tmp_path / "generator-upstream"
+    _repo(upstream, {"CHANGELOG.md": changelogs[0]})
+    for text in changelogs[1:]:
+        (upstream / "CHANGELOG.md").write_text(text)
+        _git(upstream, "commit", "-qam", "release")
+    clone = tmp_path / "generator"
+    if clone.exists():
+        for child in clone.iterdir():
+            child.unlink()
+        clone.rmdir()
+    subprocess.run(["git", "clone", "-q", str(upstream), str(clone)], check=True,
+                   capture_output=True)
+    if park is not None:
+        first = _git(clone, "rev-list", "--max-parents=0", "HEAD")
+        assert park == 0
+        _git(clone, "checkout", "-q", first)
+    return clone
+
+
+CHANGELOG_NEXT = CHANGELOG_QUIET.replace(
+    "## [0.31.0] - 2026-12-01",
+    "## [0.32.0] - 2026-12-15\n\n### Breaking\n\n- MCP hosts need .NET 9.\n\n"
+    "## [0.31.0] - 2026-12-01")
+
+
+# 1. a separate releases repo
+
+def test_releases_are_read_from_the_releases_repo(world):
+    cfg = _config()
+    cfg["generator"]["releases_repo"] = "acme/generator-dist"
+    _write_config(world, cfg)
+    asked = []
+
+    class Gh(FakeGitHub):
+        def latest_release(self, slug):
+            asked.append(slug)
+            return super().latest_release(slug)
+
+    gh = Gh(release={"acme/generator-dist": {"tag": "v0.32.1", "url": "https://dist/0.32.1"}},
+            issues={("acme/generator", "area:mcp"): [_issue(7, "MCP bug", "area:mcp")]})
+    report = readiness.build(_ctx(world, gh=gh))
+    assert asked == ["acme/generator-dist"]
+    tool = _dim(report, "toolchain")
+    assert "the latest generator release is v0.32.1 (acme/generator-dist)" in _texts(tool)
+    assert "acme/generator#7" in _texts(tool)  # issues stay on generator.repo
+    assert report["generator"]["repo"] == "acme/generator"
+    assert report["generator"]["releases_repo"] == "acme/generator-dist"
+
+
+def test_releases_repo_falls_back_to_the_generator_repo(world):
+    cfg = readiness.load_config(world)
+    assert cfg.generator_releases_repo is None and cfg.releases_repo == "acme/generator"
+    report = readiness.build(_ctx(world, gh=_quiet_gh()))
+    assert report["generator"]["releases_repo"] == "acme/generator"
+
+
+# 2. the generator clone is read at its origin default branch
+
+def test_a_parked_generator_clone_is_read_at_origin_default(world, tmp_path):
+    _generator_clone(tmp_path, CHANGELOG_QUIET, CHANGELOG_NEXT, park=0)
+    assert "0.32.0" not in (tmp_path / "generator" / "CHANGELOG.md").read_text()
+    report = readiness.build(_ctx(world))
+    tool = _dim(report, "toolchain")
+    assert "generator CHANGELOG read at origin/main: newest release 0.32.0" in _texts(tool)
+    assert report["generator"]["changelog_source"] == "origin/main"
+    assert "0.32.0 breaks it and the pin 0.31.0 is behind" in _texts(tool)
+
+
+def test_a_generator_clone_with_only_origin_master_is_read_there(world, tmp_path):
+    clone = _generator_clone(tmp_path, CHANGELOG_QUIET)
+    _git(clone, "update-ref", "refs/remotes/origin/master", "HEAD")
+    _git(clone, "symbolic-ref", "-d", "refs/remotes/origin/HEAD")
+    _git(clone, "update-ref", "-d", "refs/remotes/origin/main")
+    report = readiness.build(_ctx(world))
+    assert report["generator"]["changelog_source"] == "origin/master"
+
+
+def test_without_an_origin_ref_the_working_tree_is_read_with_a_warning(world):
+    report = readiness.build(_ctx(world, gh=_quiet_gh()))
+    tool = _dim(report, "toolchain")
+    assert tool["rating"] == "green"  # a warning, not a finding
+    assert report["generator"]["changelog_source"] == "working-tree"
+    assert "generator CHANGELOG read from the working tree" in _texts(tool)
+    assert any("no origin default branch" in n and "working tree" in n for n in report["notes"])
+
+
+def test_a_stale_clone_is_told_from_the_latest_release(world, tmp_path):
+    _generator_clone(tmp_path, CHANGELOG_QUIET)
+    fresh = _dim(readiness.build(_ctx(world, gh=_quiet_gh())), "toolchain")
+    assert fresh["rating"] == "green" and not fresh["gaps"]
+    gh = _quiet_gh(release={"acme/generator": {"tag": "v0.31.2", "url": None}})
+    stale = _dim(readiness.build(_ctx(world, gh=gh)), "toolchain")
+    assert stale["rating"] == "not-assessed"
+    assert any("origin/main is behind its remote" in g and "stops at 0.31.0" in g
+               and "v0.31.2 is released" in g for g in stale["gaps"])
+
+
+def test_a_stale_clone_is_told_offline_from_a_newer_pin(world, tmp_path):
+    _generator_clone(tmp_path, CHANGELOG_QUIET)
+    backend = tmp_path / "backend"
+    (backend / "Api/gen-src/specfuse-stamp.API.json").write_text(_stamp("API", "0.32.0"))
+    _git(backend, "commit", "-qam", "regen")
+    tool = _dim(readiness.build(_ctx(world)), "toolchain")
+    assert any("is behind its remote" in g and "acme/backend pins 0.32.0" in g
+               for g in tool["gaps"])
+    # a snapshot build ahead of the newest release says nothing about the clone
+    (backend / "Api/gen-src/specfuse-stamp.API.json").write_text(_stamp("API", "0.31.1-SNAPSHOT"))
+    _git(backend, "commit", "-qam", "snapshot")
+    tool = _dim(readiness.build(_ctx(world)), "toolchain")
+    assert not any("behind its remote" in g for g in tool["gaps"])
+
+
+def test_the_git_helper_is_shared_with_learnings():
+    from specfuse.orchestrator import learnings
+    assert readiness.learnings.default_ref is learnings.default_ref
+
+
+# 3. only bugs are blockers
+
+def test_only_bugs_block_and_other_high_severity_issues_are_context(world):
+    gh = _quiet_gh(issues={("acme/generator", "area:mcp"): [
+        _issue(1007, "[RFE] retention for MCP sessions", "area:mcp", "severity:high"),
+        _issue(2174, "[FEATURE] MCP response caching", "area:mcp", "severity:critical"),
+        _issue(4037, "[BUG] MCP tools crash on start", "area:mcp", "severity:high"),
+        _issue(4040, "tool schema is wrong", "area:mcp", "severity:high", "bug"),
+    ]})
+    report = readiness.build(_ctx(world, gh=gh))
+    tool = _dim(report, "toolchain")
+    assert tool["rating"] == "red"
+    waits = report["recommendation"]["wait_for"]
+    assert len(waits) == 2 and all("#4037" in w or "#4040" in w for w in waits)
+    context = "\n".join(c["text"] for c in tool["context"])
+    assert "#1007" in context and "#2174" in context and "not a bug" in context
+    assert "#1007" not in _texts(tool) and "#2174" not in _texts(tool)
+    assert any(c["url"] == "https://github.com/acme/generator/issues/1007" for c in tool["context"])
+
+
+def test_high_severity_issues_that_are_not_bugs_do_not_change_the_rating(world):
+    gh = _quiet_gh(issues={("acme/generator", "area:mcp"): [
+        _issue(1007, "[RFE] retention for MCP sessions", "area:mcp", "severity:high"),
+        _issue(1008, "[GAP] MCP prompts", "area:mcp", "severity:high")]})
+    report = readiness.build(_ctx(world, gh=gh))
+    tool = _dim(report, "toolchain")
+    assert tool["rating"] == "green" and len(tool["context"]) == 2
+    assert report["recommendation"]["decision"] == "go"
+    text = readiness.render_text(report)
+    assert "  context: [mcp] acme/generator#1007 (severity:high, not a bug)" in text
+
+
+def test_the_bug_labels_are_configurable(world):
+    cfg = _config()
+    cfg["generator"]["bug_labels"] = ["type:defect"]
+    _write_config(world, cfg)
+    assert readiness.load_config(world).bug_labels == ["type:defect"]
+    gh = _quiet_gh(issues={("acme/generator", "area:mcp"): [
+        _issue(1, "crash", "area:mcp", "severity:high", "type:defect"),
+        _issue(2, "labelled bug elsewhere", "area:mcp", "severity:high", "bug"),
+        _issue(3, "[bug] lower-case prefix", "area:mcp", "severity:high")]})
+    report = readiness.build(_ctx(world, gh=gh))
+    waits = " ".join(report["recommendation"]["wait_for"])
+    assert "#1," in waits and "#3," in waits and "#2" not in waits
+    assert readiness.Config().bug_labels == ["bug"]
+
+
+def test_bugs_are_ordered_by_required_templates_then_recency(world):
+    def bug(n, title, updated):
+        return {**_issue(n, title, "area:mcp", "severity:high", "bug"), "updatedAt": updated}
+
+    gh = _quiet_gh(issues={("acme/generator", "area:mcp"): [
+        bug(10, "old crash", "2026-01-05T00:00:00Z"),
+        bug(11, "recent crash", "2026-12-10T00:00:00Z"),
+        bug(12, "mcp-tool-host template drops auth", "2026-03-01T00:00:00Z"),
+        bug(13, "middling crash", "2026-06-01T00:00:00Z")]})
+    _registry(world, "INIT-2026-0040", graph=[
+        {"id": "F01", "type": "implementation", "assigned_repo": "acme/backend",
+         "depends_on": [], "required_templates": ["mcp-tool-host"]}])
+    report = readiness.build(_ctx(world, initiative="INIT-2026-0040", gh=gh))
+    tool = _dim(report, "toolchain")
+    order = [int(m.group(1)) for e in tool["evidence"]
+             for m in [re.search(r"acme/generator#(\d+) \(severity", e["text"])] if m]
+    assert order == [12, 11, 13, 10]
+    assert "matches required template mcp-tool-host" in _texts(tool)
+    assert "#12" in report["recommendation"]["wait_for"][0]
+
+
+# 4. the pin is rated per repo
+
+def _two_repo_world(world, tmp_path):
+    _repo(tmp_path / "e2e", {"gen/specfuse-stamp.API.json": _stamp("API", "0.30.2")},
+          origin="acme/e2e")
+    _write_config(world, _config(component_repos=[
+        {"github": "acme/backend", "path": "../backend"},
+        {"github": "acme/e2e", "path": "../e2e"}]))
+    backend = tmp_path / "backend"
+    (backend / "Api/gen-src/specfuse-stamp.API.json").write_text(_stamp("API", "0.32.0"))
+    _git(backend, "commit", "-qam", "regen")
+    return _quiet_gh(release={"acme/generator": {"tag": "v0.32.0", "url": "https://rel/0.32.0"}})
+
+
+def test_a_repo_no_feature_targets_is_reported_but_not_rated(world, tmp_path):
+    gh = _two_repo_world(world, tmp_path)
+    (tmp_path / "generator" / "CHANGELOG.md").write_text(CHANGELOG_NEXT.replace("MCP hosts", "Go"))
+    _registry(world, "INIT-2026-0040", repos=("acme/backend", "acme/e2e"), graph=[
+        {"id": "F01", "type": "implementation", "assigned_repo": "acme/backend", "depends_on": []},
+        {"id": "F02", "type": "implementation", "assigned_repo": "acme/backend",
+         "depends_on": ["F01"]}])
+    report = readiness.build(_ctx(world, initiative="INIT-2026-0040", gh=gh))
+    tool = _dim(report, "toolchain")
+    assert tool["rating"] == "green"
+    assert "acme/backend: generator pin 0.32.0 (targeted by F01, F02)" in _texts(tool)
+    context = "\n".join(c["text"] for c in tool["context"])
+    assert "acme/e2e: generator pin 0.30.2 (no feature targets it" in context
+    assert "acme/e2e: pin 0.30.2 is behind the latest generator release v0.32.0" in context
+    repos = {r["name"]: r for r in report["repos"]}
+    assert repos["acme/backend"]["generator_versions"] == ["0.32.0"]
+    assert repos["acme/backend"]["targeted"] is True
+    assert repos["acme/backend"]["targeted_by"] == ["F01", "F02"]
+    assert repos["acme/e2e"]["targeted"] is False and repos["acme/e2e"]["targeted_by"] == []
+
+
+def test_each_targeted_repo_is_rated_on_its_own_pin(world, tmp_path):
+    gh = _two_repo_world(world, tmp_path)
+    (tmp_path / "generator" / "CHANGELOG.md").write_text(CHANGELOG_NEXT.replace("MCP hosts", "Go"))
+    _registry(world, "INIT-2026-0040", repos=("acme/backend", "acme/e2e"), graph=[
+        {"id": "F01", "type": "implementation", "assigned_repo": "acme/backend", "depends_on": []},
+        {"id": "F02", "type": "qa_execution", "assigned_repo": "acme/e2e", "depends_on": ["F01"]}])
+    tool = _dim(readiness.build(_ctx(world, initiative="INIT-2026-0040", gh=gh)), "toolchain")
+    assert tool["rating"] == "amber"
+    assert tool["risks"] == ["acme/e2e: the generator pin 0.30.2 is behind the latest minor v0.32.0"]
+    assert "acme/backend: pin 0.32.0 is current with the latest generator release v0.32.0" \
+        in _texts(tool)
+
+
+def test_without_a_feature_graph_every_repo_counts(world, tmp_path):
+    gh = _two_repo_world(world, tmp_path)
+    (tmp_path / "generator" / "CHANGELOG.md").write_text(CHANGELOG_NEXT.replace("MCP hosts", "Go"))
+    report = readiness.build(_ctx(world, gh=gh))
+    tool = _dim(report, "toolchain")
+    assert tool["rating"] == "amber" and tool["context"] == []
+    assert all(r["targeted"] is None for r in report["repos"])
+
+
+# 5. dormant initiatives
+
+def _step(updated, owner="pm-agent", needs=None):
+    step = {"summary": "x", "owner": owner, "updated": updated}
+    if needs is not None:
+        step["needs_human"] = [{"what": f"decide {i}", "level": lv,
+                                "since": "2026-12-01T00:00:00Z"} for i, lv in enumerate(needs)]
+    return step
+
+
+def test_dormant_initiatives_are_listed_and_add_no_amber(world):
+    _registry(world, "INIT-2026-0050", state="in_progress", next_step=_step("2026-11-20"))
+    _registry(world, "INIT-2026-0051", state="in_progress",
+              next_step=_step("2026-12-19", owner="human", needs=["call", "call"]))
+    report = readiness.build(_ctx(world, gh=_quiet_gh()))
+    conc = _dim(report, "concurrent")
+    assert conc["rating"] == "green" and conc["risks"] == []
+    context = "\n".join(c["text"] for c in conc["context"])
+    assert "INIT-2026-0050 is in_progress on acme/backend, dormant: next_step not updated " \
+           "since 2026-11-20 (30 days" in context
+    assert "INIT-2026-0051 is in_progress on acme/backend, dormant: waits on the human" in context
+    assert "2 dormant" in _texts(conc)
+
+
+def test_an_initiative_that_is_not_dormant_still_counts(world):
+    _registry(world, "INIT-2026-0050", state="in_progress", next_step=_step("2026-12-06"))
+    _registry(world, "INIT-2026-0051", state="in_progress",
+              next_step=_step("2026-12-19", owner="human", needs=["call", "stops"]))
+    _registry(world, "INIT-2026-0052", state="generating",
+              next_step=_step("2026-12-19", owner="pm-agent", needs=["call"]))
+    _registry(world, "INIT-2026-0053", state="in_progress")  # no next_step: cannot tell
+    conc = _dim(readiness.build(_ctx(world, gh=_quiet_gh())), "concurrent")
+    assert conc["rating"] == "amber" and conc["context"] == []
+    assert len(conc["risks"]) == 4
+
+
+def test_the_dormancy_threshold_is_configurable(world):
+    _write_config(world, _config(concurrent={"dormant_after_days": 60}))
+    assert readiness.load_config(world).dormant_after_days == 60
+    _registry(world, "INIT-2026-0050", state="in_progress", next_step=_step("2026-11-20"))
+    conc = _dim(readiness.build(_ctx(world, gh=_quiet_gh())), "concurrent")
+    assert conc["rating"] == "amber"
+    assert readiness.Config().dormant_after_days == 14
+    _write_config(world, _config(concurrent={"dormant_after_days": "soon"}))
+    cfg = readiness.load_config(world)
+    assert cfg.dormant_after_days == 14 and any("dormant_after_days" in n for n in cfg.notes)
+
+
+def test_an_unquoted_updated_date_is_read(world):
+    (world / "features" / "INIT-2026-0050.md").write_text(
+        "---\ncorrelation_id: INIT-2026-0050\nstate: in_progress\n"
+        "involved_repos: [acme/backend]\nnext_step:\n  summary: x\n  owner: pm-agent\n"
+        "  updated: 2026-11-20\n---\n# x\n")
+    conc = _dim(readiness.build(_ctx(world, gh=_quiet_gh())), "concurrent")
+    assert conc["rating"] == "green" and len(conc["context"]) == 1
+
+
+def test_the_seed_names_the_new_keys(tmp_path, monkeypatch):
+    monkeypatch.delenv("SPECFUSE_ORCH_STATE", raising=False)
+    assert cli.main(["init", str(tmp_path)]) == 0
+    seeded = (tmp_path / "project" / "readiness.yml").read_text()
+    for key in ("releases_repo", "bug_labels", "dormant_after_days"):
+        assert key in seeded
+    cfg = readiness.load_config(tmp_path)
+    assert cfg.generator_releases_repo is None and cfg.bug_labels == ["bug"]
+    assert cfg.dormant_after_days == 14 and cfg.notes == []
+    doc = DOC.read_text()
+    for key in ("generator.releases_repo", "generator.bug_labels", "concurrent.dormant_after_days"):
+        assert key in doc
+
+
+# --------------------------------------------------------------------------- #
 # the JSON contract
 # --------------------------------------------------------------------------- #
 
@@ -725,7 +1056,9 @@ def _paths(value, prefix=""):
 
 def test_doc_and_output_name_the_same_fields(world, capsys):
     _registry(world, "INIT-2026-0040", graph=_graph(3), specs_source="api/docs/handoffs/FEAT-2026-0007.md")
-    gh = _quiet_gh(issues={("acme/generator", "area:mcp"): [_issue(1, "MCP bug", "area:mcp")]})
+    gh = _quiet_gh(issues={("acme/generator", "area:mcp"): [
+        _issue(1, "MCP bug", "area:mcp"),
+        _issue(2, "[RFE] MCP caching", "area:mcp", "severity:high")]})
     assert readiness.main(["--stage", "plan", "--initiative", "INIT-2026-0040", "--state-root",
                            str(world), "--area", "mcp", "--github", "--json"], github=gh) == 1
     out = json.loads(capsys.readouterr().out)

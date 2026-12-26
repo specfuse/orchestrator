@@ -157,7 +157,7 @@ It lists every generated group (`specfuse-stamp.<Group>.json`) of every repo as 
 
 ## Delivery readiness
 
-Before an initiative is picked, and again at intake and plan approval, `specfuse pm readiness` rates what it would wait on: the generator (open issues and announced breaking changes in the areas it needs, the pin against the latest release), concurrent work in the same repos, blocking issues, resources (not assessed yet), human-only steps clustered at the end, and open spec questions. It recommends `go`, `go-with-risks` or `wait`:
+Before an initiative is picked, and again at intake and plan approval, `specfuse pm readiness` rates what it would wait on: the generator (open issues in the areas it needs, of which only a high-severity bug is something to wait for; announced breaking changes; each targeted repo's pin against the latest release), concurrent work in the same repos (dormant initiatives are listed, not counted), blocking issues, resources (not assessed yet), human-only steps clustered at the end, and open spec questions. It recommends `go`, `go-with-risks` or `wait`:
 
 ```sh
 specfuse pm readiness --stage pick|plan [--initiative INIT] [--area NAME ...] [--repo PATH ...] \
