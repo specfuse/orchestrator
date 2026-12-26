@@ -10,7 +10,8 @@ command keeps that reply exactly as given, so the PM copies it into the loop fie
 of retyping it, and the field can point back at it:
 
 - the item gets an `answer: {text, at, via}` and a stable `id` (assigned when missing);
-- it moves from `next_step.needs_human` to `next_step.needs_human_answered` (never deleted),
+- it moves from `next_step.needs_human` to the registry's root `history.needs_human_answered`
+  (never deleted, and kept when next_step is removed at done or abandoned),
   so it stops showing as owed;
 - the registry is validated and committed (unless `--no-commit`).
 
@@ -35,7 +36,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from specfuse.orchestrator import paths, status
+from specfuse.orchestrator import paths, poller, status
 
 VIA = ("chat", "issue-comment", "pr-review", "pr-comment")
 _INIT = re.compile(r"^INIT-\d{4}-\d{4}$")
@@ -68,11 +69,19 @@ def _registry(state_root: Path, initiative: str) -> Path:
 
 
 def _step(path: Path) -> dict:
+    """The registry's next_step, with the answered history (kept in the root `history` block)
+    merged in, so ids stay unique across both and an answer is found wherever it is kept."""
     fm, _body = status.read_registry(path)
-    step = fm.get("next_step")
-    if not isinstance(step, dict):
+    if not isinstance(fm.get("next_step"), dict):
         raise AnswerError(f"{path.name} has no next_step, so nothing is owed")
-    return step
+    return poller.history_view(fm)
+
+
+def _answers(path: Path) -> dict:
+    """Every recorded answer of the registry, open or closed: the root `history` block and
+    next_step's lists (an initiative at done or abandoned has no next_step)."""
+    fm, _body = status.read_registry(path)
+    return poller.history_view(fm)
 
 
 def _ids(step: dict) -> set[str]:
@@ -194,7 +203,6 @@ def _record(argv: list[str]) -> int:
     ap.add_argument("--no-commit", action="store_true", help="write the registry, do not commit")
     args = ap.parse_args(argv)
 
-    from specfuse.orchestrator import poller  # the registry writer; loaded only to write
 
     try:
         state_root = paths.state_root(args.state_root)
@@ -259,7 +267,7 @@ def _show(argv: list[str]) -> int:
         else:
             raise AnswerError("pass --initiative and --id, or --ref")
         path = _registry(paths.state_root(args.state_root), initiative)
-        item = find_answer(_step(path), item_id)
+        item = find_answer(_answers(path), item_id)
         if item is None:
             raise AnswerError(f"no recorded answer {reference(initiative, item_id)}")
     except (AnswerError, RuntimeError, OSError) as exc:

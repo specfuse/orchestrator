@@ -89,23 +89,24 @@ restate it.
 | `initiatives[].next_step.needs_human[].do` | string | stable | Command or skill call to do it. Absent when there is no single command. |
 | `initiatives[].next_step.needs_human[].level` | string | stable | `stops`: work cannot go on. `call`: a decision is owed, work can go on. |
 | `initiatives[].next_step.needs_human[].since` | string | stable | ISO-8601 date-time the item has been owed since. |
-| `initiatives[].next_step.blocked_by_cleared` | list | stable | History: `blocked_by` entries that have cleared (#206). Absent when none. Same fields as `blocked_by[]`, plus the two below. |
-| `initiatives[].next_step.blocked_by_cleared[].ref` | string | stable | As `blocked_by[].ref`. |
-| `initiatives[].next_step.blocked_by_cleared[].kind` | string | stable | As `blocked_by[].kind`. |
-| `initiatives[].next_step.blocked_by_cleared[].until` | string | stable | As `blocked_by[].until`. |
-| `initiatives[].next_step.blocked_by_cleared[].note` | string | stable | As `blocked_by[].note`. Absent when none. |
-| `initiatives[].next_step.blocked_by_cleared[].cleared_at` | string | stable | ISO-8601 date-time the poller saw it cleared. |
-| `initiatives[].next_step.blocked_by_cleared[].evidence` | string | stable | What showed it cleared (`closed …`, `merged …`, `release v0.32.0 published …`, `tag v0.32.0`). Absent when not recorded. |
-| `initiatives[].next_step.needs_human_answered` | list | stable | History: answered `needs_human` items, with the person's reply verbatim (#212). Absent when none. Nothing here is owed. |
-| `initiatives[].next_step.needs_human_answered[].id` | string | stable | Stable id; the answer's reference is `<initiative id>#needs_human/<id>`. |
-| `initiatives[].next_step.needs_human_answered[].what` | string | stable | As `needs_human[].what`. |
-| `initiatives[].next_step.needs_human_answered[].do` | string | stable | As `needs_human[].do`. Absent when there was no single command. |
-| `initiatives[].next_step.needs_human_answered[].level` | string | stable | As `needs_human[].level`. |
-| `initiatives[].next_step.needs_human_answered[].since` | string | stable | As `needs_human[].since`. |
-| `initiatives[].next_step.needs_human_answered[].answer` | object | stable | The reply. |
-| `initiatives[].next_step.needs_human_answered[].answer.text` | string | stable | Exactly what the person wrote, byte for byte. Copy it; never paraphrase it. |
-| `initiatives[].next_step.needs_human_answered[].answer.at` | string | stable | ISO-8601 date-time the person gave it. |
-| `initiatives[].next_step.needs_human_answered[].answer.via` | string | stable | Where: `chat`, `issue-comment`, `pr-review` or `pr-comment`. |
+| `initiatives[].history` | object | stable | The registry's root `history` block: what already happened that outlives `next_step`, which is removed at `done` and `abandoned`. `null` when the registry has none. Registries written by 0.15.0 may still hold these two lists under `next_step`; the next write by the poller or `specfuse pm answer` moves them here. |
+| `initiatives[].history.blocked_by_cleared` | list | stable | History: `blocked_by` entries that have cleared (#206). Absent when none. Same fields as `blocked_by[]`, plus the two below. |
+| `initiatives[].history.blocked_by_cleared[].ref` | string | stable | As `blocked_by[].ref`. |
+| `initiatives[].history.blocked_by_cleared[].kind` | string | stable | As `blocked_by[].kind`. |
+| `initiatives[].history.blocked_by_cleared[].until` | string | stable | As `blocked_by[].until`. |
+| `initiatives[].history.blocked_by_cleared[].note` | string | stable | As `blocked_by[].note`. Absent when none. |
+| `initiatives[].history.blocked_by_cleared[].cleared_at` | string | stable | ISO-8601 date-time the poller saw it cleared. |
+| `initiatives[].history.blocked_by_cleared[].evidence` | string | stable | What showed it cleared (`closed …`, `merged …`, `release v0.32.0 published …`, `tag v0.32.0`). Absent when not recorded. |
+| `initiatives[].history.needs_human_answered` | list | stable | History: answered `needs_human` items, with the person's reply verbatim (#212). Absent when none. Nothing here is owed. |
+| `initiatives[].history.needs_human_answered[].id` | string | stable | Stable id; the answer's reference is `<initiative id>#needs_human/<id>`. |
+| `initiatives[].history.needs_human_answered[].what` | string | stable | As `needs_human[].what`. |
+| `initiatives[].history.needs_human_answered[].do` | string | stable | As `needs_human[].do`. Absent when there was no single command. |
+| `initiatives[].history.needs_human_answered[].level` | string | stable | As `needs_human[].level`. |
+| `initiatives[].history.needs_human_answered[].since` | string | stable | As `needs_human[].since`. |
+| `initiatives[].history.needs_human_answered[].answer` | object | stable | The reply. |
+| `initiatives[].history.needs_human_answered[].answer.text` | string | stable | Exactly what the person wrote, byte for byte. Copy it; never paraphrase it. |
+| `initiatives[].history.needs_human_answered[].answer.at` | string | stable | ISO-8601 date-time the person gave it. |
+| `initiatives[].history.needs_human_answered[].answer.via` | string | stable | Where: `chat`, `issue-comment`, `pr-review` or `pr-comment`. |
 | `initiatives[].blockers` | list | stable | The step's `blocked_by` entries, in order, with their state (#206). Empty when none. |
 | `initiatives[].blockers[].ref` | string | stable | As `next_step.blocked_by[].ref`. |
 | `initiatives[].blockers[].kind` | string | stable | As `next_step.blocked_by[].kind`. |
@@ -180,7 +181,7 @@ each one is evaluated through `gh`:
 
 The poller runs the same evaluation on every pass. Once **every** entry has cleared, it
 rewrites the step: `owner: pm-agent` (`owner_repo` and `blocking_on` dropped), a summary
-starting `Blockers cleared (…); PM to pick up:`, the entries moved to `blocked_by_cleared`
+starting `Blockers cleared (…); PM to pick up:`, the entries moved to the registry's root `history.blocked_by_cleared`
 with `cleared_at` and `evidence`, and a `needs_human` item `{id: blockers-cleared, level: stops}`
 asking for a PM session. That item is the notice: it shows here as "needs you", in the hub's
 Needs-you panel, and turns the initiative `blocked` in Herdr. The PM removes it when it

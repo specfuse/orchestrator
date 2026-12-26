@@ -9,7 +9,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -->
 
 Converted from the orchestrator repo's PM role (`agents/pm/CLAUDE.md`, role
-config v1.8.0); preserves that role's behavior for human-driven, conversational
+config v1.8.1); preserves that role's behavior for human-driven, conversational
 invocation as a plugin skill. Read-and-act router: the human asks in natural
 language, this skill loads the PM role and routes to the right sub-behavior.
 
@@ -79,7 +79,8 @@ status question, or trigger one of the PM role's owned transitions.
      or release the next step waits for as a typed `next_step.blocked_by` entry
      beside `blocking_on`; the poller hands the step back once all have cleared.
    - **Record the human's answer**: `specfuse pm answer` stores a reply to a
-     `needs_human` item verbatim and moves it to `needs_human_answered`; copy
+     `needs_human` item verbatim and moves it to the registry's root
+     `history.needs_human_answered`; copy
      `specfuse pm answer show ... --text-only` byte for byte into any loop field
      that must be in the human's own words, with its `<INIT>#needs_human/<id>`
      reference. Never paraphrase it.
