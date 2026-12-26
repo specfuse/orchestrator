@@ -401,3 +401,31 @@ def test_pm_update_dispatches(root, monkeypatch):
     monkeypatch.chdir(root)
     assert cli.main(["update", "--initiative", INIT, "--summary", "Arm F02", "--owner", "pm-agent"]) == 0
     assert _commits(root)[0] == f"chore({INIT}): Arm F02"
+
+
+def test_typed_blockers_and_answered_history_survive_an_update(root):
+    """`pm update` rewrites summary, owner and blocking_on only: the typed blockers the poller
+    watches (#206) and the human's recorded answers (#212) stay, and the result validates."""
+    reg = root / "features" / f"{INIT}.md"
+    reg.write_text(REGISTRY.replace('  updated: "2026-12-19"', (
+        "  blocked_by:\n"
+        "  - ref: acme/api#41\n"
+        "    kind: pr\n"
+        "    until: merged\n"
+        "  needs_human_answered:\n"
+        "  - id: nh-1\n"
+        "    what: \"Pick the rollout window\"\n"
+        "    level: call\n"
+        "    since: \"2026-12-18T10:00:00Z\"\n"
+        "    answer:\n"
+        "      text: \"Tuesday morning, before the lunch rush.\"\n"
+        "      at: \"2026-12-18T11:00:00Z\"\n"
+        "      via: chat\n"
+        "  updated: \"2026-12-19\"")))
+    _git(root, "commit", "--quiet", "-am", "blockers and answers")
+    assert _update(root, "--summary", "F02 waits on acme/api#41", "--owner", "human") == 0
+    step = _fm(reg.read_text())["next_step"]
+    assert step["summary"] == "F02 waits on acme/api#41"
+    assert step["blocked_by"] == [{"ref": "acme/api#41", "kind": "pr", "until": "merged"}]
+    assert step["needs_human_answered"][0]["answer"]["text"] == "Tuesday morning, before the lunch rush."
+    assert step["needs_human"][0]["what"].startswith("Release acme/api 4.2")
