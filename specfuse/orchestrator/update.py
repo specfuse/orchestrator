@@ -344,8 +344,9 @@ def run(state_root: Path, initiative: str, *, summary: str, owner: str, owner_re
             for rel, content in writes.items():
                 (stage / rel).parent.mkdir(parents=True, exist_ok=True)
                 (stage / rel).write_bytes(content if isinstance(content, bytes) else content.encode())
-            _, findings = decisions.check(stage, initiative)
+            _, findings, log_warnings = decisions.check_all(stage, initiative)
             errors += [f"{f['file']}: {f['message']}" for f in findings]
+            warnings += [f"{w['file']}: {w['message']}" for w in log_warnings]
             existing = state_root / page_rel
             if decisions.has_decisions(stage / rel_folder) or existing.is_file():
                 fresh = decisions.render(stage, initiative, origin_from=state_root)

@@ -3,7 +3,7 @@
   "$id": "decision.schema.json",
   "title": "Initiative decision",
   "description": "One decision taken while an initiative runs: the question, every viable option with its pros and cons, the one recommended and the one chosen, who chose it and on what basis, why, and how reversible it is. One file per decision: features/<INIT-ID>-decisions/D-NNN.json in the orchestration repo, next to the initiative's registry. The rules a single file cannot express (the id matches the file name, supersede links resolve both ways, an open review means status under-review) are checked by `specfuse pm decisions check`. Format, inclusion rule and process: docs/decision-log.md.",
-  "$comment": "Added 2026-12-20 for #164, from the INIT-2026-0036 pilot's decision-log.schema.json: one decision per file instead of one array per initiative; decided_by drops 'coordinator' (it was the PM during delivery) and gains an optional phase; recommended and reversible are required; confidence is required only when no human saw the question; reviews carry a channel; alternatives_recorded, source and status 'revised' are dropped. Added 2026-12-26 for #208 (additive): optional amends, the features of the same initiative whose brief the decision changes; check verifies each is in the registry's feature_graph.",
+  "$comment": "Added 2026-12-20 for #164, from the INIT-2026-0036 pilot's decision-log.schema.json: one decision per file instead of one array per initiative; decided_by drops 'coordinator' (it was the PM during delivery) and gains an optional phase; recommended and reversible are required; confidence is required only when no human saw the question; reviews carry a channel; alternatives_recorded, source and status 'revised' are dropped. Added 2026-12-26 for #208 (additive): optional amends, the features of the same initiative whose brief the decision changes; check verifies each is in the registry's feature_graph. Added 2026-12-26 for #212 (additive): optional answer_ref, the human's words the decision rests on: `<INIT>#needs_human/<id>` (a recorded answer) for basis human-answer, `<INIT>#standing/<id>` (a standing authorization) for basis standing-authorization; check resolves it against the registry, rejects a kind that does not match the basis and a standing authorization revoked on or before the decision's date, and warns (only) when such a decision has none.",
   "type": "object",
   "required": [
     "id",
@@ -124,6 +124,11 @@
         "agent-own-call"
       ],
       "description": "human-answer: the human picked. standing-authorization: an agent took its own recommendation under the human's standing instruction. agent-own-call: an agent decided within its role without asking. The last two are the decisions no human saw."
+    },
+    "answer_ref": {
+      "type": "string",
+      "pattern": "^INIT-\\d{4}-\\d{4}#(needs_human|standing)/[a-z0-9][a-z0-9-]{0,63}$",
+      "description": "The human's words this decision rests on, recorded in the initiative's registry: for basis human-answer, the recorded answer `<INIT>#needs_human/<id>` (`specfuse pm answer`); for basis standing-authorization, the standing authorization `<INIT>#standing/<id>` (`specfuse pm answer standing`), whose one scope is re-arming a unit after a failure that is not the code's fault. `specfuse pm decisions check` resolves it, rejects the other kind and a standing authorization revoked on or before `date`, and warns when a human-answer or standing-authorization decision has none."
     },
     "rationale": {
       "type": "string",

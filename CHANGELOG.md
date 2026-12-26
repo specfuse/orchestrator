@@ -26,6 +26,17 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- Standing authorizations: `specfuse pm answer standing --initiative INIT --scope re-arm-non-code-failure (--text TEXT | --text-file PATH|-) --via VIA [--at] [--no-commit]` records the human's standing instruction verbatim in a new root registry list, `history.standing_authorizations` (`{id, text, at, via, scope, revoked_at?, revoked_text?}`), and commits; it is cited as `<INIT>#standing/<id>` and survives the initiative closing. `specfuse pm answer revoke --ref <INIT>#standing/<id> (--text ... | --text-file ...) [--at]` marks one withdrawn and keeps it. `scope` is a closed list with one value, `re-arm-non-code-failure`: a standing instruction may cover only re-arming a work unit after a failure that is not the code's fault; waivers, disabling the AI judge and human-step evidence always need a recorded `needs_human` answer for that case. `validate-frontmatter` rejects a repeated id. `specfuse pm status --json` reports the list under `initiatives[].history` (#212)
+- `specfuse pm answer show --ref` resolves both `<INIT>#needs_human/<id>` and `<INIT>#standing/<id>`; its `--json` output gains `kind` (`needs_human` or `standing`), and for a standing authorization gives `text`, `at`, `via`, `scope`, `revoked`, `revoked_at` and `revoked_text`. `specfuse.orchestrator.answer.resolve(state_root, ref)` returns the same record to other code (#212)
+- Decisions gain an optional `answer_ref`: the recorded answer (`<INIT>#needs_human/<id>`) a `human-answer` decision rests on, or the standing authorization (`<INIT>#standing/<id>`) a `standing-authorization` decision was taken under. `specfuse pm decisions check` fails a ref that does not resolve, one of the wrong kind for the basis, one naming another initiative, and a standing authorization given after the decision's date or revoked on or before it (#212)
+- `specfuse pm decisions check` reports warnings, which do not fail it: a `human-answer` or `standing-authorization` decision without `answer_ref` is one, so existing logs keep passing. Text output prints `warning: <file>: <message>` lines; `--json` gains a `warnings` list beside `findings`; `specfuse pm update` and `specfuse pm validate-changes` print them (#212)
+
+### Changed
+
+- PM role 1.9.0 and decision-log skill 1.2: the PM records a standing instruction and its withdrawal with `specfuse pm answer standing` / `revoke`, cites an active one only for a re-arm after a non-code failure (with the failure's evidence), always asks for a recorded answer for waivers, judge-disable and human-step evidence, and sets `answer_ref` on `human-answer` and `standing-authorization` decisions (#212)
+
 ## [0.15.1] - 2026-12-26
 
 ### Fixed

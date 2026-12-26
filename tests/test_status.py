@@ -107,6 +107,16 @@ state: done
 involved_repos:
   - acme/Backend
 autonomy_default: review
+history:
+  standing_authorizations:
+    - id: sa-1
+      text: "Re-arm infrastructure failures without asking me."
+      at: "2026-11-02T09:00:00Z"
+      via: chat
+      scope:
+        - re-arm-non-code-failure
+      revoked_at: "2026-11-20T09:00:00Z"
+      revoked_text: "Ask me again from now on."
 feature_graph:
   - id: F01
     type: implementation

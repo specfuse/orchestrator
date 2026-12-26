@@ -8,6 +8,10 @@ Each decision is one JSON file, `features/<INIT>-decisions/D-NNN.json`, validate
 the id matches the file name, option keys are unique and `recommended` / `chosen` name one,
 supersede links resolve both ways, every feature a decision `amends` is in the registry's
 feature_graph, and a decision is `under-review` exactly when one of its reviews is open.
+A decision cites the human's words it rests on in `answer_ref`: a `human-answer` decision the
+recorded answer `<INIT>#needs_human/<id>`, a `standing-authorization` decision the standing
+authorization `<INIT>#standing/<id>` (answer.py); `check` resolves it against the registry and
+warns (only) when such a decision has none (#212).
 `render` writes the page (decisions_page.py) next to the log, `features/<INIT>-decisions.html`,
 which is committed; `render --check` fails when that page differs from a fresh render (the
 render is deterministic: no clock, no machine-specific path). `amending` lists the current
@@ -161,22 +165,103 @@ def cross_check(decisions: dict[str, dict], folder: Path, present: set[str] | No
     return findings
 
 
-def check(state_root: Path, initiative: str | None = None) -> tuple[int, list[dict]]:
-    """Check one initiative's log, or every log. Returns (decisions checked, findings)."""
+# The kind of record each basis cites in `answer_ref` (#212). agent-own-call cites none.
+ANSWER_KIND = {"human-answer": "needs_human", "standing-authorization": "standing"}
+_KIND_NAME = {"needs_human": "a recorded needs_human answer `<INIT>#needs_human/<id>`",
+              "standing": "a standing authorization `<INIT>#standing/<id>`"}
+
+
+def _registry_readable(state_root: Path, initiative: str) -> bool:
+    from specfuse.orchestrator import status
+
+    try:
+        fm, _ = status.read_registry(state_root / "features" / f"{initiative}.md")
+    except (OSError, ValueError, UnicodeDecodeError, yaml.YAMLError):
+        return False
+    return isinstance(fm, dict)
+
+
+def answer_ref_check(decisions: dict[str, dict], folder: Path, state_root: Path,
+                     initiative: str) -> tuple[list[dict], list[dict]]:
+    """(errors, warnings) for the decisions' `answer_ref` (#212).
+
+    Errors: a `human-answer` decision citing a standing authorization, or a
+    `standing-authorization` decision citing a needs_human answer; a ref naming another
+    initiative; and, when the registry can be read, a ref that does not resolve, or a standing
+    authorization given after the decision's date or revoked on or before it. A warning, not an
+    error, when a `human-answer` or `standing-authorization` decision has no `answer_ref`, so
+    logs written before the field existed keep passing."""
+    from specfuse.orchestrator import answer
+
+    errors: list[dict] = []
+    warnings: list[dict] = []
+    readable = _registry_readable(state_root, initiative)
+    for did, d in decisions.items():
+        path = folder / f"{did}.json"
+        want = ANSWER_KIND.get(d["basis"])
+        ref = d.get("answer_ref")
+        if ref is None:
+            if want:
+                warnings.append(_finding(path, f"basis {d['basis']} without answer_ref: cite "
+                                               f"{_KIND_NAME[want]} it rests on"))
+            continue
+        parsed = answer.parse_ref(ref)
+        if parsed is None:  # the schema reports the pattern
+            continue
+        kind, ref_init, _ = parsed
+        if want and kind != want:
+            errors.append(_finding(path, f"basis {d['basis']} cites {ref}, but must cite "
+                                         f"{_KIND_NAME[want]}"))
+            continue
+        if ref_init != initiative:
+            errors.append(_finding(path, f"answer_ref {ref} names another initiative; cite one "
+                                         f"recorded in features/{initiative}.md"))
+            continue
+        if not readable:
+            continue
+        view = answer.resolve(state_root, ref)
+        if view is None:
+            what = "recorded answer" if kind == "needs_human" else "standing authorization"
+            errors.append(_finding(path, f"answer_ref {ref} does not resolve: no {what} with that "
+                                         f"id in features/{initiative}.md"))
+            continue
+        if kind == "standing":
+            if str(view.get("at") or "")[:10] > d["date"]:
+                errors.append(_finding(path, f"answer_ref {ref} was given at {view['at']}, after "
+                                             f"the decision's date {d['date']}"))
+            if view["revoked"] and str(view["revoked_at"])[:10] <= d["date"]:
+                errors.append(_finding(path, f"answer_ref {ref} was revoked at {view['revoked_at']}, "
+                                             f"on or before the decision's date {d['date']}"))
+    return errors, warnings
+
+
+def check_all(state_root: Path, initiative: str | None = None) -> tuple[int, list[dict], list[dict]]:
+    """Check one initiative's log, or every log. Returns (decisions checked, findings,
+    warnings): a finding fails the check, a warning does not."""
     dirs = decision_dirs(state_root)
     if initiative:
         dirs = {initiative: decision_dir(state_root, initiative)} if initiative in dirs else {}
-    count, findings = 0, []
+    count, findings, warnings = 0, [], []
     for init, folder in dirs.items():
         if not (state_root / "features" / f"{init}.md").is_file():
             findings.append(_finding(folder, f"no registry features/{init}.md for this log"))
         decisions, present, found = load(folder)
         findings += found + cross_check(decisions, folder, present, registry_features(state_root, init))
+        ref_errors, ref_warnings = answer_ref_check(decisions, folder, state_root, init)
+        findings += ref_errors
+        warnings += ref_warnings
         count += len(decisions) + len({f["file"] for f in found})
     root = state_root.as_posix().rstrip("/") + "/"
-    for f in findings:
+    for f in findings + warnings:
         if f["file"].startswith(root):
             f["file"] = f["file"][len(root):]
+    return count, findings, warnings
+
+
+def check(state_root: Path, initiative: str | None = None) -> tuple[int, list[dict]]:
+    """Check one initiative's log, or every log. Returns (decisions checked, findings); the
+    warnings are left out (`check_all` returns them)."""
+    count, findings, _warnings = check_all(state_root, initiative)
     return count, findings
 
 
@@ -209,6 +294,7 @@ def _checked(state_root: Path, initiative: str) -> tuple[dict[str, dict], set[st
         return {}, set(), set()
     valid, present, findings = load(folder)
     findings += cross_check(valid, folder, present, registry_features(state_root, initiative))
+    findings += answer_ref_check(valid, folder, state_root, initiative)[0]
     return valid, present, {Path(f["file"]).stem for f in findings} & present
 
 
@@ -402,7 +488,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="command", required=True)
     chk = sub.add_parser("check", help="validate every decision against the schema and the cross-file rules")
     chk.add_argument("--initiative", metavar="ID", help="only this initiative (INIT-YYYY-NNNN)")
-    chk.add_argument("--json", action="store_true", help="print the findings as JSON")
+    chk.add_argument("--json", action="store_true",
+                     help="print {decisions, findings, warnings} as JSON; warnings do not fail the check")
     nxt = sub.add_parser("next-id", help="print the next unused decision id for an initiative")
     nxt.add_argument("--initiative", metavar="ID", required=True)
     ren = sub.add_parser("render", help="write the initiative's decision page (self-contained HTML) "
@@ -471,13 +558,18 @@ def main(argv: list[str] | None = None) -> int:
         out.write_text(page, encoding="utf-8")
         print(out)
         return 0
-    count, findings = check(state_root, args.initiative)
+    count, findings, warnings = check_all(state_root, args.initiative)
     if args.json:
-        sys.stdout.write(json.dumps({"decisions": count, "findings": findings}, indent=2) + "\n")
+        sys.stdout.write(json.dumps({"decisions": count, "findings": findings, "warnings": warnings},
+                                    indent=2) + "\n")
     else:
         for f in findings:
             sys.stdout.write(f"{f['file']}: {f['message']}\n")
+        for w in warnings:
+            sys.stdout.write(f"warning: {w['file']}: {w['message']}\n")
         verdict = "OK" if not findings else f"{len(findings)} finding(s)"
+        if warnings:
+            verdict += f", {len(warnings)} warning(s)"
         sys.stdout.write(f"{count} decision(s) checked: {verdict}\n")
     return 1 if findings else 0
 

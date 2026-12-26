@@ -326,7 +326,8 @@ def _validate_frontmatter(path: Path) -> None:
 _NEXT_STEP_ORDER = ("summary", "owner", "owner_repo", "blocking_on", "blocked_by", "needs_human",
                     "updated", "blocked_by_cleared", "needs_human_answered")
 _ITEM_ORDER = ("id", "what", "do", "level", "since", "ref", "kind", "until", "note",
-               "cleared_at", "evidence", "answer", "text", "at", "via")
+               "cleared_at", "evidence", "answer", "text", "at", "via", "scope", "revoked_at",
+               "revoked_text")
 
 
 def _ordered(data: dict, order: tuple[str, ...]) -> list[str]:
@@ -390,12 +391,15 @@ def _yaml_dump_block(data: dict) -> str:
     return "\n".join(out_lines) + "\n"
 
 
-def _rewrite_registry(path: Path, new_state: str, next_step: dict | None) -> None:
+def _rewrite_registry(path: Path, new_state: str, next_step: dict | None,
+                      history_replace: dict | None = None) -> None:
     """Rewrite the registry frontmatter with the new state and next_step block.
 
     Preserves field ordering by editing in place: rewrites the `state:` line,
     then strips any existing `next_step:` block, then inserts the new block
-    (or omits it for terminal/pre-planning transitions).
+    (or omits it for terminal/pre-planning transitions). *history_replace* maps a
+    history key to the full list it becomes (an entry changed in place, such as a revoked
+    standing authorization); every other history list is lifted as usual.
     """
     text = path.read_text(encoding="utf-8")
     m = FRONTMATTER_RE.match(text)
@@ -412,6 +416,14 @@ def _rewrite_registry(path: Path, new_state: str, next_step: dict | None) -> Non
     #    block, which nothing strips: next_step goes at done/abandoned, the history must not.
     current = yaml.safe_load(fm) or {}
     history = lift_history(current, next_step)
+    for key, items in (history_replace or {}).items():
+        if key not in NEXT_STEP_HISTORY:
+            raise RuntimeError(f"{key!r} is not a history list")
+        if items:
+            history[key] = list(items)
+        else:
+            history.pop(key, None)
+    history = {k: history[k] for k in NEXT_STEP_HISTORY if k in history}
     if next_step is not None:
         next_step = {k: v for k, v in next_step.items() if k not in NEXT_STEP_HISTORY}
 
@@ -447,6 +459,20 @@ def write_next_step(path: Path, next_step: dict) -> None:
     original = path.read_text(encoding="utf-8")
     try:
         _rewrite_registry(path, str(parse_frontmatter(path)["state"]), next_step)
+        _validate_frontmatter(path)
+    except Exception:
+        path.write_text(original, encoding="utf-8")
+        raise
+
+
+def write_history(path: Path, history_replace: dict) -> None:
+    """Replace whole lists of the registry's root `history` block (state and next_step kept
+    as they are), then validate. Restores the file on any failure, like write_next_step."""
+    original = path.read_text(encoding="utf-8")
+    try:
+        fm = parse_frontmatter(path)
+        step = fm.get("next_step") if isinstance(fm.get("next_step"), dict) else None
+        _rewrite_registry(path, str(fm["state"]), step, history_replace)
         _validate_frontmatter(path)
     except Exception:
         path.write_text(original, encoding="utf-8")

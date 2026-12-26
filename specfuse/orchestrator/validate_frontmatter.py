@@ -169,7 +169,8 @@ def _message(err, frontmatter: dict) -> str:
 
 def errors_for(validator: Draft202012Validator, frontmatter: dict, source: str) -> list[str]:
     """Error strings for *frontmatter*, sorted by path; empty means it validated. Also the
-    rules the schema cannot state: `needs_human` ids unique across the step's lists (#212)."""
+    rules the schema cannot state: `needs_human` ids unique across the step's lists, and
+    standing authorization ids unique within theirs (#212)."""
     errors = sorted(
         validator.iter_errors(frontmatter), key=lambda e: list(e.absolute_path)
     )
@@ -178,7 +179,27 @@ def errors_for(validator: Draft202012Validator, frontmatter: dict, source: str) 
         f"{_message(err, frontmatter)}"
         for err in errors
         if not _is_mint_echo(err, validator, frontmatter)
-    ] + needs_human_id_errors(frontmatter, source)
+    ] + needs_human_id_errors(frontmatter, source) + standing_id_errors(frontmatter, source)
+
+
+def standing_id_errors(frontmatter: dict, source: str) -> list[str]:
+    """Errors for a standing authorization id used twice in `history.standing_authorizations`:
+    a reference `<INIT>#standing/<id>` must name one record (#212)."""
+    if not isinstance(frontmatter, dict):
+        return []
+    history = frontmatter.get("history") if isinstance(frontmatter.get("history"), dict) else {}
+    items = history.get("standing_authorizations")
+    seen: set[str] = set()
+    errors = []
+    for i, item in enumerate(items if isinstance(items, list) else []):
+        sid = item.get("id") if isinstance(item, dict) else None
+        if not isinstance(sid, str):
+            continue
+        if sid in seen:
+            errors.append(f"{source} at history/standing_authorizations/{i}/id: id {sid!r} is used "
+                          "more than once in standing_authorizations")
+        seen.add(sid)
+    return errors
 
 
 def needs_human_id_errors(frontmatter: dict, source: str) -> list[str]:

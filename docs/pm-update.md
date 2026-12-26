@@ -39,7 +39,9 @@ specfuse pm update --initiative INIT-2026-0040 --summary TEXT --owner OWNER
    change, newest last, linking decisions by id (`D-014`) rather than restating them.
 3. **Decisions.** Copies each `--decision` file into the log, then runs
    `specfuse pm decisions check` on the whole log (schema, the `decided_by` enum, supersede
-   links, `amends` against the feature graph).
+   links, `amends` against the feature graph, `answer_ref` against the registry). Its
+   warnings (a `human-answer` or `standing-authorization` decision without `answer_ref`) are
+   printed and do not stop the write.
 4. **Page.** Renders `features/<INIT>-decisions.html` in place when the log has a decision
    ([`decision-log.md`](decision-log.md)), so the committed page always matches the log.
 5. **Validation.** Validates the new registry frontmatter as `specfuse validate-frontmatter`
