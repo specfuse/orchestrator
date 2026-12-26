@@ -29,7 +29,7 @@ import sys
 import time
 from pathlib import Path
 
-from specfuse.orchestrator import ids, paths
+from specfuse.orchestrator import decisions, ids, paths
 
 try:
     import yaml
@@ -72,6 +72,16 @@ def ready_qa_issues(slug: str) -> list[dict]:
     return out
 
 
+def amending_note(state_root: Path, cid: str) -> str:
+    """The decisions that amend the feature's brief (`specfuse pm decisions amending`), to
+    append to the dispatch prompt; empty when there are none or `cid` is not `INIT-…/FNN` (#208)."""
+    m = re.fullmatch(r"(INIT-\d{4}-\d{4})/(F\d{2})", cid)
+    if not m:
+        return ""
+    found = decisions.amending(state_root, m.group(1), m.group(2))
+    return "\n\n" + decisions.format_amending(m.group(1), m.group(2), found) if found else ""
+
+
 def dispatch_one(issue: dict, dry: bool) -> None:
     slug = issue["_repo"]
     num = issue["number"]
@@ -94,7 +104,7 @@ def dispatch_one(issue: dict, dry: bool) -> None:
         f"cross-feature regression invariant (write no labels/state to a feature you do not own — "
         f"file a regression as a NEW feature), set this feature's state labels via the canonical "
         f"state:* scheme, and close/PR per the skill. Escalate per the skill if in doubt."
-    )
+    ) + amending_note(paths.state_root(), cid)
     proc = subprocess.run(["claude", "-p", prompt], cwd=str(paths.state_root()))
     print(f"    dispatched {cid} ({slug}#{num}) -> QA agent (exit {proc.returncode})")
 

@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from specfuse.orchestrator import cli, validate_changes
+from specfuse.orchestrator import cli, decisions, validate_changes
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -111,7 +111,7 @@ def test_valid_added_lines_pass(repo):
                    "events/INIT-2026-0003.jsonl": f"{VALID}\n"}, "append")
     errors, warnings, counts = validate_changes.check(repo, "main")
     assert errors == []
-    assert counts == {"event_lines": 3, "event_logs": 2, "registries": 0}
+    assert counts == {"event_lines": 3, "event_logs": 2, "registries": 0, "decision_logs": 0}
 
 
 def test_an_invalid_added_line_fails_at_its_line(repo):
@@ -259,5 +259,93 @@ def test_state_in_a_subdirectory_of_the_repo(tmp_path):
                        "orch/features/INIT-2026-0001.md": INVALID_REGISTRY,
                        "events/INIT-2026-0001.jsonl": "outside\nstill not json\n"}, "change")
     errors, _w, counts = validate_changes.check(tmp_path / "orch", "main")
-    assert counts == {"event_lines": 1, "event_logs": 1, "registries": 1}
+    assert counts == {"event_lines": 1, "event_logs": 1, "registries": 1, "decision_logs": 0}
     assert {p for p, _l, _m in errors} == {"features/INIT-2026-0001.md"}
+
+
+# --- decision logs (#210) ----------------------------------------------------------------
+
+DECISION = json.loads((REPO_ROOT / "shared" / "schemas" / "examples" / "decision.json").read_text())
+LOG = "features/INIT-2026-0001-decisions"
+PAGE = "features/INIT-2026-0001-decisions.html"
+
+
+def _decision(did: str = "D-001", **changes) -> str:
+    return json.dumps({**DECISION, "id": did, **changes}, indent=2) + "\n"
+
+
+def _page(repo: Path) -> str:
+    """The page a fresh render gives for the log as it is in the working tree."""
+    return decisions.render(repo, "INIT-2026-0001")
+
+
+def test_decision_log_pattern():
+    match = validate_changes.DECISION_PATH.fullmatch
+    assert match(f"{LOG}/D-001.json").group(1) == "INIT-2026-0001"
+    assert match(PAGE) and match(f"{LOG}/.gitkeep")
+    for name in ("features/INIT-2026-0001.md", "features/INIT-2026-0001-plan.md",
+                 "features/INIT-2026-0001-decisions.json"):
+        assert not match(name), name
+
+
+def test_a_valid_decision_with_its_current_page_passes(repo):
+    _commit(repo, {f"{LOG}/D-001.json": _decision()}, "decide")
+    _commit(repo, {PAGE: _page(repo)}, "page")
+    errors, _w, counts = validate_changes.check(repo, "main")
+    assert errors == [] and counts["decision_logs"] == 1
+
+
+def test_a_bad_decision_file_fails(repo):
+    _commit(repo, {f"{LOG}/D-001.json": _decision(decided_by="pm-agent")}, "decide")
+    _commit(repo, {PAGE: _page(repo)}, "page")
+    errors, _w, _c = validate_changes.check(repo, "main")
+    assert [p for p, _l, _m in errors] == [f"{LOG}/D-001.json"]
+    assert "decided_by" in errors[0][2]
+
+
+def test_a_decision_without_its_page_fails(repo):
+    _commit(repo, {f"{LOG}/D-001.json": _decision()}, "decide")
+    errors, _w, _c = validate_changes.check(repo, "main")
+    assert [p for p, _l, _m in errors] == [PAGE] and f"{PAGE} is missing" in errors[0][2]
+
+
+def test_a_stale_page_fails(repo):
+    _commit(repo, {f"{LOG}/D-001.json": _decision()}, "decide")
+    _commit(repo, {PAGE: _page(repo)}, "page")
+    _commit(repo, {f"{LOG}/D-002.json": _decision("D-002")}, "decide again, forget the page")
+    errors, _w, _c = validate_changes.check(repo, "main")
+    assert [p for p, _l, _m in errors] == [PAGE]
+    assert "stale" in errors[0][2] and "specfuse pm decisions render --initiative INIT-2026-0001" in errors[0][2]
+
+
+def test_an_edited_page_alone_is_checked(repo):
+    _commit(repo, {f"{LOG}/D-001.json": _decision()}, "decide")
+    _commit(repo, {PAGE: _page(repo)}, "page")
+    _git(repo, "branch", "-f", "main", "HEAD")
+    _commit(repo, {PAGE: _page(repo).replace("<title>", "<title>edited ")}, "hand edit")
+    errors, _w, counts = validate_changes.check(repo, "main")
+    assert counts["decision_logs"] == 1 and [p for p, _l, _m in errors] == [PAGE]
+
+
+def test_decision_logs_are_read_at_head(repo):
+    _commit(repo, {f"{LOG}/D-001.json": _decision(chosen="nope")}, "bad")
+    (repo / LOG / "D-001.json").write_text(_decision())  # fixed, but not committed
+    (repo / PAGE).write_text(_page(repo))
+    errors, _w, _c = validate_changes.check(repo, "main")
+    assert f"{LOG}/D-001.json" in {p for p, _l, _m in errors}
+
+
+def test_an_untouched_bad_log_is_not_read(repo):
+    _commit(repo, {f"{LOG}/D-001.json": _decision(chosen="nope")}, "bad, on main")
+    _git(repo, "branch", "-f", "main", "HEAD")
+    _commit(repo, {"features/INIT-2026-0001.md": VALID_REGISTRY + "\n.\n"}, "edit the registry")
+    errors, _w, counts = validate_changes.check(repo, "main")
+    assert errors == [] and counts["decision_logs"] == 0
+
+
+def test_main_names_the_decision_logs(repo, monkeypatch, capsys):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    _commit(repo, {f"{LOG}/D-001.json": _decision()}, "decide")
+    _commit(repo, {PAGE: _page(repo)}, "page")
+    assert validate_changes.main(["--repo", str(repo), "--base", "main"]) == 0
+    assert "1 decision log(s)" in capsys.readouterr().out

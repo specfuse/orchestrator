@@ -1,4 +1,4 @@
-# PM agent — plan-review UX skill (v1.2)
+# PM agent — plan-review UX skill (v1.3)
 
 ## Purpose
 
@@ -126,6 +126,28 @@ The `## Task TNN — <type>, <repo>` heading line is a human-readable rendering 
 - **Two-surface split.** Structural edits and prompt edits do not collide. The YAML is the machine contract; the prose is the human-to-agent contract for drafting.
 - **No duplicate source of truth.** The feature frontmatter's `task_graph` is always the canonical live state during `plan_review`; the plan file's YAML block is overwritten back into the frontmatter on every re-ingest, keeping them in sync. When the next phase (`generating`) begins, the plan file is historical and the frontmatter alone governs.
 
+### Progress log and amended briefs
+
+Two parts of an initiative's plan file outlive `plan_review` (#208, #210):
+
+- **The progress log.** After approval the plan is also the initiative's running record: its
+  last section whose heading starts with `## Progress` (`## Progress log` by default; a dated
+  `## Progress (YYYY-MM-DD)` is read the same way) holds one dated line per status change,
+  newest last. Append to it only through `specfuse pm update --progress "<line>"`, which
+  writes `- YYYY-MM-DD: <line>`, rewrites the registry's `next_step`, adds any decisions,
+  re-renders the decision page and commits once
+  ([`docs/pm-update.md`](../../../../docs/pm-update.md)). Do not edit earlier lines, and do
+  not hand-copy the status into a goal file or panel elsewhere: those derive from the
+  registry (`specfuse pm status --json`).
+- **Amended briefs.** A feature's brief (its prompt prose) is written at decomposition and is
+  not rewritten when a later decision changes its premise; the decision lists the feature in
+  `amends` instead ([`docs/decision-log.md`](../../../../docs/decision-log.md)
+  §"Decisions that amend a feature's brief"). Whenever the plan is shown for review, or a
+  question about a feature is answered from it, run
+  `specfuse pm decisions amending --initiative <INIT> --feature <FNN>` for each feature that
+  `specfuse pm status` marks "brief amended by …" and present that output with the brief:
+  where they disagree, the decision holds.
+
 ## Phase A — Plan-file emission
 
 Invoked once, after task decomposition has written a `task_graph` into the feature frontmatter and emitted `task_graph_drafted`.
@@ -145,6 +167,7 @@ The skill confirms, by direct read:
    - Frontmatter `feature_correlation_id: <id>`, `plan_pass: <n>` (1 for initial emission, else the previous pass + 1).
    - Copy `involved_repos`, `autonomy_default`, and `task_graph` verbatim into the `## Task graph` YAML block.
    - Generate a `### Task TNN — <type>, <assigned_repo>` section per task, in `task_graph` order. The `### Work unit prompt` subsection starts with a placeholder line (`<draft the work unit prompt for this task>`) on initial emission. On emission pass ≥ 2, preserve any existing prose from the previous plan file for tasks whose `id` is unchanged — re-emission is about structural refresh, not prose reset.
+   - On emission pass ≥ 2, carry an existing progress log (§"Progress log and amended briefs") over verbatim as the file's last section.
 3. Write the plan file to `/features/<correlation_id>-plan.md`. Re-read it back; confirm the YAML block parses and the task ordering matches the source frontmatter.
 4. Update the feature frontmatter: flip `state` from `planning` to `plan_review`. Touch no other field.
 5. Construct the `plan_ready` event:

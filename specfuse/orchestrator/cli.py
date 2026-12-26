@@ -665,8 +665,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers.add_parser(
         "decisions",
-        help="initiative decision logs: check validates them, next-id allocates an id "
+        help="initiative decision logs: check validates them, next-id allocates an id, render "
+             "writes the page next to the log, amending lists what changed a feature's brief "
              "(docs/decision-log.md)",
+        add_help=False,
+    )
+    subparsers.add_parser(
+        "update",
+        help="one PM status change: next_step, a progress line and decisions, validated, "
+             "rendered and committed once (docs/pm-update.md)",
         add_help=False,
     )
     subparsers.add_parser(
@@ -704,6 +711,10 @@ def main(argv: list[str] | None = None) -> int:
         from specfuse.orchestrator import decisions
 
         return decisions.main([*argv[1:], *remainder])
+    if args.command == "update":
+        from specfuse.orchestrator import update
+
+        return update.main([*argv[1:], *remainder])
     if args.command == "validate-changes":
         from specfuse.orchestrator import validate_changes
 

@@ -1,4 +1,4 @@
-# PM agent — task decomposition skill (v1.3)
+# PM agent — task decomposition skill (v1.4)
 
 ## Purpose
 
@@ -59,6 +59,8 @@ Read the feature registry frontmatter and confirm:
 - **When the entry has `specs_source`** (it was minted from a handoff manifest), the manifest still passes the contract's mechanical gates at planning entry: `specfuse pm handoff check --manifest <specs repo checkout>/<specs_source>` exits `0`. Fetch the specs repo first, so freshness is measured against its current default branch. A `stale` or `open_blockers` finding is a `spec_level_blocker` (escalate per [`escalation-protocol.md`](../../../../shared/rules/escalation-protocol.md); do not decompose); the producer re-runs `/prepare-handoff`. The contract requires this check "at receipt and again when planning starts" because the specs can move between the two.
 
 Read the prose body for the `## Description`, `## Scope`, `## Out of scope`, `## Related specs`, and `## Task routing` sections. Every spec path listed under `## Related specs` is read next.
+
+**Decisions that amend a brief.** On a re-decomposition pass of an initiative that has a decision log, run `specfuse pm decisions amending --initiative <INIT> --feature <FNN>` for every feature already in the graph (`specfuse pm status` marks the ones with any). Treat each output as part of that feature's brief, and where the brief and a decision disagree, the decision holds: carry the decided premise into the re-drafted brief and work-unit prompt, and paste the `amending` output verbatim under the brief so the drafting and dispatch prompts built from it see the same thing. A decision taken during decomposition that changes an existing feature's brief is recorded in the log with that feature in `amends` (the [`decision-log`](../decision-log/SKILL.md) skill), not only in the brief.
 
 ### Step 2 — Identify capabilities from the spec
 

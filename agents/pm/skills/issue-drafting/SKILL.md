@@ -1,4 +1,4 @@
-# PM agent — issue-drafting skill (v1.4)
+# PM agent — issue-drafting skill (v1.5)
 
 ## Purpose
 
@@ -100,6 +100,8 @@ If the task's `depends_on` is empty, extend the intent: "…and flip the issue t
 ### Step 2 — Read inputs
 
 Read the feature registry's frontmatter and the target task's `task_graph` entry. Read the plan-review file's `### Work unit prompt` section for the target task. Re-read [`../../issue-drafting-spec.md`](../../issue-drafting-spec.md) and this skill.
+
+**Decisions that amend the brief (#208).** For a feature of an initiative (`INIT-YYYY-NNNN/FNN`), run `specfuse pm decisions amending --initiative <INIT> --feature <FNN>` and read its output as part of the brief: the plan's prose was written at decomposition, and a later decision may have changed its premise. Where the two disagree, the decision holds; shape the body from the decided premise, never the superseded one. Include the output **verbatim** in the issue's `## Context`, under a line "Decisions that amend this feature's brief:", so the agent that works the issue sees them too. Do the same in every other prompt that drafts or dispatches the feature (a feature-loop draft, a dispatch session): the `amending` output goes in as written. When it prints "No current decision amends …", nothing is added.
 
 **Plan-file fallback (F3.29).** The normal path reads `/features/<feature_correlation_id>-plan.md` and uses each task's `### Work unit prompt` section as the prose source. If the plan file does not exist on the orchestration repo's current HEAD (unusual path — e.g., plan-review was handled inline without materializing the plan-review file, or the feature is minimal and `plan_review → generating` was signaled directly), the skill falls back to deriving work-unit prompts from the feature registry's per-acceptance-criteria prose in `## Acceptance criteria` plus the `## Description` and `## Scope` sections. The fallback is honest — log the deviation from the normal flow in the drafting transcript as `plan_file_fallback: true` so a reviewer reading the transcript later can see the work-unit prompt was registry-derived, not plan-file-derived.
 

@@ -18,6 +18,7 @@ features/
   INIT-2026-0040-decisions/
     D-001.json
     D-002.json
+  INIT-2026-0040-decisions.html     the rendered page, committed with the log
 ```
 
 Each file is one decision, validated by
@@ -34,9 +35,11 @@ specfuse pm decisions check --initiative INIT-2026-0040 --json
 
 `check` validates every file against the schema, then the rules one file cannot express: the
 id matches the file name, option keys are unique and `recommended` and `chosen` each name one,
-`supersedes` and `superseded_by` point at each other, and a decision is `under-review` exactly
-when one of its reviews is `open`. It also reports a log whose registry is missing and any file
-in the folder that is not `D-NNN.json`. It writes nothing.
+`supersedes` and `superseded_by` point at each other, every feature in `amends` is in the
+registry's `feature_graph` (skipped when the registry has none or cannot be read), and a
+decision is `under-review` exactly when one of its reviews is `open`. It also reports a log
+whose registry is missing and any file in the folder that is not `D-NNN.json`. It writes
+nothing.
 
 The log is the single place decisions are written. The registry, the goal file and a feature's
 PLAN.md link to a decision by id (`D-014`) instead of restating it; restated copies drifted in
@@ -45,16 +48,33 @@ the pilot.
 ## Reading it
 
 ```
-specfuse pm decisions render --initiative INIT-2026-0040            # prints the page's path
+specfuse pm decisions render --initiative INIT-2026-0040            # writes features/INIT-2026-0040-decisions.html
+specfuse pm decisions render --initiative INIT-2026-0040 --check    # exit 1 when that page is stale or missing
 specfuse pm decisions render --initiative INIT-2026-0040 --out -    # the page on stdout
+specfuse pm decisions render --initiative INIT-2026-0040 --out PATH # the page somewhere else
 ```
 
-`render` writes one self-contained HTML page (the data is embedded, it opens offline) to a
-file in the temp directory, or to `--out`. It never writes into the orchestration repo: the
-page is generated when someone opens it, not committed. By default it lists the decisions no
-human saw first, least confident first, because those are the ones worth a look; it filters by
-confidence, by who decided, by feature and by status, and searches. Decisions that fail
-`check` are left out and counted in a banner.
+`render` writes one self-contained HTML page (the data is embedded, it opens offline) next to
+the log, `features/<INIT>-decisions.html`, and prints its path. The page is **committed with
+the log**, in the same change as the decisions it shows, so it can be opened from the
+repository without running anything. The render is deterministic (no clock, no machine path:
+the same files give the same bytes), so `--check` compares the committed page with a fresh
+render and exits 1, naming the file, when they differ, or when the page is missing while the
+log holds a decision. It writes nothing. A log with no decision yet needs no page.
+
+The page lists the decisions no human saw first, least confident first, because those are
+the ones worth a look; it filters by confidence, by who decided, by feature (a decision that
+amends a feature's brief is listed under that feature too) and by status, and searches.
+Decisions that fail `check` are left out and counted in a banner.
+
+**In CI.** `specfuse pm validate-changes`, which the orchestration repo's managed
+`specfuse-validate` workflow runs on every pull request, checks each decision log the pull
+request touches (a file under `features/<INIT>-decisions/`, or the page): `check` on the
+whole log, then `render --check`. An invalid decision (a `decided_by` outside the enum, a
+broken supersede link, an unknown feature in `amends`) or a page not re-rendered fails the
+pull request. Logs the pull request does not touch are not read. The review repo the page
+embeds comes from the `origin` remote, which is the same GitHub repository locally and in
+CI; pass the same `--review-repo` to both when it is not.
 
 **Ask about this** on a decision drafts a clarify or change request. **Copy for the PM
 session** puts it on the clipboard to paste into the PM session, which is where questions
@@ -63,8 +83,31 @@ usually arrive. **File a decision-review issue** opens a prefilled GitHub issue 
 `--review-repo`), the path for when no session is running.
 
 `specfuse pm status --json` carries each initiative's counts (`decisions`: current, taken by
-agents, low confidence, under review, failing the check); see
-[`status-json.md`](status-json.md).
+agents, low confidence, under review, failing the check) and, on each feature, the decisions
+that amend its brief (`amended_by`); see [`status-json.md`](status-json.md).
+
+## Decisions that amend a feature's brief
+
+A feature's brief in the initiative plan (`features/<INIT>-plan.md`) is written at
+decomposition. A later decision can change its premise (what the feature regenerates, which
+contract it consumes, its shape), but the brief text stays as written, and an agent that
+drafts or runs the feature from the brief gets the old premise. Such a decision lists the
+features whose brief it changes in `amends` (`["F03"]`), and the brief is left alone: the
+log is the single place the change is written.
+
+```
+specfuse pm decisions amending --initiative INIT-2026-0040 --feature F03          # text, for a prompt
+specfuse pm decisions amending --initiative INIT-2026-0040 --feature F03 --json
+```
+
+`amending` lists the current decisions (valid, not superseded) that amend the feature, oldest
+first, each with its question, the option chosen and the rationale. Every prompt that drafts
+or dispatches the feature (the PM's decomposition and issue drafting, a feature-loop draft,
+a dispatch) includes this output verbatim: where the brief and a decision disagree, the
+decision holds. When a decision that amends a brief is superseded, the replacing decision
+lists the feature in its own `amends` if it still changes the brief. `specfuse pm status`
+marks each such feature "brief amended by D-0NN, ...", and the page shows `amends` on the
+decision.
 
 ## What counts as a decision
 
@@ -93,7 +136,9 @@ The PM keeps the log ([`agents/pm/skills/decision-log/SKILL.md`](../agents/pm/sk
   which creates the folder and ensures the `decision-review` label on the orchestration repo,
   and records the decisions the planning settled.
 - **When a decision is taken**, in the same change that records it anywhere else, never
-  afterwards. A component agent's calls live in its PLAN.md; the PM carries the qualifying
+  afterwards; the page is re-rendered in that change. A status change that also records
+  decisions goes through `specfuse pm update --decision PATH` ([`pm-update.md`](pm-update.md)),
+  which adds them, checks the log, renders the page and commits it all once. A component agent's calls live in its PLAN.md; the PM carries the qualifying
   ones over when it reviews or arms the gate.
 - **When the human questions a decision**, however the question arrives (in the PM session,
   which is the usual way, or as a `decision-review` issue), the PM records a review, sets the
@@ -123,7 +168,8 @@ The PM keeps the log ([`agents/pm/skills/decision-log/SKILL.md`](../agents/pm/sk
 | `reversible` | yes | `easy`, `costly` or `one-way`; see below. |
 | `refs[]` | no | Issues, PRs, files: `owner/repo#N`, a URL or a path. |
 | `status` | yes | `active`, `under-review` or `superseded`. |
-| `supersedes`, `superseded_by` | with a change | A changed decision is never edited in place: it becomes `superseded` with `superseded_by`, and the new one `supersedes` it. |
+| `supersedes`, `superseded_by` | with a change | A changed decision is never edited in place: it becomes `superseded` with `superseded_by`, and the new one `supersedes` it. Set both whenever a decision replaces another, whether the human asked for the change or a later finding forced it; `status: superseded` alone does not say what replaced it. |
+| `amends` | no | Features of this initiative (`F03`) whose brief in the plan this decision changes. See "Decisions that amend a feature's brief". |
 | `reviews[]` | no | Each time the human questions the decision; see below. |
 | `options[].reconstructed`, `rationale_reconstructed` | no | `true` when the option or the reason was not recorded at the time and was rebuilt afterwards. Shown as such. |
 

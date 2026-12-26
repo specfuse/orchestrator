@@ -11,7 +11,10 @@
 #     predates this check never fails it;
 #   - the frontmatter of each registry file the PR adds or modifies (features/<ID>.md; the
 #     -plan.md and other companions are skipped), against feature-frontmatter.schema.json and
-#     the tracks and themes declared in project/.
+#     the tracks and themes declared in project/;
+#   - each decision log the PR touches (features/<INIT>-decisions/ or its page
+#     features/<INIT>-decisions.html): `specfuse pm decisions check` on the log, and the
+#     committed page against a fresh render, so an invalid decision or a stale page fails.
 # It installs specfuse-orchestrator at the version that provisioned this repo
 # (shared/.substrate-version, written by `pm init` / `pm upgrade`), so agents and this check
 # read the same schemas; without that file it installs the latest release.
@@ -59,5 +62,5 @@ jobs:
             python -m pip install --quiet --upgrade specfuse-orchestrator
           fi
 
-      - name: Validate added event lines and changed registry frontmatter
+      - name: Validate added event lines, changed registry frontmatter and touched decision logs
         run: python -m specfuse.orchestrator.validate_changes --base HEAD^1 --head HEAD
