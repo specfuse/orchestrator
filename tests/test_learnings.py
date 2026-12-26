@@ -447,6 +447,15 @@ def test_never_writes_to_a_repo(tmp_path, capsys):
     _run(capsys, "--repo", str(a), "--repo", str(b))
     assert snapshot() == before
 
+    for repo in (a, b):  # the same through git, at origin/main
+        _commit_all(repo)
+        subprocess.run(["git", "-C", str(repo), "update-ref", "refs/remotes/origin/main", "HEAD"],
+                       check=True)
+    before = snapshot()
+    _, data = _json(capsys, "--repo", str(a), "--repo", str(b))
+    assert data["warnings"] == [] and data["summary"]["recurrences"] == 1
+    assert snapshot() == before
+
 
 def test_reads_the_archive_a_curation_retired_entries_into(tmp_path, capsys):
     a = _repo(tmp_path, "alpha", "# L\n")
@@ -456,6 +465,44 @@ def test_reads_the_archive_a_curation_retired_entries_into(tmp_path, capsys):
     _, data = _json(capsys, "--repo", str(a), "--repo", str(b))
     assert [(e["repo"], e["file"]) for e in data["clusters"][0]["entries"]] == [
         ("alpha", "LEARNINGS-archive.md"), ("beta", "LEARNINGS.md")]
+
+
+def _commit_all(repo, message="lessons"):
+    for args in (["init", "-q", "-b", "main"], ["add", "-A"],
+                 ["-c", "user.email=t@example.invalid", "-c", "user.name=t",
+                  "-c", "commit.gpgsign=false", "commit", "-qm", message]):
+        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+
+@pytest.mark.parametrize("default", ["main", "trunk"])
+def test_reads_a_clone_at_its_origin_default_branch_not_the_working_tree(tmp_path, capsys, default):
+    """A clone left on a feature branch is still measured at what origin's default branch holds."""
+    events = {"FEAT-2026-0003-z": [_attempt("FEAT-2026-0003/T02", "2026-07-10T10:00:00Z", "failed")]}
+    a = _repo(tmp_path, "alpha", "# L\n\n" + _entry("2026-06-05", CLOCK), events)
+    _commit_all(a)
+    git = ["git", "-C", str(a)]
+    subprocess.run([*git, "update-ref", f"refs/remotes/origin/{default}", "HEAD"], check=True)
+    if default != "main":
+        subprocess.run([*git, "symbolic-ref", "refs/remotes/origin/HEAD",
+                        f"refs/remotes/origin/{default}"], check=True)
+    # the feature branch that is checked out: the lesson gone, another one and a log added
+    subprocess.run([*git, "checkout", "-q", "-b", "feat/x"], check=True)
+    (a / ".specfuse" / "LEARNINGS.md").write_text("# L\n\n" + _entry("2026-06-05", LOCK), encoding="utf-8")
+    new = a / ".specfuse" / "features" / "FEAT-2026-0004-w"
+    new.mkdir()
+    (new / "events.jsonl").write_text(json.dumps(_attempt("FEAT-2026-0004/T01", "2026-07-11T10:00:00Z")) + "\n")
+    b = _repo(tmp_path, "beta", "# L\n\n" + _entry("2026-08-01", CLOCK_2))
+
+    _, data = _json(capsys, "--repo", str(a), "--repo", str(b))
+    assert data["repos"][0]["ref"] == f"origin/{default}"
+    assert (data["repos"][0]["event_files"], data["repos"][0]["non_passing_attempts"]) == (1, 1)
+    assert data["clusters"][0]["repos"] == ["alpha", "beta"]  # the lesson on origin's branch
+    # beta is not a clone: its working tree is read, and the report says so
+    assert data["repos"][1]["ref"] == "working tree"
+    assert len(data["warnings"]) == 1 and data["warnings"][0].startswith("beta:")
+
+    _, out = _run(capsys, "--repo", str(a), "--repo", str(b))
+    assert f"alpha (origin/{default})" in out.out and "warning: beta:" in out.out
 
 
 def test_a_repo_without_a_learnings_file_is_a_note_not_an_error(tmp_path, capsys):

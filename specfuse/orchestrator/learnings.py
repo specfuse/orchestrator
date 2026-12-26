@@ -14,7 +14,10 @@ reads them together and reports:
    `shared/rules/` rule distributed to every component, or an upstream issue when the fix
    is a lint or driver change. A proposal only: the PM decides.
 
-Inputs, per component repo (the working tree of a local clone):
+Inputs, per component repo. A local clone is read at `origin/<default branch>` through git
+(`origin/HEAD`, else `origin/main`, else `origin/master`): committed content, whatever branch
+is checked out, as `pm drift check` reads its stamps. Without such a ref the working tree is
+read instead, with a warning.
 
 - `.specfuse/LEARNINGS.md` entries: a `## YYYY-MM-DD — rule` heading with its blocks, a
   dated section whose sub-headings are the entries, a tagged bullet (`- [FEAT-…/G1] rule`),
@@ -64,6 +67,7 @@ LEARNINGS_FILE = Path(".specfuse") / "LEARNINGS.md"
 ARCHIVE_FILE = Path(".specfuse") / "LEARNINGS-archive.md"
 FEATURES_DIR = Path(".specfuse") / "features"
 ORCHESTRATION_LEARNINGS = "LEARNINGS.md"
+WORKING_TREE = "working tree"
 
 THRESHOLD = 0.18           # weighted Jaccard overlap of two rule lines' tokens
 THRESHOLD_SIGNATURE = 0.1  # the same, when both lessons name the same failure signature
@@ -323,22 +327,75 @@ def _text(value: object) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
 
-def read_events(repo: Path) -> Scan:
-    """The non-passing attempts of every feature folder of `repo`, and what could not be read."""
+def _git(repo: Path, *args: str) -> subprocess.CompletedProcess | None:
+    try:
+        return subprocess.run(["git", "-C", str(repo), *args],  # noqa: S603,S607 — fixed argv
+                              capture_output=True, text=True, check=False, errors="replace")
+    except OSError:
+        return None
+
+
+def default_ref(repo: Path) -> str | None:
+    """`origin/<default branch>` of the clone at `repo`: what `origin/HEAD` points at, else
+    `origin/main`, else `origin/master`. None when `repo` is not the root of a clone or has
+    none of them."""
+    top = _git(repo, "rev-parse", "--show-toplevel")
+    if not top or top.returncode != 0 or Path(top.stdout.strip()).resolve() != repo.resolve():
+        return None
+    head = _git(repo, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
+    named = [head.stdout.strip()] if head and head.returncode == 0 and head.stdout.strip() else []
+    for ref in [*named, "origin/main", "origin/master"]:
+        found = _git(repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+        if found and found.returncode == 0:
+            return ref
+    return None
+
+
+@dataclass
+class Tree:
+    """A component repo's files: at `ref` through git (committed content, whatever is checked
+    out), or the working tree when `ref` is None."""
+    repo: Path
+    ref: str | None = None
+
+    def read(self, rel: Path) -> str | None:
+        """The text of `rel`, or None when it is not there."""
+        if self.ref is None:
+            try:
+                return (self.repo / rel).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                return None
+        shown = _git(self.repo, "show", f"{self.ref}:{rel.as_posix()}")
+        return shown.stdout if shown and shown.returncode == 0 else None
+
+    def event_logs(self) -> tuple[int, list[tuple[str, Path]]]:
+        """How many feature folders there are, and (folder name, events.jsonl path) of each
+        that has a log, by folder name."""
+        if self.ref is None:
+            root = self.repo / FEATURES_DIR
+            folders = sorted(p.name for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
+            logs = [f for f in folders if (root / f / "events.jsonl").is_file()]
+        else:
+            listed = _git(self.repo, "ls-tree", "-r", "--name-only", "-z", self.ref, "--",
+                          FEATURES_DIR.as_posix() + "/")
+            names = listed.stdout.split("\0") if listed and listed.returncode == 0 else []
+            depth = len(FEATURES_DIR.parts)
+            parts = [Path(n).parts[depth:] for n in names if n]
+            folders = sorted({p[0] for p in parts if len(p) > 1})
+            logs = sorted(p[0] for p in parts if len(p) == 2 and p[1] == "events.jsonl")
+        return len(folders), [(f, FEATURES_DIR / f / "events.jsonl") for f in logs]
+
+
+def read_events(source: Path | Tree) -> Scan:
+    """The non-passing attempts of every feature folder of a repo, and what could not be read."""
+    tree = source if isinstance(source, Tree) else Tree(source)
     scan = Scan()
-    root = repo / FEATURES_DIR
-    if not root.is_dir():
-        return scan
-    for folder in sorted(p for p in root.iterdir() if p.is_dir()):
-        scan.feature_folders += 1
-        log = folder / "events.jsonl"
-        if not log.is_file():
-            continue
+    scan.feature_folders, logs = tree.event_logs()
+    for folder, log in logs:
         scan.event_files += 1
-        folder_feature = _FEATURE.match(folder.name)
-        try:
-            raw = log.read_text(encoding="utf-8", errors="replace")
-        except OSError:
+        folder_feature = _FEATURE.match(folder)
+        raw = tree.read(log)
+        if raw is None:
             scan.malformed_lines += 1
             continue
         for line in raw.splitlines():
@@ -396,13 +453,11 @@ def signature_keys(a: Attempt) -> set[str]:
 # --------------------------------------------------------------------------- #
 
 
-def blame_dates(repo: Path, rel: Path) -> dict[int, str]:
-    """Line number -> the day that line was committed, or {} when git cannot say."""
-    try:
-        r = subprocess.run(  # noqa: S603,S607 — fixed argv
-            ["git", "-C", str(repo), "blame", "--line-porcelain", "--", str(rel)],
-            capture_output=True, text=True, check=False, errors="replace")
-    except OSError:
+def blame_dates(repo: Path, rel: Path, ref: str | None = None) -> dict[int, str]:
+    """Line number -> the day that line was committed (at `ref`, else in the working tree),
+    or {} when git cannot say."""
+    r = _git(repo, "blame", "--line-porcelain", *([ref] if ref else []), "--", rel.as_posix())
+    if r is None:
         return {}
     if r.returncode != 0:
         return {}
@@ -424,7 +479,7 @@ def blame_dates(repo: Path, rel: Path) -> dict[int, str]:
 
 
 def date_entries(entries: list[Entry], repo: Path, scan: Scan,
-                 rel: Path = LEARNINGS_FILE) -> None:
+                 rel: Path = LEARNINGS_FILE, ref: str | None = None) -> None:
     """Give each entry without a date the earlier of the day its first line was committed and
     the day of the last event of the feature it names. A reformatting commit makes the first
     late and a lesson added after its feature closed makes the second early; lessons are
@@ -434,7 +489,7 @@ def date_entries(entries: list[Entry], repo: Path, scan: Scan,
         if e.date:
             continue
         if blame is None:
-            blame = blame_dates(repo, rel)
+            blame = blame_dates(repo, rel, ref)
         found = [(d, source) for d, source in (
             (blame.get(e.line), "git-blame"),
             (scan.feature_dates.get(e.feature or ""), "feature-events")) if d]
@@ -582,27 +637,35 @@ def analyse(repos: list[Path], *, state_root: Path | None = None, min_repos: int
     entries: list[Entry] = []
     failures: dict[str, list[Attempt]] = {}
     summaries = []
+    warnings: list[str] = []
     for name, repo in zip(_names(repos), repos, strict=True):
         notes = []
-        scan = read_events(repo)
+        tree = Tree(repo, default_ref(repo))
+        if tree.ref is None:
+            warnings.append(f"{name}: no origin/<default branch> to read; read the working "
+                            "tree instead, which may be on a feature branch")
+        scan = read_events(tree)
         own: list[Entry] = []
+        has_log = False
         for rel in (LEARNINGS_FILE, ARCHIVE_FILE):
-            if not (repo / rel).is_file():
+            text = tree.read(rel)
+            if text is None:
                 continue
-            read = parse_learnings((repo / rel).read_text(encoding="utf-8", errors="replace"))
-            date_entries(read, repo, scan, rel)
+            has_log = has_log or rel == LEARNINGS_FILE
+            read = parse_learnings(text)
+            date_entries(read, repo, scan, rel, tree.ref)
             for e in read:
                 e.file, e.repo, e.tokens = rel.name, name, tokens(e.rule)
             own += read
-        has_log = (repo / LEARNINGS_FILE).is_file()
         if not has_log:
             notes.append(f"no {LEARNINGS_FILE.as_posix()}")
-        if not (repo / FEATURES_DIR).is_dir():
-            notes.append(f"no {FEATURES_DIR.as_posix()}/")
+        if not scan.feature_folders:
+            notes.append(f"no feature folder under {FEATURES_DIR.as_posix()}/")
         entries += own
         failures[name] = scan.failures
         summaries.append({
-            "repo": name, "path": str(repo), "learnings_file": has_log,
+            "repo": name, "path": str(repo), "ref": tree.ref or WORKING_TREE,
+            "learnings_file": has_log,
             "entries": len(own), "undated_entries": sum(1 for e in own if not e.date),
             "feature_folders": scan.feature_folders, "event_files": scan.event_files,
             "attempts": scan.attempts, "non_passing_attempts": len(scan.failures),
@@ -662,6 +725,7 @@ def analyse(repos: list[Path], *, state_root: Path | None = None, min_repos: int
         "summary": {"entries": len(entries), "clusters": len(cross),
                     "recurrences": len(all_recurrences), "identical": len(same)},
         "repos": summaries,
+        "warnings": warnings,
         "clusters": [{
             "id": c.id, "rule": c.entries[0].rule, "repos": c.repos,
             "first_recorded": c.first_recorded, "keywords": c.keywords,
@@ -694,7 +758,8 @@ def _render(report: dict) -> str:
             ("malformed_lines", "malformed line(s)"),
             ("attempts_without_outcome", "attempt(s) without an outcome"),
             ("attempts_without_timestamp", "attempt(s) without a timestamp")) if r[k]]
-        lines.append(f"{r['repo']}: " + "; ".join(parts + skipped + r["notes"]))
+        lines.append(f"{r['repo']} ({r['ref']}): " + "; ".join(parts + skipped + r["notes"]))
+    lines += [f"warning: {w}" for w in report["warnings"]]
     m = report["method"]
     lines.append(f"method: token overlap of the rule lines >= {m['threshold']} "
                  f"(>= {m['threshold_with_shared_signature']} with a shared failure signature), "
@@ -739,7 +804,8 @@ def main(argv: list[str] | None = None) -> int:
                     "after another repo had recorded the lesson, and where each belongs: the "
                     "orchestration LEARNINGS.md, a shared rule, or an upstream issue. Reads "
                     ".specfuse/LEARNINGS.md and the non-passing attempt_outcome events of "
-                    ".specfuse/features/*/events.jsonl in each clone's working tree. Read only; "
+                    ".specfuse/features/*/events.jsonl of each clone at origin/<default branch> (the "
+                    "working tree, with a warning, when that ref is missing). Read only; "
                     "never fetches. Exit 0 when nothing is left to promote and nothing recurred, "
                     "1 otherwise, 2 on a usage error.",
     )

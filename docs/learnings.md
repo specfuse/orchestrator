@@ -22,14 +22,14 @@ specfuse pm learnings --repo PATH [--repo PATH ...] [--state-root PATH] [--min-r
 
 | Flag | Effect |
 |---|---|
-| `--repo PATH` | A local clone of a component repo; repeat for each. Its working tree is read: check out and pull the branch you want measured first. |
+| `--repo PATH` | A local clone of a component repo; repeat for each. It is read at `origin/<default branch>` through git, so the branch checked out does not matter: fetch it first to measure against the remote. |
 | `--state-root PATH` | The orchestration repo. A reported lesson its `LEARNINGS.md` already holds is marked, and does not count as left to promote. Default: `$SPECFUSE_ORCH_STATE`, else the nearest ancestor of the working directory holding `project/` and `features/`; if neither resolves, nothing is marked. |
 | `--min-repos N` | Report lessons recorded in at least N repos. Default 2. |
 | `--json` | Print the contract below instead of the human view. |
 
 Exit `0` when no reported lesson is left to promote and nothing recurred, `1` otherwise, `2`
 on a usage error (a `--repo` or `--state-root` that is not a directory, `--min-repos` below 1,
-the same repo twice). A repo without `.specfuse/LEARNINGS.md` or `.specfuse/features/` is a
+the same repo twice). A repo without `.specfuse/LEARNINGS.md` or feature folder is a
 note in the report, not an error.
 
 The PM runs it when an initiative closes, over the initiative's component repos, and uses the
@@ -37,7 +37,11 @@ report in the cross-component retro (`agents/pm/CLAUDE.md`).
 
 ## What it reads
 
-Per component repo:
+Each clone is read at `origin/<default branch>` through git: what `origin/HEAD` points at,
+else `origin/main`, else `origin/master`. That is committed content, as `pm drift check`
+reads its stamps, so a clone left on a feature branch or with uncommitted edits is still
+measured at the default branch. When the path is not the root of a clone or has none of those
+refs, its working tree is read instead and the report carries a warning. Per component repo:
 
 - **`.specfuse/LEARNINGS.md`**, and `.specfuse/LEARNINGS-archive.md` when the loop's curation
   has retired entries into it (a retired lesson was still recorded). An entry is any of:
@@ -125,7 +129,8 @@ human.
 | `min_repos`, `state_root` | The arguments as used; `state_root` is `null` when none resolved. |
 | `method` | `similarity` (`weighted-jaccard`), `threshold`, `threshold_with_shared_signature`, `min_shared_tokens`, `min_shared_tokens_with_shared_signature`, `token_weight`, `keyword_hits`. |
 | `summary` | `entries` read, `clusters` recorded in `min_repos` or more repos, `recurrences`, `identical` clusters. |
-| `repos[]` | Per repo: `repo` (its directory name, longer when two share one), `path`, `learnings_file`, `entries`, `undated_entries`, `feature_folders`, `event_files`, `attempts`, `non_passing_attempts`, `malformed_lines`, `attempts_without_outcome`, `attempts_without_timestamp`, `notes`. |
+| `warnings` | One line per repo whose working tree was read because it has no `origin/<default branch>`. |
+| `repos[]` | Per repo: `repo` (its directory name, longer when two share one), `path`, `ref` (`origin/main`, or `working tree`), `learnings_file`, `entries`, `undated_entries`, `feature_folders`, `event_files`, `attempts`, `non_passing_attempts`, `malformed_lines`, `attempts_without_outcome`, `attempts_without_timestamp`, `notes`. |
 | `clusters[]` | `id` (`C01`…, oldest first), `rule` (the first lesson's), `repos`, `first_recorded`, `keywords`, `signatures`, `identical`, `in_orchestration_learnings`, `destination`, `reason`, and `entries[]`: `repo`, `date`, `date_source` (`heading`, `git-blame`, `feature-events` or `null`), `tag`, `file`, `line`, `rule`. A cluster in fewer than `min_repos` repos is listed because its failure recurred. |
 | `recurrences[]` | `cluster`, `repo` (where it failed), `lesson_repo` and `lesson_date` (the earliest record elsewhere), `own_lesson_date` (when the failing repo recorded it itself, or `null`), `attempts`, `first`, `last`, `matched_by` (`signature` or `keywords`), `signatures`, `sample` (up to five correlation ids). |
 | `identical[]` | `rule`, `repos` of each cluster left out as distributed. |
