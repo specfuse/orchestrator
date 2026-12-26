@@ -9,7 +9,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -->
 
 Converted from the orchestrator repo's PM role (`agents/pm/CLAUDE.md`, role
-config v1.8.1); preserves that role's behavior for human-driven, conversational
+config v1.9.0); preserves that role's behavior for human-driven, conversational
 invocation as a plugin skill. Read-and-act router: the human asks in natural
 language, this skill loads the PM role and routes to the right sub-behavior.
 
@@ -84,6 +84,19 @@ status question, or trigger one of the PM role's owned transitions.
      `specfuse pm answer show ... --text-only` byte for byte into any loop field
      that must be in the human's own words, with its `<INIT>#needs_human/<id>`
      reference. Never paraphrase it.
+   - **Record a standing authorization**: when the human gives a standing
+     instruction, `specfuse pm answer standing --initiative <INIT> --scope
+     re-arm-non-code-failure --via <channel> --text-file <file>` stores it
+     verbatim in `history.standing_authorizations`; `specfuse pm answer revoke
+     --ref <INIT>#standing/<id> --text-file <file>` records a withdrawal (the
+     record is kept). It covers only re-arming a work unit after a failure that
+     is not the code's fault (environment, infrastructure, flaky tooling, a
+     harness or sandbox problem): such a re-arm may cite an active one,
+     `<INIT>#standing/<id>`, with the failure's evidence. Waivers, disabling the
+     AI judge and the evidence of a human step always need a recorded
+     `needs_human` answer for that case. A decision taken under it carries the
+     reference as `answer_ref`; a `human-answer` decision carries the recorded
+     answer's.
    - Emit an event-log entry for every transition and lifecycle milestone this
      role owns.
 
