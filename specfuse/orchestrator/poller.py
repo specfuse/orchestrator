@@ -16,7 +16,10 @@ feature's internal gates and work units. The dispatched unit is the feature
 (one GitHub issue labelled `specfuse:feature`); its open/closed state plus its
 `state:*` label are the canonical state (architecture §3).
 
-What this MVP does, per pass, for one initiative registry:
+What this MVP does, per pass, for one initiative registry (plus, after the initiative-level
+progression, the external-blocker watch of #206: once every `next_step.blocked_by` entry has
+cleared, the step goes back to `pm-agent` with the entries recorded in `blocked_by_cleared`
+and a `needs_human` notice, which Herdr shows as `blocked`):
   1. Parse the registry frontmatter (feature_graph or legacy task_graph).
   2. Read live GitHub state of every feature issue (state:* label + open/closed),
      matched by the [INIT-YYYY-NNNN/FNN] title prefix across involved_repos.
@@ -62,7 +65,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from specfuse.orchestrator import herdr, ids, paths
+from specfuse.orchestrator import blockers, herdr, ids, paths
 from specfuse.orchestrator._version import resolve_agent_version
 from specfuse.orchestrator.cli import self_provision_if_stale
 from specfuse.orchestrator.validate_event import validate as validate_event
@@ -184,7 +187,7 @@ class Initiative:
 
 
 def parse_frontmatter(path: Path) -> dict:
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     if not text.startswith("---"):
         raise ValueError(f"{path}: no frontmatter block")
     end = text.index("\n---", 3)
@@ -318,36 +321,65 @@ def _validate_frontmatter(path: Path) -> None:
         )
 
 
+# Key order the poller writes a next_step block in. Keys it does not know (a field added
+# by a later schema) follow in their own order, so a rewrite never drops one.
+_NEXT_STEP_ORDER = ("summary", "owner", "owner_repo", "blocking_on", "blocked_by", "needs_human",
+                    "updated", "blocked_by_cleared", "needs_human_answered")
+_ITEM_ORDER = ("id", "what", "do", "level", "since", "ref", "kind", "until", "note",
+               "cleared_at", "evidence", "answer", "text", "at", "via")
+
+
+def _ordered(data: dict, order: tuple[str, ...]) -> list[str]:
+    return [k for k in order if k in data] + [k for k in data if k not in order]
+
+
+def _yaml_scalar(val: object) -> str:
+    """*val* as a YAML scalar. Strings are always double-quoted, on one line, by PyYAML's own
+    emitter, so any text (line breaks, quotes, backslashes, non-ASCII) reads back byte for
+    byte, and a date or date-time stays a string rather than becoming a timestamp."""
+    if isinstance(val, bool):
+        return "true" if val else "false"
+    if val is None:
+        return "null"
+    if isinstance(val, (int, float)):
+        return str(val)
+    if isinstance(val, (dt.date, dt.datetime)):
+        val = val.isoformat()  # an unquoted date YAML read as a date goes back as a string
+    return yaml.safe_dump(str(val), default_style='"', allow_unicode=True,
+                          width=1_000_000_000).rstrip("\n").removesuffix("\n...")
+
+
+def _yaml_lines(key: str, val: object, indent: int) -> list[str]:
+    pad = " " * indent
+    if isinstance(val, dict):
+        out = [f"{pad}{key}:"]
+        for k in _ordered(val, _ITEM_ORDER):
+            out += _yaml_lines(k, val[k], indent + 2)
+        return out
+    if isinstance(val, list):
+        out = [f"{pad}{key}:"]
+        for item in val:
+            if isinstance(item, dict):
+                lines: list[str] = []
+                for k in _ordered(item, _ITEM_ORDER):
+                    lines += _yaml_lines(k, item[k], indent + 4)
+                if lines:
+                    lines[0] = f"{pad}  - " + lines[0][indent + 4:]
+                out += lines
+            else:
+                out.append(f"{pad}  - {_yaml_scalar(item)}")
+        return out
+    return [f"{pad}{key}: {_yaml_scalar(val)}"]
+
+
 def _yaml_dump_block(data: dict) -> str:
-    """Dump a next_step block as YAML with the `updated` field force-quoted (else
-    PyYAML emits an unquoted date that re-parses as a date object and fails the
-    JSON-schema string type check)."""
+    """Dump a next_step block as YAML, every string double-quoted (else PyYAML would read an
+    unquoted `updated` or `since` back as a date, which fails the JSON-schema string type).
+    Nested lists (`needs_human`, `blocked_by`, their histories) keep every field."""
     out_lines = ["next_step:"]
-    for key in ("summary", "owner", "owner_repo", "blocking_on", "needs_human", "updated"):
-        if key not in data:
-            continue
-        val = data[key]
-        if key == "updated":
-            out_lines.append(f'  updated: "{val}"')
-        elif key == "needs_human":
-            out_lines.append("  needs_human:")
-            for item in val:
-                first = True
-                for name in ("what", "do", "level", "since"):
-                    if name not in item:
-                        continue
-                    lead = "    - " if first else "      "
-                    out_lines.append(f'{lead}{name}: "{_yaml_escape(item[name])}"')
-                    first = False
-        else:
-            # double-quote summaries / blocking_on (may contain colons, backticks)
-            out_lines.append(f'  {key}: "{_yaml_escape(val)}"')
+    for key in _ordered(data, _NEXT_STEP_ORDER):
+        out_lines += _yaml_lines(key, data[key], 2)
     return "\n".join(out_lines) + "\n"
-
-
-def _yaml_escape(val: object) -> str:
-    """Escape *val* for a double-quoted YAML scalar."""
-    return str(val).replace("\\", "\\\\").replace('"', '\\"')
 
 
 def _rewrite_registry(path: Path, new_state: str, next_step: dict | None) -> None:
@@ -357,7 +389,7 @@ def _rewrite_registry(path: Path, new_state: str, next_step: dict | None) -> Non
     then strips any existing `next_step:` block, then inserts the new block
     (or omits it for terminal/pre-planning transitions).
     """
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     m = FRONTMATTER_RE.match(text)
     if not m:
         raise RuntimeError(f"no YAML frontmatter found in {path.name}")
@@ -387,7 +419,34 @@ def _rewrite_registry(path: Path, new_state: str, next_step: dict | None) -> Non
         else:
             new_fm = new_fm[:anchor.start()] + block + new_fm[anchor.start():]
 
-    path.write_text("---\n" + new_fm + "---\n" + text[m.end():])
+    path.write_text("---\n" + new_fm + "---\n" + text[m.end():], encoding="utf-8")
+
+
+def write_next_step(path: Path, next_step: dict) -> None:
+    """Replace the registry's next_step block with *next_step*, keeping its state and every
+    other field, then validate. On any failure the file is restored as it was and the error
+    re-raised: a registry is never left half-written or invalid."""
+    original = path.read_text(encoding="utf-8")
+    try:
+        _rewrite_registry(path, str(parse_frontmatter(path)["state"]), next_step)
+        _validate_frontmatter(path)
+    except Exception:
+        path.write_text(original, encoding="utf-8")
+        raise
+
+
+# Lists on next_step that record what already happened (#206, #212). They outlive the step
+# they were written on: every rewrite of next_step carries them over.
+NEXT_STEP_HISTORY = ("blocked_by_cleared", "needs_human_answered")
+
+
+def carry_history(old_step: dict | None, new_step: dict) -> dict:
+    """*new_step* with the history lists of *old_step* carried over (new entries win)."""
+    out = dict(new_step)
+    for key in NEXT_STEP_HISTORY:
+        if (old_step or {}).get(key) and key not in out:
+            out[key] = list(old_step[key])
+    return out
 
 
 # Roadmap section markers.
@@ -483,7 +542,10 @@ def update_registry_state(init: Initiative, old: str, new: str, dry_run: bool,
 def transition_initiative(init: Initiative, frm: str, to: str, trigger: str,
                           dry_run: bool, version: str) -> None:
     # Compute next_step for the target state: required mid-lifecycle, stripped at terminal.
+    # The answered-needs and cleared-blocker histories survive the rewrite (#206, #212).
     next_step = _default_next_step(to) if to in STATES_REQUIRING_NEXT_STEP else None
+    if next_step is not None and init.registry_path is not None and init.registry_path.is_file():
+        next_step = carry_history(parse_frontmatter(init.registry_path).get("next_step"), next_step)
     update_registry_state(init, frm, to, dry_run, next_step)
     payload = {"from_state": frm, "to_state": to, "trigger": trigger}
     if next_step is not None:
@@ -753,6 +815,104 @@ class LoopDispatch(DispatchBackend):
 
 
 # --------------------------------------------------------------------------- #
+# external blockers (#206)
+# --------------------------------------------------------------------------- #
+
+# Id of the needs_human item the watcher adds when it hands a step back to the PM (suffixed
+# -2, -3, … when taken). The PM removes it when it picks the step up.
+BLOCKERS_CLEARED_ID = "blockers-cleared"
+_SUMMARY_MAX = 500
+_WHAT_MAX = 300
+_EVIDENCE_MAX = 300
+
+
+def _free_id(step: dict, base: str) -> str:
+    taken = {item.get("id") for key in ("needs_human", "needs_human_answered")
+             for item in step.get(key) or [] if isinstance(item, dict)}
+    if base not in taken:
+        return base
+    n = 2
+    while f"{base}-{n}" in taken:
+        n += 1
+    return f"{base}-{n}"
+
+
+def _clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit - 1] + "\u2026"
+
+
+def handed_back_step(correlation_id: str, step: dict, results: list[dict], *,
+                     now: str, today: str) -> dict:
+    """*step* once every `blocked_by` entry has cleared: owned by `pm-agent`, the entries
+    moved to `blocked_by_cleared` (each stamped `cleared_at` and `evidence`), `blocking_on`
+    (their prose summary) dropped, and a `needs_human` notice asking for a PM session, which
+    is what Herdr and the Needs-you panel show."""
+    refs = ", ".join(str(b.get("ref")) for b in step["blocked_by"])
+    new = {k: v for k, v in step.items() if k not in ("blocked_by", "blocking_on", "owner_repo")}
+    new["summary"] = _clip(f"Blockers cleared ({refs}); PM to pick up: {step['summary']}", _SUMMARY_MAX)
+    new["owner"] = "pm-agent"
+    new["updated"] = today
+    cleared = []
+    for blocker, result in zip(step["blocked_by"], results, strict=True):
+        entry = {**blocker, "cleared_at": now}
+        if result.get("detail"):
+            entry["evidence"] = _clip(str(result["detail"]), _EVIDENCE_MAX)
+        cleared.append(entry)
+    new["blocked_by_cleared"] = list(step.get("blocked_by_cleared") or []) + cleared
+    notice = {
+        "id": _free_id(step, BLOCKERS_CLEARED_ID),
+        "what": _clip(f"Open a PM session for {correlation_id}: what its next step waited for "
+                      f"has cleared ({refs})", _WHAT_MAX),
+        "level": "stops",
+        "since": now,
+    }
+    new["needs_human"] = list(step.get("needs_human") or []) + [notice]
+    return new
+
+
+def watch_blockers(init: Initiative, dry_run: bool, run: blockers.Gh | None = None) -> bool:
+    """Evaluate the registry's `next_step.blocked_by` and, once every entry has cleared, hand
+    the step back to the PM (`handed_back_step`). Returns whether it did (or would, in
+    dry-run).
+
+    Safe by default: when any blocker cannot be evaluated (a `gh` failure, a bad ref), or the
+    rewritten registry would not validate, the registry is left exactly as it was.
+    """
+    print("  external blockers:")
+    path = init.registry_path
+    if path is None or not path.is_file():
+        print("    (no registry)")
+        return False
+    step = parse_frontmatter(path).get("next_step") or {}
+    declared = step.get("blocked_by") or []
+    if not declared:
+        print("    (none declared)")
+        return False
+    results = blockers.evaluate(declared, run or blockers.gh)
+    for r in results:
+        detail = f" \u2014 {r['detail']}" if r["detail"] else ""
+        print(f"    {blockers.describe(r)}: {r['status']}{detail}")
+    if any(r["status"] == blockers.ERROR for r in results):
+        print("    [warn] not every blocker could be evaluated; registry left unchanged")
+        return False
+    if any(r["status"] != blockers.CLEARED for r in results):
+        return False
+    new = handed_back_step(init.correlation_id, step, results, now=_now_utc_iso(), today=_today_iso())
+    if dry_run:
+        print("    [dry-run] would hand the next step to pm-agent and record the cleared blockers")
+        return True
+    try:
+        write_next_step(path, new)
+    except Exception as exc:  # noqa: BLE001 — restored by write_next_step; the pass goes on
+        print(f"    [warn] next step not handed back, registry left unchanged: {exc}")
+        return False
+    _project_next_step_to_roadmap(init.correlation_id, new)
+    print(f"    notice: every external blocker of {init.correlation_id} has cleared; next step "
+          f"handed to pm-agent (needs_human `{new['needs_human'][-1]['id']}`)")
+    return True
+
+
+# --------------------------------------------------------------------------- #
 # the pass
 # --------------------------------------------------------------------------- #
 
@@ -813,7 +973,10 @@ def run_pass(init: Initiative, backend: DispatchBackend, dry_run: bool) -> None:
     # 3. Initiative-level state progression (PM-owned; architecture §6.3).
     progress_initiative(init, dry_run, version)
 
-    # 4. Generated feature-states table (#156): only in registries that carry the markers.
+    # 4. External blockers (#206): hand the step back to the PM once every one has cleared.
+    watch_blockers(init, dry_run)
+
+    # 5. Generated feature-states table (#156): only in registries that carry the markers.
     refresh_feature_table(init, dry_run)
 
 

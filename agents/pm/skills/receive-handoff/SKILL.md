@@ -89,6 +89,8 @@ specs_authored_by: <the manifest's §1 Correlation ID: FEAT-YYYY-NNNN, or FEAT-<
 
 `state: planning` makes `next_step` required — see the root `allOf` in `feature-frontmatter.schema.json`. It is an object (`summary`, `owner`, `updated`), not a string, and `owner` is a **closed enum**: `human`, `specs-agent`, `pm-agent`, `component-loop`, `qa-agent`, `qa-dispatcher`, `runner`, `merge-watcher`. `pm` is not a member — Step 5 catches it, which is the point of validating before the write.
 
+If decomposition must wait for something outside the initiative — a generator bug or release, another repo's PR the specs depend on — say so in `blocking_on` and record each one as a typed `blocked_by` entry beside it (`{ref: owner/repo#N, kind: issue|pr, until: closed|merged}` or `{ref: owner/repo@<version or glob>, kind: release, until: published}`), per [`CLAUDE.md`](../../CLAUDE.md) §"Output artifacts" (**Next step**). The poller hands the step back to `pm-agent` once every one has cleared; nobody polls them by hand.
+
 `specs_source` and `specs_authored_by` are written **together or not at all**; the schema's `dependentRequired` enforces it, because half a provenance record is worse than none.
 
 ### Step 5 — Validate before committing

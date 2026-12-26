@@ -107,6 +107,13 @@ def hold_requested(env: Mapping[str, str] | None = None) -> bool:
 # --------------------------------------------------------------------------- #
 
 
+def owed(next_step: dict | None) -> list[dict]:
+    """The `needs_human` items a person still owes: an item carrying an `answer` (#212) is
+    answered, even before `specfuse pm answer` moves it to `needs_human_answered`."""
+    needs = (next_step or {}).get("needs_human") or []
+    return [item for item in needs if isinstance(item, dict) and not item.get("answer")]
+
+
 def rollup(view: dict, *, stopped: Iterable[str] = (), driving: bool = False) -> str:
     """One Herdr state for an initiative.
 
@@ -115,12 +122,13 @@ def rollup(view: dict, *, stopped: Iterable[str] = (), driving: bool = False) ->
     whose loop stopped for a person under the runner; *driving* is true while the runner
     runs. Closed is `done`; anything a person must do before work goes on is `blocked`;
     a feature in progress, the runner driving, or a decision owed without work stopping
-    (`level: call`) is `working`; otherwise `idle`.
+    (`level: call`) is `working`; otherwise `idle`. Answered `needs_human` items are not
+    owed. When the poller hands a step back after its external blockers cleared (#206), the
+    `needs_human` notice it adds (`level: stops`) is what turns the initiative `blocked`.
     """
     if view.get("state") in _CLOSED:
         return DONE
-    needs = ((view.get("next_step") or {}).get("needs_human")) or []
-    levels = {item.get("level") for item in needs if isinstance(item, dict)}
+    levels = {item.get("level") for item in owed(view.get("next_step"))}
     labels = {(f.get("label") or {}).get("state") for f in view.get("features") or []}
     if (view.get("state") in _BLOCKED_INITIATIVE
             or "stops" in levels

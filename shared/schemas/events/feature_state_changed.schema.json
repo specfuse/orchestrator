@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://specfuse.dev/orchestrator/schemas/events/feature_state_changed.schema.json",
   "title": "feature_state_changed event payload",
-  "$comment": "Provenance (WU 2.14, F2.4): authored 2026-04-23 in WU 2.9; closes findings F1.1 + F2.9. Fields: from_state (required, enum), to_state (required, enum), trigger (required, freeform string). The event_type itself was also added to event.schema.json enum in WU 2.9. Next-step addition (2026-06-08, PM v1.9.2): optional `next_step` snapshot — the next_step block the `/initiative-status` skill just wrote (or removed) on the registry, recorded here so the event log carries both *what* state was entered and *what action* was chosen at entry time. Omitted on transitions to terminal/pre-planning states (where the registry has no next_step) and on legacy events emitted before this addition. Schema mirrors `feature-frontmatter.schema.json` $defs would mirror, but kept inline (no $ref) to keep this event payload self-contained. Needs-human addition (#152, additive): the next_step snapshot also accepts the optional needs_human list, mirroring feature-frontmatter.schema.json.",
+  "$comment": "Provenance (WU 2.14, F2.4): authored 2026-04-23 in WU 2.9; closes findings F1.1 + F2.9. Fields: from_state (required, enum), to_state (required, enum), trigger (required, freeform string). The event_type itself was also added to event.schema.json enum in WU 2.9. Next-step addition (2026-06-08, PM v1.9.2): optional `next_step` snapshot — the next_step block the `/initiative-status` skill just wrote (or removed) on the registry, recorded here so the event log carries both *what* state was entered and *what action* was chosen at entry time. Omitted on transitions to terminal/pre-planning states (where the registry has no next_step) and on legacy events emitted before this addition. Schema mirrors `feature-frontmatter.schema.json` $defs would mirror, but kept inline (no $ref) to keep this event payload self-contained. Needs-human addition (#152, additive): the next_step snapshot also accepts the optional needs_human list, mirroring feature-frontmatter.schema.json. Blockers and answers (#206, #212, additive): the snapshot also accepts blocked_by, blocked_by_cleared, needs_human_answered and the needs_human item's id and answer, mirroring feature-frontmatter.schema.json (the poller carries the two history lists over when it rewrites next_step on a transition).",
   "description": "Payload shape for the `feature_state_changed` event emitted by the PM agent (and, for the `plan_review → generating` transition, indirectly on behalf of the human approval gate) on every feature-level state transition the PM agent owns. Feature state vocabulary mirrors `shared/schemas/feature-frontmatter.schema.json` §state enum — the canonical machine-readable source. Added in Phase 2 WU 2.9 to close the event-log gap surfaced in findings F1.1 and F2.9.",
   "type": "object",
   "additionalProperties": false,
@@ -69,33 +69,93 @@
         },
         "owner_repo": { "type": "string", "minLength": 1 },
         "blocking_on": { "type": "string", "maxLength": 300 },
+        "blocked_by": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/properties/next_step/$defs/external_blocker", "unevaluatedProperties": false }
+        },
         "needs_human": {
           "type": "array",
           "minItems": 1,
+          "items": { "$ref": "#/properties/next_step/$defs/needs_human_item", "unevaluatedProperties": false }
+        },
+        "updated": { "type": "string", "format": "date", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "blocked_by_cleared": {
+          "type": "array",
+          "minItems": 1,
           "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["what", "level", "since"],
+            "$ref": "#/properties/next_step/$defs/external_blocker",
+            "required": ["cleared_at"],
             "properties": {
-              "what": { "type": "string", "minLength": 1, "maxLength": 300 },
-              "do": { "type": "string", "minLength": 1, "maxLength": 500 },
-              "level": { "type": "string", "enum": ["stops", "call"] },
-              "since": {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
-              }
-            }
+              "cleared_at": { "type": "string", "format": "date-time", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$" },
+              "evidence": { "type": "string", "minLength": 1, "maxLength": 300 }
+            },
+            "unevaluatedProperties": false
           }
         },
-        "updated": { "type": "string", "format": "date", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+        "needs_human_answered": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/properties/next_step/$defs/needs_human_item",
+            "required": ["id", "answer"],
+            "unevaluatedProperties": false
+          }
+        }
       },
       "allOf": [
         {
           "if": { "properties": { "owner": { "enum": ["component-loop", "qa-agent"] } } },
           "then": { "required": ["owner_repo"] }
         }
-      ]
+      ],
+      "$defs": {
+        "needs_human_item": {
+          "type": "object",
+          "required": ["what", "level", "since"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+            "what": { "type": "string", "minLength": 1, "maxLength": 300 },
+            "do": { "type": "string", "minLength": 1, "maxLength": 500 },
+            "level": { "type": "string", "enum": ["stops", "call"] },
+            "since": { "type": "string", "format": "date-time", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$" },
+            "answer": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["text", "at", "via"],
+              "properties": {
+                "text": { "type": "string", "minLength": 1, "maxLength": 20000 },
+                "at": { "type": "string", "format": "date-time", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$" },
+                "via": { "type": "string", "enum": ["chat", "issue-comment", "pr-review", "pr-comment"] }
+              }
+            }
+          }
+        },
+        "external_blocker": {
+          "type": "object",
+          "required": ["ref", "kind", "until"],
+          "properties": {
+            "ref": { "type": "string", "minLength": 1, "maxLength": 200 },
+            "kind": { "type": "string", "enum": ["issue", "pr", "release"] },
+            "until": { "type": "string", "enum": ["closed", "merged", "published"] },
+            "note": { "type": "string", "minLength": 1, "maxLength": 300 }
+          },
+          "allOf": [
+            {
+              "if": { "required": ["kind"], "properties": { "kind": { "const": "issue" } } },
+              "then": { "properties": { "until": { "const": "closed" }, "ref": { "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*$" } } }
+            },
+            {
+              "if": { "required": ["kind"], "properties": { "kind": { "const": "pr" } } },
+              "then": { "properties": { "until": { "enum": ["merged", "closed"] }, "ref": { "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*$" } } }
+            },
+            {
+              "if": { "required": ["kind"], "properties": { "kind": { "const": "release" } } },
+              "then": { "properties": { "until": { "const": "published" }, "ref": { "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[A-Za-z0-9_.*?+!\\[\\]-]+$" } } }
+            }
+          ]
+        }
+      }
     }
   }
 }

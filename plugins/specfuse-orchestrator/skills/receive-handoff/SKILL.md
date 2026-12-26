@@ -38,6 +38,9 @@ only writer of its own registry.
    - Write `/features/INIT-YYYY-NNNN.md` from `shared/templates/feature-registry.md` at
      `state: planning`, with `specs_source` and `specs_authored_by` together, and a
      `next_step` whose `owner` is a member of the schema's enum (`pm-agent`, not `pm`).
+     If decomposition must wait for something outside the initiative (another repo's
+     issue or PR, a tool release), add each as a typed `next_step.blocked_by` entry
+     beside `blocking_on`; the poller hands the step back once all have cleared.
    - `specfuse validate-frontmatter --file features/INIT-YYYY-NNNN.md` must pass before
      the entry is committed.
    - Print what is left in the specs repo (flip the dossier to `minted`); do not edit it.

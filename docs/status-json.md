@@ -14,7 +14,7 @@ specfuse pm status [--json | --feature-table] [--initiative ID] [--all] [--githu
 | `--json` | Print the contract below instead of the human view. |
 | `--initiative ID` | Only that initiative, whatever its state. Exit 2 if `features/ID.md` does not exist. |
 | `--all` | Include `done` and `abandoned` initiatives (default: open ones only). |
-| `--github` | Also read each feature's live `state:*` label and issue from GitHub. |
+| `--github` | Also read each feature's live `state:*` label and issue from GitHub, and evaluate the step's external blockers (`blockers[]`). |
 | `--feature-table` | Print each initiative's generated feature-states table (markdown) instead; see below. |
 | `--state-root PATH` | The orchestration repo. Default: `$SPECFUSE_ORCH_STATE`, else the nearest ancestor of the working directory holding `project/` and `features/`. |
 | `--repos-root PATH` | Parent of the component checkouts, used to find worktrees. Default: the state root's parent. |
@@ -73,11 +73,41 @@ restate it.
 | `initiatives[].next_step.owner_repo` | string | stable | `owner/repo`, when the owner is repo-scoped. Absent otherwise. |
 | `initiatives[].next_step.blocking_on` | string | stable | Prose trigger that would change the step. Absent when nothing external. |
 | `initiatives[].next_step.updated` | string | stable | `YYYY-MM-DD` the step was last written. |
-| `initiatives[].next_step.needs_human` | list | stable | What a person owes, structured. Absent when nothing. **Read this, not the prose.** |
+| `initiatives[].next_step.blocked_by` | list | stable | What outside the initiative graph the step waits for, typed (#206). Absent when nothing. `blocking_on` is its prose summary. Evaluated in `blockers` below. |
+| `initiatives[].next_step.blocked_by[].ref` | string | stable | `owner/repo#N` for an issue or pull request; `owner/repo@<version or glob>` for a release. |
+| `initiatives[].next_step.blocked_by[].kind` | string | stable | `issue`, `pr` or `release`. |
+| `initiatives[].next_step.blocked_by[].until` | string | stable | When it clears: `closed` (issue; or pr, merged or not), `merged` (pr), `published` (release). |
+| `initiatives[].next_step.blocked_by[].note` | string | stable | Why the step waits for it. Absent when none. |
+| `initiatives[].next_step.needs_human` | list | stable | What a person owes, structured. Absent when nothing. **Read this, not the prose.** An item that carries an `answer` (same shape as in `needs_human_answered`) is answered and no longer owed; `specfuse pm answer` moves such items out of this list. |
+| `initiatives[].next_step.needs_human[].id` | string | stable | Stable kebab-case id of the item, when it has one. Absent otherwise (`specfuse pm answer` assigns one when it records the answer). |
 | `initiatives[].next_step.needs_human[].what` | string | stable | The action or decision owed. |
 | `initiatives[].next_step.needs_human[].do` | string | stable | Command or skill call to do it. Absent when there is no single command. |
 | `initiatives[].next_step.needs_human[].level` | string | stable | `stops`: work cannot go on. `call`: a decision is owed, work can go on. |
 | `initiatives[].next_step.needs_human[].since` | string | stable | ISO-8601 date-time the item has been owed since. |
+| `initiatives[].next_step.blocked_by_cleared` | list | stable | History: `blocked_by` entries that have cleared (#206). Absent when none. Same fields as `blocked_by[]`, plus the two below. |
+| `initiatives[].next_step.blocked_by_cleared[].ref` | string | stable | As `blocked_by[].ref`. |
+| `initiatives[].next_step.blocked_by_cleared[].kind` | string | stable | As `blocked_by[].kind`. |
+| `initiatives[].next_step.blocked_by_cleared[].until` | string | stable | As `blocked_by[].until`. |
+| `initiatives[].next_step.blocked_by_cleared[].note` | string | stable | As `blocked_by[].note`. Absent when none. |
+| `initiatives[].next_step.blocked_by_cleared[].cleared_at` | string | stable | ISO-8601 date-time the poller saw it cleared. |
+| `initiatives[].next_step.blocked_by_cleared[].evidence` | string | stable | What showed it cleared (`closed …`, `merged …`, `release v0.32.0 published …`, `tag v0.32.0`). Absent when not recorded. |
+| `initiatives[].next_step.needs_human_answered` | list | stable | History: answered `needs_human` items, with the person's reply verbatim (#212). Absent when none. Nothing here is owed. |
+| `initiatives[].next_step.needs_human_answered[].id` | string | stable | Stable id; the answer's reference is `<initiative id>#needs_human/<id>`. |
+| `initiatives[].next_step.needs_human_answered[].what` | string | stable | As `needs_human[].what`. |
+| `initiatives[].next_step.needs_human_answered[].do` | string | stable | As `needs_human[].do`. Absent when there was no single command. |
+| `initiatives[].next_step.needs_human_answered[].level` | string | stable | As `needs_human[].level`. |
+| `initiatives[].next_step.needs_human_answered[].since` | string | stable | As `needs_human[].since`. |
+| `initiatives[].next_step.needs_human_answered[].answer` | object | stable | The reply. |
+| `initiatives[].next_step.needs_human_answered[].answer.text` | string | stable | Exactly what the person wrote, byte for byte. Copy it; never paraphrase it. |
+| `initiatives[].next_step.needs_human_answered[].answer.at` | string | stable | ISO-8601 date-time the person gave it. |
+| `initiatives[].next_step.needs_human_answered[].answer.via` | string | stable | Where: `chat`, `issue-comment`, `pr-review` or `pr-comment`. |
+| `initiatives[].blockers` | list | stable | The step's `blocked_by` entries, in order, with their state (#206). Empty when none. |
+| `initiatives[].blockers[].ref` | string | stable | As `next_step.blocked_by[].ref`. |
+| `initiatives[].blockers[].kind` | string | stable | As `next_step.blocked_by[].kind`. |
+| `initiatives[].blockers[].until` | string | stable | As `next_step.blocked_by[].until`. |
+| `initiatives[].blockers[].note` | string or null | stable | As `next_step.blocked_by[].note`; null when none. |
+| `initiatives[].blockers[].status` | string | stable | `unchecked` (no `--github`), `open`, `cleared`, or `error` (GitHub could not tell; see `detail`). |
+| `initiatives[].blockers[].detail` | string or null | stable | What GitHub showed (`closed …`, `pull request open`, `no published release or tag matches …`) or the error; null when unchecked. |
 | `initiatives[].features` | list | stable | One entry per `feature_graph` entry, in registry order. |
 | `initiatives[].features[].id` | string | stable | `FNN`. The feature's correlation id is `<initiative id>/<id>`. |
 | `initiatives[].features[].type` | string | stable | `implementation`, `qa_authoring`, `qa_execution`, … |
@@ -109,6 +139,30 @@ restate it.
 | `escalations[].correlation_id` | string or null | stable | From the file's `## Correlation ID` section. |
 | `escalations[].reason` | string or null | stable | From the file's `## Reason` section (`spec_level_blocker`, …). |
 | `escalations[].since` | string or null | stable | Timestamp of the `human_escalation` event naming the file; null when none does. |
+
+## External blockers
+
+`next_step.blocked_by` (#206) names what the step waits for outside the initiative's own
+features. Offline, `blockers[]` lists the entries with `status: unchecked`. With `--github`
+each one is evaluated through `gh`:
+
+- `issue`: `gh issue view` — cleared once the issue is closed;
+- `pr`: `gh pr view` — cleared once merged (`until: merged`), or once closed either way
+  (`until: closed`);
+- `release`: `gh api repos/{owner}/{repo}/releases`, then the repo's git tags — cleared once a
+  published release (not a draft, not a prerelease) or a tag matches the pattern. The pattern
+  is a shell glob (`0.32.*`, `1.4.[0-9]`, or an exact version) matched against the tag with or
+  without a leading `v`; a tag with a prerelease suffix (`0.32.0-rc1`) matches only a pattern
+  that has a `-` itself.
+
+The poller runs the same evaluation on every pass. Once **every** entry has cleared, it
+rewrites the step: `owner: pm-agent` (`owner_repo` and `blocking_on` dropped), a summary
+starting `Blockers cleared (…); PM to pick up:`, the entries moved to `blocked_by_cleared`
+with `cleared_at` and `evidence`, and a `needs_human` item `{id: blockers-cleared, level: stops}`
+asking for a PM session. That item is the notice: it shows here as "needs you", in the hub's
+Needs-you panel, and turns the initiative `blocked` in Herdr. The PM removes it when it
+picks the step up. When any entry cannot be evaluated, or the rewrite would not validate,
+the registry is left unchanged and the next pass tries again.
 
 ## Feature-states table in the registry
 

@@ -42,11 +42,22 @@ next_step:
   owner: human
   blocking_on: "Backend release"
   needs_human:
-    - what: "Release Backend #2379 to production"
+    - id: release
+      what: "Release Backend #2379 to production"
       do: "gh workflow run deploy-release.yaml --repo acme/Backend"
       level: stops
       since: "2026-12-19T15:40:00Z"
   updated: "2026-12-19"
+  needs_human_answered:
+    - id: nh-1
+      what: "Say why F02/T01 may be re-armed"
+      do: "reply in chat"
+      level: call
+      since: "2026-12-18T09:00:00Z"
+      answer:
+        text: "Re-arm it: the failure was the network, not the code."
+        at: "2026-12-18T09:30:00Z"
+        via: chat
 ---
 
 # Banking change requests
@@ -67,7 +78,20 @@ next_step:
   summary: "Loop grinds F01"
   owner: component-loop
   owner_repo: acme/Backend
+  blocking_on: "the generator fix release"
+  blocked_by:
+    - ref: "acme/generator@0.32.*"
+      kind: release
+      until: published
+      note: "F01 needs the fixed template"
   updated: "2026-12-19"
+  blocked_by_cleared:
+    - ref: acme/generator#4025
+      kind: issue
+      until: closed
+      note: "the template bug"
+      cleared_at: "2026-12-17T10:00:00Z"
+      evidence: "closed 2026-12-17T09:58:00Z"
 ---
 
 # Second
@@ -269,6 +293,9 @@ def test_writes_nothing_and_calls_no_network(repo, capsys, monkeypatch):
 
 
 def test_github_overrides_label(repo, capsys, monkeypatch):
+    from specfuse.orchestrator import blockers
+
+    monkeypatch.setattr(blockers, "gh", lambda args: '{"state": "OPEN"}')
     monkeypatch.setattr(status, "_github_labels", lambda fm, path: {
         "F01": {"state": "state:done", "issue": "acme/Backend#1"},
         "F02": {"state": "state:in-review", "issue": "acme/Backend#2"},
