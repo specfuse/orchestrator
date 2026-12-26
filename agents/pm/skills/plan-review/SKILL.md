@@ -191,9 +191,10 @@ After Phase A exits, the human authors the plan interactively. The expected sequ
 2. **The human populates `required_templates` on each task** — either with a list of needed generator tokens (e.g. `[api-controller, test-plan]`), or with an explicit empty array `[]` if the task genuinely needs no generator output (conventional for `qa_execution` and `qa_curation` tasks). This is a **structural edit** that triggers Phase B re-ingest.
 3. **Phase B re-ingest's template-coverage re-chain** (§"Template-coverage re-chain") runs the pre-flight check that gates on the `required_templates` field being present on every task. The re-chain escalates `spec_level_blocker` if any task is missing the field entirely (absent is different from `[]`).
 4. **The human drafts the `### Work unit prompt` prose bodies** — the primary authoring task during `plan_review`. These are **prose edits** and do NOT trigger re-ingest structurally (see §"Two edit surfaces").
-5. **The human signals approval** per §"Approval signaling", transitioning the feature to `generating`.
+5. **The PM re-runs the readiness check on the plan as it stands** — [`../readiness-check/SKILL.md`](../readiness-check/SKILL.md), `--stage plan`: the plan now has a feature graph, so the human-load dimension can say whether the human-only steps cluster at the end, and anything that moved since intake (a generator release, a regeneration PR, a new blocking issue) shows up. The PM presents the report; when the human goes ahead with risks, the decision is recorded before approval.
+6. **The human signals approval** per §"Approval signaling", transitioning the feature to `generating`.
 
-Steps 2 and 4 may be interleaved or repeated in any order; Phase B re-ingest is idempotent and may be called any number of times. The sequence above is the canonical path for a first-time author of a feature plan.
+Steps 2 and 4 may be interleaved or repeated in any order; step 5 runs last, just before approval, so the report reflects the plan the human approves; Phase B re-ingest is idempotent and may be called any number of times. The sequence above is the canonical path for a first-time author of a feature plan.
 
 ## Phase B — Re-ingest
 
@@ -299,6 +300,10 @@ The Phase B re-ingest runs in response to plan-file edits. Detecting that edits 
 The skill is a function the loop calls; it is not a daemon. Choosing a trigger mechanism is a deployment decision and lives in the orchestrator's runtime scripts, not in this skill.
 
 ## Verification
+
+Before the human signals approval (step 5 of §"Human-authoring steps during `plan_review`"):
+
+- `specfuse pm readiness --stage plan --initiative <INIT> --github` ran on the current plan and its report was presented to the human; a `go-with-risks` or `wait` the human chose to go ahead on is recorded in the decision log (`specfuse pm decisions check` exits 0).
 
 Before returning from Phase A:
 

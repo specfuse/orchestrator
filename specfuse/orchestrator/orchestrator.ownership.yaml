@@ -167,7 +167,7 @@ entries:
     canonical_source:
       repo: orchestrator
       path: shared/templates/
-      exclude: [README.md, work-unit-issue.example.md, project-README.md, specs-handoff-contract.md, coordination-conventions.md]  # project/ seeds (#173) stay out of component repos
+      exclude: [README.md, work-unit-issue.example.md, project-README.md, specs-handoff-contract.md, coordination-conventions.md, readiness.yml]  # project/ seeds (#173, #213) stay out of component repos
     authority: orchestrator-frozen
     stability: stable
     upgrader: orchestrator-init

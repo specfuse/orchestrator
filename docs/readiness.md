@@ -1,0 +1,126 @@
+# `specfuse pm readiness`
+
+Whether an initiative can be delivered smoothly, checked before it is picked and again when
+its plan is approved (#213). Idea readiness (the dossier), template coverage and
+`specfuse pm drift check` each answer a narrower question; none says what the initiative will
+wait on once it starts. A breaking change the generator already announced, open generator bugs
+in the area the initiative needs, another feature rewriting the same repo, issues already
+marked as blocking, human-only steps piled up at the end: most of it is knowable before the
+pick, and this command gathers it into one report.
+
+The command is **read only**: it never fetches and never writes, and it makes no network call
+unless `--github` is passed.
+
+```
+specfuse pm readiness --stage pick|plan [--initiative INIT] [--repo PATH ...] [--area NAME ...]
+                      [--specs-repo PATH] [--state-root PATH] [--github] [--json]
+```
+
+| Flag | Effect |
+|---|---|
+| `--stage pick` | Before the initiative is chosen. The specs side's backlog surfaces call it. |
+| `--stage plan` | At intake (`receive-handoff`) and at plan approval (`plan-review`). Needs `--initiative`; adds the human-load check and the handoff manifest check. |
+| `--initiative INIT` | The initiative. Exit 2 if `features/INIT.md` does not exist. |
+| `--repo PATH` | A local clone of a target component repo; repeat for each. Default: `component_repos` in `project/readiness.yml`, narrowed to the initiative's `involved_repos` when there is one. |
+| `--area NAME` | An area the initiative needs, as named under `areas` in `project/readiness.yml` (an unknown name is matched by itself, with a note); repeat for each. |
+| `--specs-repo PATH` | A local clone of the specs repo, to find the handoff manifest. Default: `specs.path` in `project/readiness.yml`. |
+| `--state-root PATH` | The orchestration repo. Default: `$SPECFUSE_ORCH_STATE`, else the nearest ancestor of the working directory holding `project/` and `features/`. |
+| `--github` | Also read GitHub through `gh`: generator issues, its latest release and changelog, open PRs, blocking issues and spec issues. |
+| `--json` | Print the contract below instead of the human view. |
+
+Exit `0` on `go`, `1` on `go-with-risks` or `wait`, `2` on a usage error.
+
+## Configuration: `project/readiness.yml`
+
+`specfuse pm init` seeds it from `shared/templates/readiness.yml`, and `specfuse pm upgrade`
+creates it when it is missing; neither overwrites it afterwards. It holds:
+
+- `generator.repo` (`owner/name`), `generator.changelog` (default `CHANGELOG.md`) and,
+  optionally, `generator.path`, a local clone to read the changelog from without GitHub;
+- `areas`: for each area an initiative can need, the `labels` the generator repo puts on its
+  issues and the `keywords` that find it in issue titles and changelog entries;
+- `component_repos`: each with `github` (`owner/name`) and/or `path` (a local clone);
+- `blocking_label` (default `blocked`);
+- `specs.path`: optionally, a local clone of the specs repo.
+
+The specs repo's `owner/name` is not repeated here: it is the *Specs repo* row of
+`project/specs-handoff-contract.md`. A value still marked `TODO(project)`, or empty, is unset.
+The command works with the file partly filled in: what it cannot check is reported as not
+assessed. Relative paths are relative to the orchestration repo.
+
+## Dimensions
+
+Each dimension is rated `green`, `amber`, `red` or `not-assessed`, with evidence lines (and
+links where there is one) and the checks it could not run (`gaps`). **A dimension with a gap is
+never green**: without `--github`, or when `gh` fails, the GitHub-backed checks are gaps.
+
+| Key | What is checked | Amber | Red |
+|---|---|---|---|
+| `toolchain` | For each `--area`: open generator issues with one of its labels or a keyword in the title; the changelog's `## [Unreleased]` Breaking entries and the newest release's Known issues and Breaking entries that mention a keyword. The pinned generator version (the component repos' `specfuse-stamp.*.json`, read as `drift check` reads them) against the latest release (GitHub, else the changelog's newest). | an open generator issue in the area; a known issue in the area; the latest release is a newer minor than the pin | an unreleased Breaking entry in the area; a known issue announcing a breaking change in the area; the newest release breaks the area and the pin is behind it; an open `severity:critical` or `severity:high` issue in the area |
+| `concurrent` | Active rows (`Status` = `active`) of each component repo's `.specfuse/roadmap.md` at `origin/main` (else `HEAD`); open PRs changing a generator stamp, with the branch and the PR's stamp (`specsCommit`, `generatorVersion`), as `drift check --covered-by-open-prs` finds them; other initiatives in `generating` or `in_progress` whose `involved_repos` intersect. | anything overlaps | |
+| `blockers` | Open issues carrying the blocking label in the target repos; the initiative's `next_step.blocked_by`, when there is one (read defensively: strings or objects, a resolved entry skipped). | an open blocking issue | an unresolved `blocked_by` entry |
+| `resources` | Not assessed yet: `readiness.assess_resources` is the hook for per-feature resource declarations. | | |
+| `human_load` | Plan stage only. Human-only steps per feature (`type: human`, or the words console, IaC, secret, live proof, manual in the feature's section of `features/INIT-plan.md` or the registry), placed in the feature graph's dependency order. | more than half of the features with human steps sit in the last third of the plan | |
+| `spec` | Open `specfuse:spec-issue` issues in the specs repo (those labelled `initiative:INIT` when an initiative is given). At plan stage, whether the registry's `specs_source` exists in the specs clone. | an open spec issue; no `specs_source` recorded | the recorded manifest does not exist |
+
+The table's roadmap parser is tolerant: it finds the columns by header name (`ID`, `Title`,
+`Status`), and accepts cells with backticks, bold or links.
+
+## The recommendation
+
+- `wait`: a dimension is red. `wait_for` names what to wait for.
+- `go-with-risks`: no red, but a dimension is amber, or not assessed. `risks` lists the risks
+  to accept; a not-assessed dimension is listed as one. Going ahead records "go with these
+  risks accepted" as a decision in the initiative's decision log
+  ([`decision-log.md`](decision-log.md)).
+- `go`: everything that counts is green.
+
+A dimension with `in_recommendation: false` does not count: `resources` until it is wired, and
+`human_load` at pick stage.
+
+The PM runs it at intake and at plan approval through the `readiness-check` skill
+([`agents/pm/skills/readiness-check/SKILL.md`](../agents/pm/skills/readiness-check/SKILL.md)).
+
+## Stability
+
+`schema_version` is `1`. Within version 1 the only changes are **additions**: a new field may
+appear, and readers must ignore fields they do not know. Removing or renaming a field, or
+changing its meaning or type, bumps `schema_version`. Fields marked *informational* describe
+the run and may change format; evidence and summary texts are for people and may change
+wording.
+
+## Fields
+
+`[]` marks a list element. A value that may be `null` says so.
+
+| Field | Type | Stability | Meaning |
+|---|---|---|---|
+| `schema_version` | integer | stable | Contract version, `1`. |
+| `generated_at` | string | informational | UTC time of the run, `YYYY-MM-DDTHH:MM:SSZ`. |
+| `stage` | string | stable | `pick` or `plan`. |
+| `initiative` | string or null | stable | `INIT-YYYY-NNNN`, or null when none was given. |
+| `state_root` | string | informational | The orchestration repo read. |
+| `config` | string or null | informational | Path of `project/readiness.yml`; null when it is missing. |
+| `github` | boolean | stable | Whether `--github` was passed. |
+| `repos` | list | stable | The target component repos checked. |
+| `repos[].name` | string | stable | `owner/name` when known, else the local path. |
+| `repos[].path` | string or null | stable | Local clone; null when only GitHub is known. |
+| `repos[].github` | string or null | stable | `owner/name`; null when not known. |
+| `areas` | list of strings | stable | The areas checked (`--area`). |
+| `dimensions` | list | stable | One entry per dimension, in the order `toolchain`, `concurrent`, `blockers`, `resources`, `human_load`, `spec`. |
+| `dimensions[].key` | string | stable | The dimension's key (table above). |
+| `dimensions[].title` | string | informational | Its display name. |
+| `dimensions[].rating` | string | stable | `green`, `amber`, `red` or `not-assessed`. |
+| `dimensions[].summary` | string | informational | One line for people. |
+| `dimensions[].in_recommendation` | boolean | stable | Whether the rating counts towards the recommendation. |
+| `dimensions[].evidence` | list | stable | What was found, in check order. |
+| `dimensions[].evidence[].text` | string | informational | One evidence line. |
+| `dimensions[].evidence[].url` | string or null | stable | A link to the issue, PR or release, when there is one. |
+| `dimensions[].risks` | list of strings | stable | The risks its amber findings carry. |
+| `dimensions[].wait_for` | list of strings | stable | What its red findings wait for. |
+| `dimensions[].gaps` | list of strings | stable | The checks it could not run; non-empty means it is not green. |
+| `recommendation` | object | stable | The overall recommendation. |
+| `recommendation.decision` | string | stable | `go`, `go-with-risks` or `wait`. |
+| `recommendation.risks` | list of strings | stable | Risks to accept: amber findings, and dimensions not assessed. |
+| `recommendation.wait_for` | list of strings | stable | What to wait for; non-empty exactly when `decision` is `wait`. |
+| `notes` | list of strings | informational | About the configuration and the arguments (a missing file, an unknown area). |

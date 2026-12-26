@@ -11,6 +11,7 @@ Human-readable document shapes that ride on top of the machine contracts in `/sh
 - `human-escalation.md` — content template for files dropped into `/inbox/human-escalation/` when an agent needs a human decision. Reason field is a closed enum so the polling loop can route without parsing free text.
 - `feature-registry.md` — template for a feature file under `/features/<correlation_id>.md`. Frontmatter mirrors `shared/schemas/feature-frontmatter.schema.json`; the prose body captures intent the schema deliberately omits.
 - `specs-handoff-contract.md`, `coordination-conventions.md`, `project-README.md` — the `project/` seeds. `specfuse pm init` copies them to `project/specs-handoff-contract.md`, `project/coordination-conventions.md` and `project/README.md`; `specfuse pm upgrade` creates any that is missing and never overwrites one. The two contracts are what the `specfuse-authoring` kit's `/prepare-handoff` and `handoff-composer` read from the orchestration repo: keep their section numbers and manifest headings in step with the kit. The onboarding agent fills in their `TODO(project):` markers. Not installed into component repos.
+- `readiness.yml` — the `project/readiness.yml` seed, seeded and kept the same way: the generator repo and its changelog, the areas an initiative can need (labels and keywords on the generator's issues), the component repos and the blocking label that `specfuse pm readiness` reads (`docs/readiness.md`). It works partly filled in: what it cannot check is reported as not assessed. Not installed into component repos.
 
 ## Revision
 

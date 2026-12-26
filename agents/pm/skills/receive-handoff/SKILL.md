@@ -1,4 +1,4 @@
-# PM agent — receive-handoff skill (v0.6)
+# PM agent — receive-handoff skill (v0.7)
 
 ## Purpose
 
@@ -111,13 +111,18 @@ Append the initiative's first event to `/events/<root_correlation_id>.jsonl` (th
 
 Validate it with `specfuse validate-event --file <the event file>` and append only on exit `0`, per [`verify-before-report.md`](../../../../shared/rules/verify-before-report.md) §3. The payload shape is [`initiative_created.schema.json`](../../../../shared/schemas/events/initiative_created.schema.json), the same event `initiative-intake` emits on the dossier path, so a reader of the log need not know which path created the initiative.
 
-### Step 7 — Tell the operator what is left
+### Step 7 — Check delivery readiness
+
+Run [`../readiness-check/SKILL.md`](../readiness-check/SKILL.md) on the new initiative, `--stage plan`, with the areas the manifest's operations, async surface and §9 groups need. Present the report. Registering the initiative does not wait on it, but planning does: when the recommendation is `wait`, or the human goes ahead with risks, record the human's call as that skill says before `task-decomposition` starts.
+
+### Step 8 — Tell the operator what is left
 
 This skill does not touch the specs repo. Print:
 
 > Registered `INIT-YYYY-NNNN` from `<manifest>`.
 > In the specs repo, flip the idea's dossier and backlog row to `minted` with this
 > ID — or to `delivered` if no component repo will implement it.
+> Readiness: <go | go-with-risks | wait>, from `specfuse pm readiness --stage plan`.
 > Next here: `task-decomposition` reads the manifest's component inventory.
 
 ## Anti-patterns
