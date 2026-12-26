@@ -31,6 +31,8 @@ Nothing here is kept by hand for this command. Each field is read from:
 - the inbox `inbox/human-escalation/*.md` (answered escalations move to `processed/` and are not listed);
 - `git worktree list` of each component checkout, for feature locations
   ([`feature-locations.md`](feature-locations.md));
+- the loop's `FOLLOW-UPS.md` in a component checkout, only for a feature that is done without
+  a met close (`close_review.gaps`);
 - the live resource claims under `.specfuse-run/claims/` and `project/resources.yml`, for
   running features and the resources they hold ([`execution-resources.md`](execution-resources.md));
   the resources' check commands only with `--check-resources`;
@@ -132,6 +134,16 @@ restate it.
 | `initiatives[].features[].label.state` | string | stable | `state:pending`, `state:ready`, `state:in-progress`, `state:in-review`, `state:blocked-spec`, `state:blocked-human`, `state:done`, `state:abandoned`. |
 | `initiatives[].features[].label.since` | string or null | stable | Timestamp of the event that recorded it; null when only GitHub knows it and no event agrees. |
 | `initiatives[].features[].label.source` | string | stable | `events` (the event log: `feature_label_changed`, else the label implied by `task_*` events) or `github` (live, `--github`). |
+| `initiatives[].features[].close` | object or null | stable | The loop's close verdict behind the feature's completion (#229): `payload.close` of its latest `task_completed` that means done (the merge watcher's, or a closure recorded by hand). Null when that event carries none, which says nothing either way. See [Done without a met close](#done-without-a-met-close). |
+| `initiatives[].features[].close.verdict` | string or null | stable | The verdict that stands on the terminal close: `met` or `not_met` (an older loop's hedged value, such as `met_locally`, is carried as written and read as not met). Null when the event gives none. |
+| `initiatives[].features[].close.judged` | boolean or null | stable | Whether a separate judge session returned a verdict on that close. Null when the event does not say. |
+| `initiatives[].features[].close.judge_disabled` | boolean or null | stable | Whether the feature's `PLAN.md` sets `judge_disabled: true`. Null when the event does not say. |
+| `initiatives[].features[].close.source` | string | stable | `loop` (read by the merge watcher from the feature folder at the merge commit), `human` or `pm` (stated on a closure recorded by hand: a human override). |
+| `initiatives[].features[].close_review` | object or null | stable | Set when the feature is `state:done` and its close is not a clean one: someone has to have accepted it, or a follow-up has to exist. Null otherwise, including when `close` is null. |
+| `initiatives[].features[].close_review.reasons` | list of strings | stable | Why, one or more of: `verdict_not_met` (`close.verdict` is not `met`), `judge_disabled` (`close.judge_disabled` is true), `human_override` (`close.source` is `human` or `pm`). |
+| `initiatives[].features[].close_review.gaps` | list or null | stable | The entries of the feature's `FOLLOW-UPS.md` (what its close left open), read from its own worktree when that exists, else from the component repo's main checkout. Empty when the folder has no such file; null when no checkout on this machine holds the feature folder. As current as that checkout: whether a tracked issue has since closed is not checked. |
+| `initiatives[].features[].close_review.gaps[].title` | string | stable | The entry's `### ` heading. |
+| `initiatives[].features[].close_review.gaps[].tracked_as` | string or null | stable | The issue the loop filed for it (`**Tracked as #N.**`), `owner/repo#N`; null when it was never filed. |
 | `initiatives[].features[].location` | object or null | stable | Where the feature's loop runs; null when it has not been dispatched. |
 | `initiatives[].features[].location.repo` | string | stable | Component repo, `owner/repo`. |
 | `initiatives[].features[].location.worktree` | string | stable | Absolute path of the git worktree. |
@@ -171,6 +183,40 @@ restate it.
 | `resources[].external` | object or null | stable | What the resource's check command reported; null without `--check-resources` or when it has no check command. |
 | `resources[].external.holder` | string or null | stable | The holder it printed; null when the resource is free or the check failed. |
 | `resources[].external.error` | string or null | stable | Why the check failed (non-zero exit, timeout); null when it ran. A failed check is unknown, not held. |
+
+## Done without a met close
+
+A feature can reach `state:done` without the loop having closed it `met`: its pull request
+merged over a `not_met` close, its judge was disabled, or a person closed it by hand over the
+loop. The event log tells these from clean closes (#229). The `task_completed` that makes a
+feature done may carry `payload.close` = `{verdict, judged, judge_disabled, source}`
+(`shared/schemas/events/task_completed.schema.json`):
+
+- the merge watcher fills it from the feature's loop folder at the merge commit
+  (`source: loop`), and leaves it out when the folder records no verdict
+  ([`shared/ci/README.md`](../shared/ci/README.md));
+- a person, or the PM on the person's instruction, sets it on a closure recorded by hand that
+  overrides the loop (`source: human` or `pm`).
+
+`features[].close` repeats it. `features[].close_review` is set when the feature is done and
+any of these holds: the verdict is not `met`, the judge was disabled, the source is `human` or
+`pm`. A close no judge ran on is not marked for that alone: under `review` and `supervised`
+autonomy the person arming the gates is the reviewer. The mark is a fact about how the feature
+closed and stays; it is not cleared by the decision or follow-up that answers it.
+
+The human view prints, under the feature's line:
+
+```
+  F03 implementation   state:done           deps=F01
+      done without a met close (verdict not_met): record who accepted it and why, or open the follow-up
+      gap: A request with no IBAN is accepted (tracked as acme/Backend#2018)
+      gap: T02#1 (not filed)
+```
+
+and the generated feature-states table shows `done (close: not_met)` in `State`. The PM answers
+each such feature with a decision or a follow-up in the same change (`agents/pm/CLAUDE.md`).
+A completion recorded before the watcher carried the verdict, or by a watcher that found none, has no `close` and
+is not marked.
 
 ## External blockers
 
@@ -214,7 +260,8 @@ with the labels it just read from GitHub:
 |---|---|---|---|---|---|---|
 | F01 | implementation | acme/api | acme/api#12 | in-progress | 2026-12-12 | - |
 
-`State` is the `state:*` label without its prefix; `Since` is the date of the event
+`State` is the `state:*` label without its prefix, followed by `(close: …)` for a feature done
+without a met close (above); `Since` is the date of the event
 that recorded it (`-` when only GitHub knows it). Edits inside the markers are
 overwritten; text outside them is never touched; a registry without markers is left
 alone. `specfuse pm status --feature-table` prints the tables without writing,

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 from pathlib import Path
@@ -141,6 +142,28 @@ stuck
 """
 
 
+NOT_MET = {"verdict": "not_met", "judged": True, "judge_disabled": False, "source": "loop"}
+MET = {"verdict": "met", "judged": True, "judge_disabled": False, "source": "loop"}
+
+FOLLOW_UPS = """# Follow-ups — INIT-2026-0036/F01
+
+Filed by the judge for gate 1.
+
+### A request with no IBAN is accepted
+
+**Tracked as #2018.**
+
+**Evidence:** probe test, scratch copy only.
+
+### T02#1
+
+The export was never run.
+"""
+
+GAPS = [{"title": "A request with no IBAN is accepted", "tracked_as": "acme/Backend#2018"},
+        {"title": "T02#1", "tracked_as": None}]
+
+
 def _ev(ts, cid, etype, payload, source="pm"):
     return {"timestamp": ts, "correlation_id": cid, "event_type": etype, "source": source,
             "source_version": "1.0.0", "payload": payload}
@@ -160,12 +183,17 @@ def repo(tmp_path, monkeypatch):
     (root / "inbox" / "human-escalation" / "processed" / "INIT-2026-0036-F01-old.md").write_text(ESCALATION)
     wt = tmp_path / "wt-f02"
     wt.mkdir()
+    f01 = tmp_path / "Backend" / ".specfuse" / "features" / "INIT-2026-0036-F01-requests"
+    f01.mkdir(parents=True)
+    (f01 / "FOLLOW-UPS.md").write_text(FOLLOW_UPS)
     events = [
         _ev("2026-12-10T10:00:00Z", "INIT-2026-0036", "feature_state_changed",
             {"from_state": "generating", "to_state": "in_progress", "trigger": "first_round_issues_opened"}),
         _ev("2026-12-10T10:01:00Z", "INIT-2026-0036/F01", "task_created", {"issue": "acme/Backend#1"}),
         _ev("2026-12-10T10:02:00Z", "INIT-2026-0036/F01", "task_ready", {"issue": "acme/Backend#1"}),
-        _ev("2026-12-12T10:00:00Z", "INIT-2026-0036/F01", "task_completed", {}, source="merge-watcher"),
+        # F01 merged with a not_met close (#229); its folder in the checkout lists the gaps.
+        _ev("2026-12-12T10:00:00Z", "INIT-2026-0036/F01", "task_completed", {"close": NOT_MET},
+            source="merge-watcher"),
         _ev("2026-12-13T10:00:00Z", "INIT-2026-0036/F02", "task_ready", {"issue": "acme/Backend#2"}),
         _ev("2026-12-14T10:00:00Z", "INIT-2026-0036/F02", "feature_label_changed",
             {"feature": "INIT-2026-0036/F02", "from": "state:ready", "to": "state:in-progress",
@@ -472,3 +500,125 @@ def test_resources_in_the_text_view(repo, capsys):
     assert "  bench: INIT-2026-0036/F02 (exclusive)" in out
     _, out = _status(repo, "--check-resources", capsys=capsys)
     assert "bench: INIT-2026-0036/F02 (exclusive); outside the orchestrator: nightly-run" in out
+
+
+# --------------------------------------------------------------------------- #
+# done without a met close (#229)
+# --------------------------------------------------------------------------- #
+
+
+def _f01(repo: Path, capsys, *args: str) -> dict:
+    return _json(repo, capsys, *args)["initiatives"][0]["features"][0]
+
+
+def _f01_event(repo: Path, payload: dict, source: str = "merge-watcher", etype: str = "task_completed") -> None:
+    log = repo / "events" / "INIT-2026-0036.jsonl"
+    with log.open("a") as f:
+        f.write(json.dumps(_ev("2026-12-20T10:00:00Z", "INIT-2026-0036/F01", etype, payload, source)) + "\n")
+
+
+def test_done_without_a_met_close_is_marked_with_its_gaps(repo, capsys):
+    init = _json(repo, capsys)["initiatives"][0]
+    f01, f02, f03 = init["features"]
+    assert f01["label"]["state"] == "state:done"
+    assert f01["close"] == NOT_MET
+    assert f01["close_review"] == {"reasons": ["verdict_not_met"], "gaps": GAPS}
+    assert (f02["close"], f02["close_review"]) == (None, None)
+    assert (f03["close"], f03["close_review"]) == (None, None)
+
+
+@pytest.mark.parametrize(("close", "reasons"), [
+    (None, []),
+    (MET, []),
+    ({**MET, "judged": False}, []),
+    (NOT_MET, ["verdict_not_met"]),
+    ({**MET, "verdict": "met_locally"}, ["verdict_not_met"]),
+    ({**MET, "judged": False, "judge_disabled": True}, ["judge_disabled"]),
+    ({**NOT_MET, "judge_disabled": True}, ["verdict_not_met", "judge_disabled"]),
+    ({"verdict": None, "judged": None, "judge_disabled": None, "source": "human"}, ["human_override"]),
+    ({**NOT_MET, "source": "pm"}, ["verdict_not_met", "human_override"]),
+    ({**MET, "source": "human"}, ["human_override"]),
+])
+def test_close_reasons(close, reasons):
+    assert status.close_reasons(close) == reasons
+
+
+def test_a_met_close_is_carried_and_not_marked(repo, capsys):
+    _f01_event(repo, {"close": MET})
+    f01 = _f01(repo, capsys)
+    assert f01["close"] == MET and f01["close_review"] is None
+
+
+def test_a_completion_without_close_says_nothing(repo, capsys):
+    _f01_event(repo, {})
+    f01 = _f01(repo, capsys)
+    assert f01["close"] is None and f01["close_review"] is None
+
+
+def test_a_human_override_is_marked(repo, capsys):
+    _f01_event(repo, {"to_state": "done", "issue": "acme/Backend#1", "note": "go",
+                      "close": {"source": "human"}}, source="human")
+    f01 = _f01(repo, capsys)
+    assert f01["close"] == {"verdict": None, "judged": None, "judge_disabled": None, "source": "human"}
+    assert f01["close_review"]["reasons"] == ["human_override"]
+
+
+def test_an_agents_own_completion_carries_no_close(repo, capsys):
+    # The component agent's task_completed means in review, whatever it claims about a close.
+    _f01_event(repo, {"close": MET}, source="component:api")
+    f01 = _f01(repo, capsys)
+    assert f01["label"]["state"] == "state:in-review"
+    assert f01["close"] == NOT_MET and f01["close_review"] is None
+
+
+def test_a_feature_no_longer_done_is_not_marked(repo, capsys):
+    _f01_event(repo, {"feature": "INIT-2026-0036/F01", "from": "state:done", "to": "state:in-progress",
+                      "observed_via": "github_timeline"}, source="poller", etype="feature_label_changed")
+    f01 = _f01(repo, capsys)
+    assert f01["close"] == NOT_MET and f01["close_review"] is None
+
+
+def test_gaps_are_unknown_when_no_checkout_holds_the_folder(repo, capsys):
+    shutil.rmtree(repo.parent / "Backend")
+    assert _f01(repo, capsys)["close_review"] == {"reasons": ["verdict_not_met"], "gaps": None}
+
+
+def test_no_follow_ups_file_means_no_gaps(repo, capsys):
+    (repo.parent / "Backend" / ".specfuse" / "features" / "INIT-2026-0036-F01-requests"
+     / "FOLLOW-UPS.md").unlink()
+    assert _f01(repo, capsys)["close_review"]["gaps"] == []
+
+
+def test_gaps_are_read_from_the_features_own_worktree_first(repo, capsys, tmp_path):
+    wt = tmp_path / "wt-f01"
+    folder = wt / ".specfuse" / "features" / "INIT-2026-0036-F01-requests"
+    folder.mkdir(parents=True)
+    (folder / "FOLLOW-UPS.md").write_text("### Only this one\n\n**Tracked as other/repo#7.**\n")
+    _f01_event(repo, {"repo": "acme/Backend", "worktree": str(wt), "branch": "feat/INIT-2026-0036-F01-x"},
+               source="runner", etype="feature_dispatched")
+    assert _f01(repo, capsys)["close_review"]["gaps"] == [{"title": "Only this one",
+                                                           "tracked_as": "other/repo#7"}]
+
+
+def test_text_view_marks_the_close_and_lists_the_gaps(repo, capsys):
+    rc, out = _status(repo, capsys=capsys)
+    assert "  F01 implementation   state:done" in out
+    assert "      done without a met close (verdict not_met): record who accepted it and why, " \
+           "or open the follow-up" in out
+    assert "      gap: A request with no IBAN is accepted (tracked as acme/Backend#2018)" in out
+    assert "      gap: T02#1 (not filed)" in out
+    assert out.count("done without a met close") == 1
+
+
+def test_text_view_says_when_the_gaps_could_not_be_read(repo, capsys):
+    shutil.rmtree(repo.parent / "Backend")
+    _f01_event(repo, {"close": {**NOT_MET, "judge_disabled": True, "source": "pm"}})
+    rc, out = _status(repo, capsys=capsys)
+    assert "done without a met close (verdict not_met, judge disabled, closed by human override)" in out
+    assert "      gaps: not read (no checkout holds the feature folder)" in out
+
+
+def test_feature_table_marks_the_close(repo, capsys):
+    rc, out = _status(repo, "--feature-table", capsys=capsys)
+    assert "| F01 | implementation | acme/Backend | acme/Backend#1 | done (close: not_met) | 2026-12-12 | - |" in out
+    assert "| in-progress |" in out

@@ -130,6 +130,12 @@ def state_since(events: list[dict], initiative: str, state: str) -> str | None:
     return since
 
 
+def _means_done(ev: dict) -> bool:
+    """Whether a `task_completed` is the `in_review → done` one: the merge watcher's, or a
+    closure recorded by hand (`to_state: done`). An agent's own means it moved to review."""
+    return ev.get("source") == "merge-watcher" or (ev.get("payload") or {}).get("to_state") == "done"
+
+
 def _event_label(ev: dict) -> str | None:
     etype = ev.get("event_type")
     payload = ev.get("payload") or {}
@@ -140,11 +146,7 @@ def _event_label(ev: dict) -> str | None:
     if etype == "task_blocked":
         return "state:blocked-spec" if payload.get("reason") == "spec_level_blocker" else "state:blocked-human"
     if etype == "task_completed":
-        # The merge watcher's, and a human closure's (`to_state: done`), mean done; the
-        # component or QA agent's own means it moved to review.
-        if ev.get("source") == "merge-watcher" or payload.get("to_state") == "done":
-            return "state:done"
-        return "state:in-review"
+        return "state:done" if _means_done(ev) else "state:in-review"
     return None
 
 
@@ -169,6 +171,90 @@ def issue_from_events(events: list[dict], cid: str) -> str | None:
             if isinstance(ref, str) and "#" in ref:
                 issue = ref
     return issue
+
+
+# --------------------------------------------------------------------------- #
+# done without a met close (#229)
+# --------------------------------------------------------------------------- #
+
+CLOSE_KEYS = ("verdict", "judged", "judge_disabled", "source")
+# close.source values that mean a person closed the feature over the loop's close
+OVERRIDE_SOURCES = {"human", "pm"}
+_CLOSE_REASON_TEXT = {
+    "verdict_not_met": "verdict {verdict}",
+    "judge_disabled": "judge disabled",
+    "human_override": "closed by human override",
+}
+_GAP_RE = re.compile(r"^###\s+(.+?)\s*$")
+_TRACKED_RE = re.compile(r"^\*\*Tracked as ((?:[\w.-]+/[\w.-]+)?#\d+)")
+
+
+def close_from_events(events: list[dict], cid: str) -> dict | None:
+    """`payload.close` of the feature's latest `task_completed` that means done, with every
+    key of the contract present (None for one the event leaves out). None when that event
+    carries no `close`: nothing is inferred from its absence."""
+    best: dict | None = None
+    for ev in events:
+        if ev.get("correlation_id") != cid or ev.get("event_type") != "task_completed" or not _means_done(ev):
+            continue
+        if best is None or str(ev.get("timestamp", "")) >= str(best.get("timestamp", "")):
+            best = ev
+    close = (best or {}).get("payload", {}).get("close")
+    if not isinstance(close, dict):
+        return None
+    return {k: close.get(k) for k in CLOSE_KEYS}
+
+
+def close_reasons(close: dict | None) -> list[str]:
+    """Why a done feature's close is not a clean one; empty when it is, or when unknown."""
+    if not close:
+        return []
+    reasons = []
+    if close.get("verdict") is not None and close["verdict"] != "met":
+        reasons.append("verdict_not_met")
+    if close.get("judge_disabled") is True:
+        reasons.append("judge_disabled")
+    if close.get("source") in OVERRIDE_SOURCES:
+        reasons.append("human_override")
+    return reasons
+
+
+def describe_close(close: dict, reasons: list[str]) -> str:
+    return ", ".join(_CLOSE_REASON_TEXT[r].format(verdict=close.get("verdict")) for r in reasons)
+
+
+def read_gaps(folder: Path, repo_slug: str) -> list[dict]:
+    """The entries of the loop's `FOLLOW-UPS.md` in *folder*: `[{title, tracked_as}]`, one per
+    `### ` heading. `tracked_as` is the issue the loop filed for it (`**Tracked as #N.**`),
+    as `owner/repo#N`; None when it was never filed."""
+    path = folder / "FOLLOW-UPS.md"
+    if not path.is_file():
+        return []
+    gaps: list[dict] = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        m = _GAP_RE.match(line)
+        if m:
+            gaps.append({"title": m.group(1), "tracked_as": None})
+            continue
+        m = _TRACKED_RE.match(line.strip())
+        if m and gaps and gaps[-1]["tracked_as"] is None:
+            ref = m.group(1)
+            gaps[-1]["tracked_as"] = f"{repo_slug}{ref}" if ref.startswith("#") else ref
+    return gaps
+
+
+def feature_gaps(repos_root: Path, repo_slug: str, initiative: str, fid: str,
+                 location: dict | None) -> list[dict] | None:
+    """The feature's follow-up entries, from its own worktree when that still exists, else
+    from the component repo's main checkout. None when neither holds its loop folder."""
+    places = [Path(location["worktree"])] if location and location.get("exists") else []
+    if repo_slug:
+        places.append(locate.checkout_path(repos_root, repo_slug))
+    for place in places:
+        folder = locate.feature_dir(place, initiative, fid)
+        if folder is not None:
+            return read_gaps(folder, repo_slug)
+    return None
 
 
 def _sections(text: str) -> dict[str, str]:
@@ -270,6 +356,9 @@ def initiative_view(path: Path, state_root: Path, repos_root: Path, *,
             if live[fid]["state"]:
                 since = label["since"] if label and label["state"] == live[fid]["state"] else None
                 label = {"state": live[fid]["state"], "since": since, "source": "github"}
+        location = locate.feature_location(events, repos_root, entry.get("assigned_repo", ""), init_id, fid)
+        close = close_from_events(events, cid)
+        reasons = close_reasons(close) if label and label["state"] == "state:done" else []
         features.append({
             "id": fid,
             "type": entry.get("type"),
@@ -277,8 +366,11 @@ def initiative_view(path: Path, state_root: Path, repos_root: Path, *,
             "depends_on": list(entry.get("depends_on") or []),
             "issue": issue,
             "label": label,
-            "location": locate.feature_location(events, repos_root, entry.get("assigned_repo", ""),
-                                                init_id, fid),
+            "close": close,
+            "close_review": {"reasons": reasons,
+                             "gaps": feature_gaps(repos_root, entry.get("assigned_repo", ""), init_id,
+                                                  fid, location)} if reasons else None,
+            "location": location,
             "amended_by": amended.get(fid, []),
             "resources": resources.feature_needs(entry),
             "running": _running(claim_by.get(cid)),
@@ -351,6 +443,8 @@ def render_feature_table(view: dict) -> str:
     for f in view["features"]:
         label = f["label"] or {}
         state = (label.get("state") or "?").removeprefix("state:")
+        if f.get("close_review"):
+            state += f" (close: {describe_close(f['close'], f['close_review']['reasons']).removeprefix('verdict ')})"
         since = (label.get("since") or "-")[:10]
         rows.append(f"| {f['id']} | {f['type'] or '?'} | {f['assigned_repo'] or '?'} | "
                     f"{f['issue'] or '-'} | {state} | {since} | {', '.join(f['depends_on']) or '-'} |")
@@ -409,6 +503,15 @@ def render_text(status: dict) -> str:
             where = f"  @ {loc['worktree']}" + ("" if loc["exists"] else " (gone)") if loc else ""
             amended = f"  brief amended by {', '.join(f['amended_by'])}" if f.get("amended_by") else ""
             lines.append(f"  {f['id']} {f['type'] or '?':16} {label:20} deps={deps:10}{where}{amended}")
+            review = f.get("close_review")
+            if review:
+                lines.append(f"      done without a met close ({describe_close(f['close'], review['reasons'])}): "
+                             "record who accepted it and why, or open the follow-up")
+                if review["gaps"] is None:
+                    lines.append("      gaps: not read (no checkout holds the feature folder)")
+                for gap in review["gaps"] or []:
+                    filed = f"tracked as {gap['tracked_as']}" if gap["tracked_as"] else "not filed"
+                    lines.append(f"      gap: {gap['title']} ({filed})")
             if f.get("running"):
                 held = ", ".join(f"{r['name']} ({r['mode']})" for r in f["resources"]) or "no resources"
                 lines.append(f"      running (pid {f['running']['pid']}, since {f['running']['since']}); "

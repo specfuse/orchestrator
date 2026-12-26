@@ -1,6 +1,6 @@
 # Skill: decision-log
 
-**Version:** 1.2 (#164; #208, #210; #212)
+**Version:** 1.3 (#164; #208, #210; #212; #229)
 
 Keep the initiative's decision log: one JSON file per decision at
 `/features/<INIT>-decisions/D-NNN.json`, the format and fields defined in
@@ -20,6 +20,7 @@ whose page differs from a fresh render (`specfuse pm decisions render --check`).
 
 - Starting the log when the plan is approved.
 - Recording a decision when it is taken, by the PM or carried over from a component agent.
+- Recording who accepted a feature that is done without a met close, and why.
 - Handling the human's questions about a logged decision, whichever way they arrive.
 - Checking the log before the initiative closes.
 
@@ -105,6 +106,41 @@ replace the PLAN entry's prose with a link to the id when the PLAN is yours to e
 If two writers picked the same id, git reports an add/add conflict on `D-NNN.json`: take the
 next id for yours; never renumber a committed decision.
 
+### A feature done without a met close (#229)
+
+`specfuse pm status --initiative <INIT>` prints `done without a met close (...)` under a
+feature whose completion event (`task_completed`, `payload.close`) says its loop closed with a
+verdict other than `met`, with the judge disabled, or that a person closed it by hand over the
+loop; `--json` gives `features[].close` and `features[].close_review` (`reasons`, `gaps`).
+Such a close was accepted by someone, or it was not accepted and needs work. The change that
+handles the event says which:
+
+1. **Accepted.** Record a decision, scope the feature (`"scope": "F03"`):
+   - `topic`: `Accept F03 done without a met close`; `question`: what the close left open, in
+     plain English, with the verdict, whether a judge saw it, and each gap by title and issue;
+   - `options`: the ones really open, normally accept as it is, fix now (a follow-up feature
+     before dependents build on it), fix later (tracked issues); never invent one;
+   - `decided_by: human`, `basis: human-answer`, `answer_ref` the recorded answer
+     (`specfuse pm answer` first). It is never `agent-own-call` and never
+     `standing-authorization`: accepting a close that is not `met`, or one whose judge was
+     disabled, is a waiver;
+   - `rationale`: why the human accepted it; `refs`: the completion event's pull request and
+     the gaps' issues.
+
+   When the human has not said yet, add a `needs_human` item (`level: call`) that names the
+   feature, the reasons and the gaps, in this change; record the decision in the change that
+   records the answer.
+2. **Not accepted, or accepted with work owed.** Open the follow-up in the same change: an
+   issue for every gap that has none (`gaps[].tracked_as` null), and a feature in the graph,
+   depending on the one it fixes, for work this initiative owns. Name the issues in the
+   progress line. A decision is still recorded when the human chose between fixing now and
+   later.
+
+`close_review.gaps` is null when no checkout on this machine holds the feature folder: read
+`FOLLOW-UPS.md` and `RETROSPECTIVE.md` on the component repo's default branch instead of
+answering without them. The mark stays on the feature afterwards; it records how the feature
+closed, and the decision or the follow-up is its answer.
+
 ## Step 3 — When the human questions a decision
 
 Questions arrive mostly as chat in this session, sometimes as a `decision-review` issue
@@ -139,6 +175,9 @@ review first. `specfuse pm decisions check` must exit 0 at close.
   matches the log.
 - Every `human-answer` and `standing-authorization` decision recorded in this session carries
   an `answer_ref` (the check prints a warning for each one that does not).
+- Every feature `specfuse pm status` marks `done without a met close` whose completion event
+  was handled in this session has a decision in the log that names who accepted it, an open
+  `needs_human` item asking, or a follow-up issue for each of its gaps.
 - Every decision that replaces another carries `supersedes`, and the one it replaces
   `superseded_by`; every decision that changes a feature's brief lists it in `amends`.
 - Every decision recorded in this session also appears in the log (re-read the folder; do not
