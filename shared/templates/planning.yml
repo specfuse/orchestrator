@@ -1,0 +1,30 @@
+# Planning bounds
+#
+# Seeded by `specfuse pm init` (or `specfuse pm upgrade`, when absent) from the orchestrator's
+# template `shared/templates/planning.yml` (template version 1). This file is yours once
+# written: `upgrade` never overwrites it.
+#
+# What the PM agent measures a plan against while it decomposes an initiative
+# (docs/feature-size.md in the orchestrator repo).
+
+# The largest implementation feature the PM plans without asking you.
+#
+# The PM estimates each implementation feature on its registry entry:
+#
+#   feature_graph:
+#     - id: F01
+#       type: implementation
+#       ...
+#       size: {work_units: 9, gates: 2, operations: 6, surfaces: 3}
+#
+# A feature above either number below is split along the dependency seam, so each feature
+# that depends on it waits only for the slice it needs; or you accept it as it is, with a
+# reason, at plan review (`size.accepted`). `specfuse pm evidence --check` warns about a
+# feature above the bound, and with `--approval` refuses one you have not accepted.
+#
+# Remove a value, or the whole block, to use the default (12 work units, 2 gates).
+feature_size:
+  # Estimated work units of one loop feature.
+  max_work_units: 12
+  # Gates those work units imply.
+  max_gates: 2

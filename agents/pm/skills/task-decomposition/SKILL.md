@@ -1,4 +1,4 @@
-# PM agent — task decomposition skill (v1.7)
+# PM agent — task decomposition skill (v1.8)
 
 ## Purpose
 
@@ -17,6 +17,7 @@ In scope:
 - Naming the environment each `qa_execution` or live-host task needs (host, auth, data setup), saying whether each piece exists today, and resolving the pieces that do not before the plan is approved (v1.6, #224).
 - Proposing how the close of each task that needs a live host, or whose suite outlasts the loop's terminal-judge timeout, is judged (`close_judge`: `default`, `human-proof` or `disabled`, with the reason), for the human to confirm at plan review (v1.7, #225).
 - Constructing the `depends_on` edges between tasks.
+- Estimating the size of each implementation task (`size`: work units, gates, operations, hand-written surfaces) and, when one exceeds the project's bound (`project/planning.yml`; 12 work units and 2 gates by default), splitting it along the dependency seam so each dependent hangs off the slice it needs (v1.8, #226).
 - Setting autonomy (feature-level default, with skill-driven overrides where safety policy requires).
 - Writing the resulting graph to the feature frontmatter and emitting `task_graph_drafted`.
 
@@ -42,14 +43,14 @@ Beyond Step 3a the skill does **not** read the target component repos' source. E
 
 ## Outputs
 
-- The `task_graph` array in `/features/<correlation_id>.md`'s frontmatter, populated, each implementation entry carrying `main_evidence` (Step 3a) and each `qa_execution` or live-host entry carrying `environment`, and `preflight` where the project declares checks (Step 4a), and each entry that needs a live host, or whose suite outlasts the judge's timeout, carrying the proposed `close_judge` (Step 4b).
+- The `task_graph` array in `/features/<correlation_id>.md`'s frontmatter, populated, each implementation entry carrying `main_evidence` (Step 3a) and each `qa_execution` or live-host entry carrying `environment`, and `preflight` where the project declares checks (Step 4a), and each entry that needs a live host, or whose suite outlasts the judge's timeout, carrying the proposed `close_judge` (Step 4b), and each implementation entry carrying its `size` estimate (Step 5a).
 - A `task_graph_drafted` event appended to `/events/<root_correlation_id>.jsonl`.
 
 No GitHub API calls. No issue creation. No state flip on the feature (it stays in `planning`).
 
 ## The decomposition procedure
 
-**The procedure consists of 8 numbered steps** (Step 1 through Step 8), plus Step 3a (check each implementation task against the default branch), Step 4a (name the environment of each QA-execution and live-host task), Step 4b (propose the terminal judge mode of each live-host or long-suite task), Step 6a (shared resources and verification cadence) and Step 6b, which only applies when the plan regenerates code. Downstream references — in the work unit issue body's `## Verification` section, in [`../../CLAUDE.md`](../../CLAUDE.md) §"Role-specific verification", or in any other consumer — should use this SKILL's step numbering as the canonical source. Step 1 (Read the feature context), Step 2 (Identify capabilities from the spec), Step 3 (Derive implementation tasks + target-repo assignment), Step 3a (Check each implementation task against the assigned repo's default branch), Step 4 (Derive QA tasks), Step 4a (Name the environment of each QA-execution and live-host task), Step 4b (Propose the terminal judge mode of each live-host or long-suite task), Step 5 (Construct `depends_on` edges), Step 6 (Set autonomy levels), Step 6b (Resolve the codegen step: regenerate, or consume an in-flight regeneration), Step 7 (Validate the graph), Step 8 (Write to frontmatter and emit `task_graph_drafted`).
+**The procedure consists of 8 numbered steps** (Step 1 through Step 8), plus Step 3a (check each implementation task against the default branch), Step 4a (name the environment of each QA-execution and live-host task), Step 4b (propose the terminal judge mode of each live-host or long-suite task), Step 5a (estimate each implementation task and split one above the bound), Step 6a (shared resources and verification cadence) and Step 6b, which only applies when the plan regenerates code. Downstream references — in the work unit issue body's `## Verification` section, in [`../../CLAUDE.md`](../../CLAUDE.md) §"Role-specific verification", or in any other consumer — should use this SKILL's step numbering as the canonical source. Step 1 (Read the feature context), Step 2 (Identify capabilities from the spec), Step 3 (Derive implementation tasks + target-repo assignment), Step 3a (Check each implementation task against the assigned repo's default branch), Step 4 (Derive QA tasks), Step 4a (Name the environment of each QA-execution and live-host task), Step 4b (Propose the terminal judge mode of each live-host or long-suite task), Step 5 (Construct `depends_on` edges), Step 5a (Estimate each implementation task and split one above the bound along the dependency seam), Step 6 (Set autonomy levels), Step 6b (Resolve the codegen step: regenerate, or consume an in-flight regeneration), Step 7 (Validate the graph), Step 8 (Write to frontmatter and emit `task_graph_drafted`).
 
 ### Step 1 — Read the feature context
 
@@ -235,6 +236,41 @@ After building the edge set, the skill checks:
 - **No cycles.** Standard topological-sort check. A cycle is a correctness bug in the rules above or a malformed spec; escalate `spec_level_blocker`.
 - **No orphan references.** Every `TNN` in any `depends_on` array must correspond to a task `id` in the graph.
 
+### Step 5a — Estimate each implementation task and split one above the bound along the dependency seam (v1.8; #226)
+
+Nothing in the steps above says how large one implementation task (an implementation feature of an initiative) may be, and the first Backend feature of an initiative tends to take the whole API surface. In two initiatives of one project that feature had 21 and 33 work units across 3 to 4 gates. The two took 18 of 33 loop escalations between them, one ran 21 hours, and every dependent feature waited for the whole of it to merge; merging one gate alone to unblock a dependent was read downstream as the feature's completion. Fix features of up to 7 work units closed with no escalation and no retry. This step bounds the size, and it runs after Step 5 because the cut it makes follows the `depends_on` edges.
+
+1. **Estimate every implementation task.** Count, from the spec and from what Step 3a read:
+   - **operations**: the spec operations (and async messages) the task covers;
+   - **hand-written surfaces**: what the generator does not produce for them (override or handler implementations, migrations, queries, authorization rules, UI screens), from the paths Step 3a found or the generator's coverage of the repo;
+   - **work units**: one per hand-written surface that needs its own red test, plus the units the feature always carries (the tracer bullet, the close). A validate-and-pin task counts one unit per behaviour to pin, plus one per known gap;
+   - **gates**: the review checkpoints those units imply. Units that cannot be reviewed together (a foundation the rest builds on, then the behaviour, then hardening) are separate gates.
+
+   Record the estimate on the graph entry, in `size` (schema: [`feature-frontmatter.schema.json`](../../../../shared/schemas/feature-frontmatter.schema.json)):
+
+   ```yaml
+   size:
+     work_units: 9
+     gates: 2
+     operations: 6             # optional
+     surfaces: 3               # optional: hand-written surfaces
+     basis: "6 operations of the orders API, 3 hand-written handlers, tracer and close"   # optional
+   ```
+
+   It is an estimate: say what it rests on in `basis`, and do not shave it to fit the bound.
+2. **Read the bound.** The project sets it in `project/planning.yml` of the orchestration repo: `feature_size: {max_work_units, max_gates}`. When the file or a value is missing, the default applies: **12 work units, 2 gates**. A task is above the bound when either number is exceeded.
+3. **Split a task above the bound along the dependency seam.** The seam is where the task's consumers part: cut there, and each dependent waits for the slice it needs instead of the whole.
+   1. List the task's operations (or surfaces).
+   2. For each one, write down its **consumer set**: the downstream tasks of this graph (Step 5) that need it before they can start or run (another repo's client, the QA execution of that behaviour, a later capability).
+   3. Group the operations by consumer set: **one slice per consumer set**. Operations no downstream task consumes form one slice of their own.
+   4. What two or more slices need (the entity, the migration, the authorization rule, the persistence port) is a **shared foundation**: it becomes its own slice, **first**, and the others depend on it.
+   5. Each slice is an implementation task with its own id, `main_evidence` (re-run Step 3a for it), QA pairing (Step 4), environment and judge mode where they apply (Steps 4a, 4b), and `size`.
+   6. **Point `depends_on` at the slice, not the whole.** Every task that depended on the original now names only the slice or slices whose operations it consumes; a slice names the foundation and the slices it builds on. No task names all the slices unless it consumes something from each.
+   7. Estimate each slice again. A slice still above the bound is cut the same way; when one consumer set alone exceeds the bound, cut it by capability chain (Step 5 rule 1), foundations first.
+4. **When the cut does not exist**, leave the task whole and say so. A surface that is one state machine, or whose operations all serve the same single consumer, has no dependency seam; cutting it elsewhere only adds merge order. Record the estimate as it is, and the reason in `basis`. **Do not write `size.accepted`**: keeping a task above the bound is the human's decision, asked at plan review through a `needs_human` item ([`plan-review`](../plan-review/SKILL.md) §"Feature size"), and the entry cites the recorded answer.
+
+The estimates are shown to the human in the plan's **"Feature size"** section, which plan-review writes from these fields (`specfuse pm evidence --markdown`). `specfuse pm evidence --check` warns about a task above the bound that is not accepted, about a task above the bound that others depend on, and about an implementation task with no estimate; with `--approval`, a task above the bound that is neither split nor accepted is refused.
+
 ### Step 6 — Set autonomy levels
 
 Every task starts with `autonomy` unset (it inherits `autonomy_default` from the feature frontmatter). The skill applies these **two override rules**, in order:
@@ -288,7 +324,8 @@ Before writing, the skill runs these checks against the draft graph in memory:
 6. **Default-branch evidence (v1.5, #223).** `specfuse pm evidence --initiative <id> --check` exits `0` on the draft: every implementation entry has `main_evidence` with a commit and either paths or an explicit not-found with what was searched, and no entry whose behaviour exists is planned as `build`. Add `--clone <owner/repo>=<path>` for each clone read in Step 3a: the command then confirms the commit is on the default branch and each path exists at it. A warning that a repo has several validate-and-pin tasks is answered by merging them or by the `note` that says why not.
 7. **Environment (v1.6, #224).** The same `specfuse pm evidence --initiative <id> --check` run covers it: every `qa_execution` entry, and every entry that names an `environment` or declares `preflight` checks, has `host`, `auth` and `data`, each with what is needed and whether it exists; `auth` says what the assertions need from the identity provider; a piece that does not exist has a resolution, and a `feature` resolution names a task of this graph the entry depends on; every `preflight` name is declared in `project/preflight.yml`. A warning that an entry needs a host and declares no preflight check is answered by naming one or by telling the human which check is missing.
 8. **Close judge (v1.7, #225).** The same run covers it: every entry whose `environment.host` is needed has `close_judge`, and every mode other than `default` has a `reason`. The warning that such a mode has no `answer_ref` is expected at this point: the human has not been asked yet (plan-review asks).
-9. **Verification plan (when `verification` is set).** `specfuse pm verification --initiative <id>` runs and prints no warning (a `per_component` key outside `involved_repos` is a correctable error).
+9. **Feature size (v1.8, #226).** The same run lists the `size` of each implementation entry against the project's bound. It prints no warning that an implementation entry has no estimate. A warning that an entry is above the bound, or that others depend on such an entry, is answered by the split of Step 5a, or, when no seam exists, left for the human: plan-review asks, and the check refuses the plan at approval (`--approval`) until the entry is split or accepted.
+10. **Verification plan (when `verification` is set).** `specfuse pm verification --initiative <id>` runs and prints no warning (a `per_component` key outside `involved_repos` is a correctable error).
 
 Note on the orphan check (check 3): the failure shape is asymmetric by edit direction. Adding a task risks orphans only on the new task's own `depends_on` entries — typically under the human's immediate attention during plan editing. Removing a task risks orphans in any surviving task's `depends_on` array, which may be far from the human's focus at the moment of the edit. The same check catches both directions; the asymmetry is worth keeping in mind when reviewing a plan-review edit that removes tasks.
 
@@ -336,7 +373,7 @@ Before emitting `task_graph_drafted`, every check from step 7 must have passed w
 - The orphan-check output (the set of `TNN` references minus the set of task IDs — must be empty).
 - The assigned-repo check (every `assigned_repo` ∈ `involved_repos`).
 - The QA-pairing check.
-- The `specfuse pm evidence --check` output (exit `0`), with the `--clone` verification of every repo read in Step 3a; the same output lists the environment of each QA-execution and live-host entry (Step 4a) and the proposed judge mode of each live-host or long-suite entry (Step 4b).
+- The `specfuse pm evidence --check` output (exit `0`), with the `--clone` verification of every repo read in Step 3a; the same output lists the environment of each QA-execution and live-host entry (Step 4a) and the proposed judge mode of each live-host or long-suite entry (Step 4b), and the size of each implementation entry against the project's bound (Step 5a).
 
 Beyond the skill's local checks, the universal checks from [`/shared/rules/verify-before-report.md`](../../../../shared/rules/verify-before-report.md) apply:
 
@@ -449,6 +486,17 @@ T04's `environment.host` is needed, so it carries `close_judge`. Its oracle is t
 
 Cycle check: topological order is `T01 → T02 → T04 → T05`, with T03 in parallel. No cycles. Orphan check: all `TNN` in `depends_on` arrays match a task `id`. Clean.
 
+### Size (step 5a)
+
+`project/planning.yml` sets no bound of its own, so the default applies: 12 work units, 2 gates.
+
+- T01 covers one port method with one hand-written surface (the query): the tracer, the query and the close make 3 work units in 1 gate.
+- T02 covers one operation with two hand-written surfaces (the handler, the CSV writer): with the tracer and the close, 4 work units in 1 gate.
+
+Both are within the bound; nothing is split.
+
+Had T02 been "the widgets API" with 14 operations and 21 work units over 3 gates, with the web client (another repo's task) consuming the five read operations and T04 exercising the export alone, the consumer sets would be {web client}, {T04} and {} for the nine write operations nobody downstream consumes, with the widget entity and its migration needed by all three. The split: a foundation slice (entity, migration), a read slice the web client's task depends on, an export slice T04 depends on, and a write slice nothing waits for; each depends on the foundation, and no dependent names more than the slice it consumes.
+
 ### Autonomy (step 6)
 
 Feature default is `auto`. Overrides:
@@ -478,6 +526,7 @@ task_graph:
       commit: 9c1e2ab
       searched: "git grep -n 'ExportAsync' 9c1e2ab -- src"
       approach: build
+    size: {work_units: 3, gates: 1, operations: 1, surfaces: 1}
   - id: T02
     type: implementation
     depends_on: [T01]
@@ -487,6 +536,7 @@ task_graph:
       commit: 4d7f0c3
       searched: "git grep -n -i 'widgets/export\\|ExportWidgets' 4d7f0c3 -- src"
       approach: build
+    size: {work_units: 4, gates: 1, operations: 1, surfaces: 2}
   - id: T03
     type: qa_authoring
     depends_on: []
@@ -547,6 +597,7 @@ The event passes `specfuse validate-event` (exit 0) and is appended to `/events/
 - It does **not** plan a build task for behaviour the default branch already has. Step 3a plans one validate-and-pin task for the repo instead.
 - It does **not** leave a QA-execution or live-host task's environment unnamed, and does not write `exists: true` for a host, a token or a data set nobody confirmed. Step 4a names each piece and resolves the missing ones.
 - It does **not** decide that a feature's terminal judge is off or that its live proof is a human step. Step 4b proposes the mode and the reason; the human confirms it at plan review, and the entry cites that answer.
+- It does **not** accept an implementation task above the project's size bound. Step 5a estimates each one and splits along the dependency seam; where no seam exists, the human accepts the larger task at plan review, with a reason.
 - It does **not** plan a regeneration that an open PR already provides. Step 6b consumes it instead.
 - It does **not** guess. Every escalation point in the procedure above is `spec_level_blocker` — the specs or routing information is insufficient, and the human (or specs agent) must resolve it before decomposition continues.
 
@@ -562,4 +613,5 @@ The event passes `specfuse validate-event` (exit 0) and is appended to `/events/
 - [`/docs/default-branch-evidence.md`](../../../../docs/default-branch-evidence.md) — `main_evidence`, `specfuse pm evidence` and the "How the graph was derived" section (#223).
 - [`/docs/environment-and-preflight.md`](../../../../docs/environment-and-preflight.md) — `environment`, `preflight`, `project/preflight.yml`, `specfuse pm preflight` and the plan's `## Environment` section (#224).
 - [`/docs/close-judge.md`](../../../../docs/close-judge.md) — `close_judge`, the `needs_human` confirmation, `specfuse pm evidence --approval` and the plan's `## Close judge` section (#225).
+- [`/docs/feature-size.md`](../../../../docs/feature-size.md) — `size`, the bound in `project/planning.yml`, the split along the dependency seam and the plan's `## Feature size` section (#226).
 - [`/docs/orchestrator-implementation-plan.md`](../../../../docs/orchestrator-implementation-plan.md) §"Work unit 2.2 — Task decomposition skill" — the work unit that authored this skill.

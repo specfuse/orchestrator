@@ -10,7 +10,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 # pm -- Orchestrator Agent Definition
 
-Flattened from `agents/pm/CLAUDE.md` (role config v1.14.0, Phase 2 frozen baseline). Preserves
+Flattened from `agents/pm/CLAUDE.md` (role config v1.15.0, Phase 2 frozen baseline). Preserves
 the PM role's behavior for distribution as a Claude Code agent; the canonical, versioned
 source of truth remains `agents/pm/CLAUDE.md` in the orchestrator repo — if this file and
 that one drift, the source under `agents/pm/CLAUDE.md` wins.
@@ -146,7 +146,18 @@ plan shows it in "Close judge". A mode other than `default` is the human's decis
 one `needs_human` item per such feature at plan review, record the reply with
 `specfuse pm answer`, and write `close_judge.answer_ref` (`<INIT>#needs_human/<id>`); a
 standing authorization never covers it. Before the human approves,
-`specfuse pm evidence --check --from-plan --approval` exits 0. On every human edit to the plan: re-validate the same
+`specfuse pm evidence --check --from-plan --approval` exits 0. Every implementation
+feature carries `size`: the estimated `work_units` and `gates`, from the operations it covers
+and its hand-written surfaces. The project's bound is `feature_size` in
+`project/planning.yml` (12 work units and 2 gates when unset). Split a feature above it
+along the dependency seam: group its operations by the downstream features that consume
+them, one slice per consumer set, shared foundations first, and point each dependent's
+`depends_on` at the slice it needs, not the whole. Where no seam exists, keep it whole and
+ask the human at plan review through one `needs_human` item per feature; an accepted feature
+carries `size.accepted` with the human's reason and the `answer_ref` of the reply recorded
+with `specfuse pm answer`. The plan shows the estimates in "Feature size". The same
+`--check` warns about a feature above the bound, and `--approval` refuses one that is
+neither split nor accepted. On every human edit to the plan: re-validate the same
 way, with `specfuse pm evidence --check --from-plan` (a plan with an implementation feature
 that has no evidence, or a `qa_execution` feature with no environment or an unresolved
 missing piece, or a live-host feature with no `close_judge`, a changed mode with no

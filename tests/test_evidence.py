@@ -124,7 +124,8 @@ def test_two_validate_and_pin_features_on_one_repo_is_a_warning():
     report = evidence.check(_fm([_f("F01", ev=_exists()), _f("F02", ev=_exists()),
                                  _f("F03", repo="acme/web", ev=_exists())]))
     assert report["ok"] is True
-    (warning,) = report["warnings"]
+    # The other warnings are the missing size estimates (#226, tests/test_feature_size.py).
+    (warning,) = [w for w in report["warnings"] if "validate-and-pin" in w]
     assert "acme/api" in warning and "F01" in warning and "F02" in warning
 
 

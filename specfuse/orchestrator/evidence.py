@@ -55,7 +55,16 @@ human-proof | disabled`), a mode other than `default` needs a `reason`, and an `
 must name an answered `needs_human` item of this initiative (a standing authorization is
 refused). `--approval`, run just before the human approves the plan, also refuses a mode other
 than `default` that has no `answer_ref` yet; before that it is a warning. `--markdown` prints
-the plan's "Close judge" section last, and `--from-plan` wants it to name each such feature.
+the plan's "Close judge" section, and `--from-plan` wants it to name each such feature.
+
+And it shows the size of each implementation feature against the project's bound (#226,
+`specfuse.orchestrator.feature_size`): the entry's `size` estimate (`work_units`, `gates`),
+the bound of `project/planning.yml` (12 work units and 2 gates when unset). A feature above
+the bound that the human has not accepted (`size.accepted.reason`) is a warning, and a
+refusal with `--approval`; a missing estimate is only a warning; a feature above the bound
+that others depend on is flagged, because each of them waits for the whole of it. `--markdown`
+prints the plan's "Feature size" section last; `--from-plan` wants it to name each
+implementation feature by the time the plan is approved.
 
 Read only; offline (a clone is read, never fetched).
 
@@ -77,7 +86,14 @@ from pathlib import Path
 
 import yaml
 
-from specfuse.orchestrator import close_judge, environment, paths, registry_history, status
+from specfuse.orchestrator import (
+    close_judge,
+    environment,
+    feature_size,
+    paths,
+    registry_history,
+    status,
+)
 
 FIELD = "main_evidence"
 EXISTS = "exists"
@@ -205,14 +221,15 @@ def _verify(ev: dict, clone: Path) -> tuple[list[str], list[str]]:
 
 def check(fm: dict, *, plan_text: str | None = None, clones: dict[str, Path] | None = None,
           strict: bool = False, preflight_checks: set[str] | None = None,
-          approval: bool = False) -> dict:
+          approval: bool = False, size_bound: feature_size.Bound | None = None) -> dict:
     """The evidence report for a registry front matter.
 
     With *plan_text*, the graph is read from the plan file's YAML block instead of the
     registry, and the plan's "How the graph was derived" must name every implementation
     feature. *clones* maps `owner/repo` to a local clone to verify against. Returns
     `{initiative, state, enforced, approval, ok, source, features[], environment[],
-    close_judge[], findings[], warnings[]}`; `ok` is False only when the check is enforced and there is a finding.
+    close_judge[], size[], size_bound, findings[], warnings[]}`; `ok` is False only when the
+    check is enforced and there is a finding.
 
     `environment` has one row per QA-execution or live-host entry (#224,
     `environment.check_graph`); *preflight_checks* are the check names
@@ -221,6 +238,11 @@ def check(fm: dict, *, plan_text: str | None = None, clones: dict[str, Path] | N
     `close_judge` has one row per entry that names a judge mode or needs a live host (#225,
     `close_judge.check_graph`). An `answer_ref` is resolved in *fm*, the registry, also when
     the graph comes from the plan. With *approval*, a mode other than `default` must carry one.
+
+    `size` has one row per implementation entry (#226, `feature_size.check_graph`), measured
+    against *size_bound* (the project's, `feature_size.load_bound`; None is the default of 12
+    work units and 2 gates). A feature above the bound and not accepted is a warning, and a
+    finding with *approval*; so is, with a plan, a "Feature size" section that does not name it.
     """
     clones = clones or {}
     state = fm.get("state")
@@ -324,6 +346,34 @@ def check(fm: dict, *, plan_text: str | None = None, clones: dict[str, Path] | N
                                        f'"{close_judge.SECTION}" does not name {row["id"]}; show its '
                                        "judge mode there (`specfuse pm evidence --markdown`)")
 
+    # The size of each implementation feature against the project's bound (#226).
+    bound = size_bound or feature_size.Bound()
+    size_rows, size_findings, size_warnings = feature_size.check_graph(
+        graph, initiative=fm.get("correlation_id"), history=registry_history.view(fm),
+        bound=bound, approval=approval, enforced=enforced)
+    for fid, message in size_findings:
+        finding(fid, message)
+    warnings.extend(size_warnings)
+    if plan_text is not None and size_rows:
+        # Shown before it is required: a warning until the plan is put forward for approval.
+        def owed(fid: str | None, message: str) -> None:
+            if approval:
+                finding(fid, message)
+            else:
+                warnings.append(f"{message} (required at approval: `--approval`)")
+
+        size_section = plan_section(plan_text, feature_size.SECTION)
+        if size_section is None:
+            owed(None, f'the plan has no "{feature_size.SECTION}" section: it is where the '
+                       "estimated size of each implementation feature is shown against the "
+                       "project's bound (`specfuse pm evidence --markdown`)")
+        else:
+            for row in size_rows:
+                if not re.search(rf"\b{re.escape(row['id'])}\b", size_section):
+                    owed(row["id"], f'{row["id"]} ({row["assigned_repo"]}): the plan\'s '
+                                    f'"{feature_size.SECTION}" does not name {row["id"]}; show '
+                                    "its size there (`specfuse pm evidence --markdown`)")
+
     return {
         "initiative": fm.get("correlation_id"),
         "state": state,
@@ -334,6 +384,8 @@ def check(fm: dict, *, plan_text: str | None = None, clones: dict[str, Path] | N
         "features": features,
         "environment": env_rows,
         "close_judge": judge_rows,
+        "size": size_rows,
+        "size_bound": bound.to_json(),
         "findings": findings,
         "warnings": warnings,
     }
@@ -402,6 +454,11 @@ def render_text(report: dict) -> str:
             what += (f", answered in {row['answer_ref']}" if row["confirmed"]
                      else ", the human's answer is owed")
         lines.append(f"  {row['id']} {row['assigned_repo'] or '?':28} {what}")
+    if report.get("size"):
+        bound = feature_size.Bound(**report["size_bound"])
+        for row in report["size"]:
+            lines.append(f"  {row['id']} {row['assigned_repo'] or '?':28} "
+                         f"size: {feature_size.describe(row, bound)}")
     for w in report["warnings"]:
         lines.append(f"warning: {w}")
     if report["findings"] and not report["enforced"]:
@@ -427,8 +484,11 @@ def main(argv: list[str] | None = None) -> int:
         description="What each implementation feature of an initiative found on its repo's default "
                     "branch (`main_evidence` on the graph entry), and the environment each "
                     "QA-execution or live-host feature needs (`environment`), and how the close "
-                    "of each live-host or long-suite feature is judged (`close_judge`). --check "
-                    "refuses a plan not yet approved in which one has none. Read only.",
+                    "of each live-host or long-suite feature is judged (`close_judge`), and the "
+                    "estimated size of each implementation feature against the project's bound "
+                    "(`size`, project/planning.yml). --check refuses a plan not yet approved in "
+                    "which one of the first three is missing, and warns about a feature above "
+                    "the bound. Read only.",
     )
     ap.add_argument("--initiative", metavar="ID", required=True, help="INIT-YYYY-NNNN or FEAT-YYYY-NNNN")
     ap.add_argument("--check", action="store_true",
@@ -437,17 +497,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--approval", action="store_true",
                     help="with --check, just before the plan is approved: also refuse a "
                          "`close_judge` mode other than default that cites no recorded answer "
-                         "of the human (`answer_ref`)")
+                         "of the human (`answer_ref`), and an implementation feature above the "
+                         "project's size bound that the human has not accepted "
+                         "(`size.accepted.reason`)")
     ap.add_argument("--from-plan", action="store_true",
                     help="read the graph from features/<ID>-plan.md and check its "
                          f'"{SECTION}" names each implementation feature and its '
                          f'"{environment.SECTION}" each QA-execution or live-host feature, and '
-                         f'its "{close_judge.SECTION}" each feature with a judge mode')
+                         f'its "{close_judge.SECTION}" each feature with a judge mode; its '
+                         f'"{feature_size.SECTION}" is wanted at approval')
     ap.add_argument("--clone", metavar="OWNER/REPO=PATH", action="append", default=[],
                     help="a local clone to confirm commits and paths in (repeatable; not fetched)")
     ap.add_argument("--markdown", action="store_true",
-                    help=f'print the plan\'s "{SECTION}", "{environment.SECTION}" and '
-                         f'"{close_judge.SECTION}" sections and exit')
+                    help=f'print the plan\'s "{SECTION}", "{environment.SECTION}", '
+                         f'"{close_judge.SECTION}" and "{feature_size.SECTION}" sections and exit')
     ap.add_argument("--json", action="store_true", help="print the report as JSON")
     ap.add_argument("--state-root", metavar="PATH", help="orchestration repo (default: discovered)")
     args = ap.parse_args(argv)
@@ -474,6 +537,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         plan_text = plan.read_text(encoding="utf-8")
 
+    bound, bound_problems = feature_size.load_bound(state_root)
     if args.markdown:
         source = fm
         if plan_text is not None:
@@ -483,15 +547,17 @@ def main(argv: list[str] | None = None) -> int:
                 sys.stderr.write(f"error: plan file: {exc}\n")
                 return 2
         sys.stdout.write(render_section(source) + "\n" + environment.render_section(source)
-                         + "\n" + close_judge.render_section(source))
+                         + "\n" + close_judge.render_section(source)
+                         + "\n" + feature_size.render_section(source, bound))
         return 0
 
     from specfuse.orchestrator import preflight
 
     declared, file_problems = preflight.load_config(state_root)
     report = check(fm, plan_text=plan_text, clones=clones, strict=args.strict,
-                   preflight_checks=set(declared), approval=args.approval)
+                   preflight_checks=set(declared), approval=args.approval, size_bound=bound)
     report["warnings"].extend(file_problems)
+    report["warnings"].extend(bound_problems)
     if args.json:
         sys.stdout.write(json.dumps(report, indent=2) + "\n")
     else:
