@@ -26,6 +26,8 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-26
+
 ### Added
 
 - `specfuse pm update`: one command for a PM status change. It rewrites the registry's `next_step` (summary, owner, owner repo, blocking on, `updated`) as text, leaving the rest of the frontmatter, its comments, `needs_human` and any other key untouched; appends a dated line to the plan's progress log (`## Progress log`, created when missing); copies decision files into the log and checks it; renders the decision page in place; validates the registry; and makes one commit, `chore(<INIT>): <summary>`. Nothing is written when a check fails; `--dry-run` and `--no-commit` are available. See `docs/pm-update.md` (#210)
