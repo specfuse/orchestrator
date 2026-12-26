@@ -339,6 +339,8 @@ Stamps are read from each component repo's `origin/main` when it exists, else `H
 
 A covered group names its covering PR (`covering_pr` in `--json`: number, URL, head branch) and what the PR's version of the group's stamp records (`specsCommit`, `generatorVersion`, read through `gh api` at the PR's head commit), with whether that commit is at or after `--specs-ref` and whether the generator version matches. The PM's codegen step reads it before planning a regeneration of its own: when an open PR already regenerates the groups a feature needs, at the needed specs commit or later and on the right generator version, the plan consumes that PR instead of duplicating it (`agents/pm/skills/task-decomposition/SKILL.md` Step 6b, #207).
 
+A regeneration is itself an entry of the initiative's graph (#228): an `implementation` entry carrying `regen`, whose acceptance is that the component's gates are green on the regen branch. The features that need the regenerated code depend on it and are not dispatched before it is done, and a failure (a branch that does not build, a generator defect) is reported against it, with the generator issue as a typed `next_step.blocked_by` entry, not against a work unit of a feature that waits. See [`regeneration-gate.md`](regeneration-gate.md).
+
 Whether an initiative can be delivered smoothly at all (announced generator breaking changes and open generator bugs in the areas it needs, concurrent work in the same repos, blocking issues, human-only steps, open spec questions) is a separate read-only check, `specfuse pm readiness`, run when an initiative is picked and when its plan is approved ([`readiness.md`](readiness.md), #213).
 
 ### 9.2 Template coverage at plan time

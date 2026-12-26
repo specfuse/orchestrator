@@ -36,6 +36,14 @@ its resources are released, a record is written under `.specfuse-run/could-not-r
 runner moves on to the next feature and exits 3 at the end of the pass. In a dry run no check
 command is run. See `specfuse.orchestrator.preflight`.
 
+Regeneration gate (#228): an entry that carries `regen:` is a regeneration planned as its own
+graph entry. The runner never starts a loop for it (whoever owns the generator hand-off does
+it), and it does not start the loop of a feature that depends on it, directly or through other
+features, until it is done: its issue is done, or its pull request is merged with no failed or
+running check. Such a feature is left waiting (status `waiting_regen`, not failed, no attempt
+made) and the summary names the regen entry, where a failure is reported. See
+`specfuse.orchestrator.regen`.
+
 Verification cadence (#211): before it starts a feature's loop, the runner prints whether the
 feature's close runs the full suite or the area subset (`specfuse pm verification`). Display
 only; the PM stamps the close unit.
@@ -67,7 +75,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from specfuse.orchestrator import herdr, locate, paths, poller, preflight, resources, verification
+from specfuse.orchestrator import herdr, locate, paths, poller, preflight, regen, resources, verification
 from specfuse.orchestrator.cli import self_provision_if_stale
 
 try:
@@ -328,6 +336,7 @@ STATUS_LABELS = {
     "dry_run": "would dispatch (dry-run)",
     "repo_missing": "component repo checkout missing",
     "waiting_resource": "waiting on a shared resource (retried next pass)",
+    "waiting_regen": "waiting for a regeneration to be green (retried next pass)",
     "could_not_run": "could not run — a preflight check failed (no attempt made)",
 }
 
@@ -336,7 +345,8 @@ def emit_summary(correlation_id: str, impl_entries: list[dict],
                  feature_status: dict[str, str], qa_ready: list[dict],
                  all_impl_done: bool, any_ran: bool,
                  waits: dict[str, str] | None = None,
-                 stops: dict[str, str] | None = None) -> None:
+                 stops: dict[str, str] | None = None,
+                 regens: list[dict] | None = None) -> None:
     """Final status block + recommended-next-action line.
 
     Replaces the old `[idle] ... QA features ready ...` blob with a grouped
@@ -361,7 +371,8 @@ def emit_summary(correlation_id: str, impl_entries: list[dict],
         print(f"  IMPL: {len(impl_entries)} features total")
         # Order: done first, then live-progress, then problems.
         order = ["done", "complete_now", "awaiting_review", "awaiting_review_now",
-                 "unarmed", "unarmed_now", "pending", "waiting_resource", "could_not_run", "main", "blocked",
+                 "unarmed", "unarmed_now", "pending", "waiting_resource", "waiting_regen",
+                 "could_not_run", "main", "blocked",
                  "dispatch_failed", "unclear", "loop_error", "not_adopted",
                  "loop_missing", "dry_run", "repo_missing"]
         for s in order:
@@ -369,6 +380,11 @@ def emit_summary(correlation_id: str, impl_entries: list[dict],
             if not ids:
                 continue
             print(f"    [{s:>20}] {len(ids):>2} — {', '.join(ids)}")
+
+    for r in regens or []:
+        what = "done" if r["done"] else (r.get("status") or regen.UNCHECKED)
+        detail = f" — {r['detail']}" if r.get("detail") else ""
+        print(f"  REGEN: {r['fid']} ({r['repo']}) {what}{detail} (not driven by runner)")
 
     if qa_ready:
         print(f"  QA  : {len(qa_ready)} features (not driven by runner)")
@@ -382,7 +398,7 @@ def emit_summary(correlation_id: str, impl_entries: list[dict],
     print("RECOMMENDED NEXT")
     print("-" * 60)
     actions = _recommended_actions(impl_entries, feature_status, qa_ready,
-                                   all_impl_done, any_ran, waits, stops, correlation_id)
+                                   all_impl_done, any_ran, waits, stops, correlation_id, regens)
     if not actions:
         print("  Nothing to do — every feature is done or awaiting a downstream actor.")
     else:
@@ -395,7 +411,8 @@ def _recommended_actions(impl_entries: list[dict], feature_status: dict[str, str
                          qa_ready: list[dict], all_impl_done: bool,
                          any_ran: bool, waits: dict[str, str] | None = None,
                          stops: dict[str, str] | None = None,
-                         correlation_id: str = "<INIT>") -> list[str]:
+                         correlation_id: str = "<INIT>",
+                         regens: list[dict] | None = None) -> list[str]:
     """Compose a prioritized list of concrete next-action strings.
 
     Each string starts with a verb and ends with the exact command or pointer
@@ -412,6 +429,22 @@ def _recommended_actions(impl_entries: list[dict], feature_status: dict[str, str
         actions.append(
             f"UNBLOCK {fid}: read the feature's events.jsonl + work/ for failure detail; "
             f"resolve the blocker, then re-run `specfuse runner`."
+        )
+    # A regeneration that is not done (#228): its failure is the regen entry's, and the
+    # features that wait for it were not started.
+    for r in regens or []:
+        if r["done"]:
+            continue
+        held = f" {', '.join(r['holds'])} wait for it." if r["holds"] else ""
+        whose = (f"not against a work unit of {', '.join(r['holds'])}" if r["holds"]
+                 else "not against a work unit")
+        detail = f" ({r['detail']})" if r.get("detail") else ""
+        actions.append(
+            f"REGEN {r['fid']}: the regeneration in {r['repo']} is {r.get('status') or regen.UNCHECKED}"
+            f"{detail}.{held} Get the component's gates green on the regen branch and merge it; a "
+            f"failure is reported against {r['fid']}, {whose}: record the generator issue in "
+            f"`next_step.blocked_by` (`kind: issue`, `feature: {r['fid']}`). `specfuse pm status "
+            f"--github --initiative {correlation_id}` shows its checks."
         )
     # Could not run (#224): a preflight check failed, so the loop was not started.
     for fid in sorted(by_status.get("could_not_run", [])):
@@ -457,6 +490,12 @@ def _recommended_actions(impl_entries: list[dict], feature_status: dict[str, str
             f"INSTALL LOOP: features {', '.join(loop_missing)} are in a component repo whose "
             f"loop install is missing: {poller.LOOP_MISSING_HINT}."
         )
+    # Waiting for a regeneration (#228): nothing to fix in the feature itself.
+    for fid in sorted(by_status.get("waiting_regen", [])):
+        actions.append(
+            f"WAIT {fid}: {(waits or {}).get(fid, 'a regeneration it depends on is not done')}. "
+            f"Re-run `specfuse runner` once the regen entry is done; every pass retries."
+        )
     # Waiting on a shared resource (#209): nothing to fix, only to wait for the holder.
     for fid in sorted(by_status.get("waiting_resource", [])):
         actions.append(
@@ -474,6 +513,7 @@ def _recommended_actions(impl_entries: list[dict], feature_status: dict[str, str
     # `done` or `complete_now` (impl feature) — QA deps reference sibling FIDs in
     # the same initiative graph.
     done_fids = {fid for fid, s in feature_status.items() if s in ("done", "complete_now")}
+    done_fids |= {r["fid"] for r in regens or [] if r["done"]}  # a regen entry is a dependency too
     unblocked_qa = [f for f in qa_ready if all(d in done_fids for d in f["depends_on"])]
     blocked_qa = [f for f in qa_ready if f not in unblocked_qa]
     if unblocked_qa:
@@ -579,6 +619,47 @@ def resource_guard(state_root: Path, correlation_id: str, entry: dict, repo_slug
     for warning in grant.warnings():
         print(f"    [warn] {correlation_id}/{fid}: {warning}")
     return grant
+
+
+def regen_states(registry: Path) -> dict[str, dict]:
+    """`{fid: {done, status, detail}}` for every regen entry of the registry (#228), read live:
+    the entry's issue (done or not) and, when it names one, its pull request's checks. When
+    GitHub cannot be read the entry is not done and `detail` says why: never a guess."""
+    init = poller.load_initiative(registry)
+    entries = {fid: f for fid, f in init.features.items() if f.regen is not None}
+    try:
+        poller.hydrate_from_github(init)
+    except Exception as exc:  # noqa: BLE001 — gh missing, failing or unreadable: not known
+        return {fid: {"done": False, "status": regen.ERROR, "detail": f"could not be read: {exc}"}
+                for fid in entries}
+    out = {}
+    for fid, feat in entries.items():
+        ref = regen.pr_ref({regen.FIELD: feat.regen})
+        if poller.is_done(feat):
+            out[fid] = {"done": True, "status": "done", "detail": "its issue is done"}
+            continue
+        if ref:
+            feat.regen_status = regen.pr_status(ref)
+        view = feat.regen_status or {"status": regen.UNCHECKED,
+                                     "detail": "its issue is not done and it names no pull request"}
+        out[fid] = {"done": poller.is_done(feat), "status": view["status"], "detail": view["detail"]}
+    return out
+
+
+def regen_wait(unmet: list[str], states: dict[str, dict]) -> str:
+    """`regen F01 is failing (failed: build)`: what a feature held by regen entries waits for."""
+    return "regen " + "; ".join(
+        f"{r} is {states.get(r, {}).get('status') or regen.UNCHECKED}"
+        + (f" ({states[r]['detail']})" if states.get(r, {}).get("detail") else "")
+        for r in unmet)
+
+
+def hold_for_regen(correlation_id: str, fid: str, unmet: list[str], why: str) -> str:
+    """Say that *fid* is not started while the regen entries *unmet* are not done; returns
+    its pass status."""
+    print(f"[wait] {correlation_id}/{fid}: {why} — loop not started, no attempt counted; the "
+          f"failure, if any, is {', '.join(unmet)}'s, not a work unit's of {fid}")
+    return "waiting_regen"
 
 
 def close_notes(state_root: Path, fm: dict) -> dict[str, str]:
@@ -701,7 +782,21 @@ def drive(args: argparse.Namespace, registry: Path, repos_root: Path, correlatio
         impl_by_repo: dict[str, list[dict]] = {r: [] for r in involved_repos}
         qa_ready: list[dict] = []
 
-        for entry in fm.get("feature_graph") or fm.get("task_graph") or []:
+        graph = fm.get("feature_graph") or fm.get("task_graph") or []
+        # Regeneration entries (#228): never loop-driven; their dependents wait for them.
+        regen_entries = [e for e in graph if regen.is_regen(e)]
+        regen_state = regen_states(registry) if regen_entries else {}
+        regen_done = {fid for fid, s in regen_state.items() if s["done"]}
+        regens = [{"fid": e["id"], "repo": e["assigned_repo"],
+                   "holds": sorted(g["id"] for g in graph
+                                   if e["id"] in regen.unmet(g["id"], graph, set())),
+                   **regen_state.get(e["id"], {"done": False, "status": regen.UNCHECKED,
+                                               "detail": None})}
+                  for e in regen_entries]
+
+        for entry in graph:
+            if regen.is_regen(entry):
+                continue
             ftype: str = entry["type"]
             fid: str = entry["id"]
             repo: str = entry["assigned_repo"]
@@ -739,13 +834,24 @@ def drive(args: argparse.Namespace, registry: Path, repos_root: Path, correlatio
             for entry in sorted(impl_by_repo.get(repo_slug, []), key=lambda e: e["id"]):
                 fid = entry["id"]
                 line.update(feature_status)
+                # Regeneration gate (#228): the regen entries this feature still waits for.
+                unmet = regen.unmet(fid, graph, regen_done)
+                if unmet:
+                    waits[fid] = regen_wait(unmet, regen_state)
+
                 wt_path, wt_status = feature_worktree(repos_root, repo_slug, correlation_id, fid,
                                                       args.dry_run)
+                if wt_path is None and unmet:
+                    feature_status[fid] = hold_for_regen(correlation_id, fid, unmet, waits[fid])
+                    continue
                 if wt_path is None:
                     feature_status[fid] = wt_status or "not_adopted"
                     print(f"[skip] {correlation_id}/{fid}: {wt_status} in {repo_slug}")
                     continue
                 feature_dir = find_adopted_dir(wt_path, correlation_id, fid)
+                if feature_dir is None and unmet:
+                    feature_status[fid] = hold_for_regen(correlation_id, fid, unmet, waits[fid])
+                    continue
                 if feature_dir is None:
                     print(f"[skip] {correlation_id}/{fid}: branch found but no "
                           f".specfuse/features/{correlation_id}-{fid}-* dir in worktree {wt_path}")
@@ -758,6 +864,9 @@ def drive(args: argparse.Namespace, registry: Path, repos_root: Path, correlatio
                     continue
                 # all_gates_passed but not yet complete: fall through to run loop once
                 # more so on_feature_complete fires (opens PR, writes status: complete).
+                if unmet:
+                    feature_status[fid] = hold_for_regen(correlation_id, fid, unmet, waits[fid])
+                    continue
 
                 # The install check above ran against main_path; the worktree's branch may predate
                 # the legacy scripts, so re-resolve here rather than let run_loop's rc 3 read as a crash.
@@ -866,7 +975,7 @@ def drive(args: argparse.Namespace, registry: Path, repos_root: Path, correlatio
         done_total = sum(1 for s in feature_status.values() if s in ("done", "complete_now"))
         all_impl_done = bool(impl_entries) and done_total == len(impl_entries)
         emit_summary(correlation_id, impl_entries, feature_status, qa_ready,
-                     all_impl_done, any_ran, waits, stops)
+                     all_impl_done, any_ran, waits, stops, regens)
         # A feature that could not run is a missing prerequisite (exit 3), not a clean stop.
         return 3 if stops else 0
 

@@ -1,4 +1,4 @@
-# PM agent — plan-review UX skill (v1.7)
+# PM agent — plan-review UX skill (v1.8)
 
 ## Purpose
 
@@ -252,6 +252,17 @@ The plan shows the estimate of each implementation task in its `## Feature size`
 - **Plans approved before v1.7 are not refused**, as for the sections above: the check is enforced while the registry state is `planning` or `plan_review`, and a plan approved earlier is not warned about missing estimates.
 
 A plan with no implementation task still carries the section; it says so.
+### Regeneration (v1.8; #228)
+
+[`task-decomposition`](../task-decomposition/SKILL.md) Step 6c plans a regeneration as its own graph entry: an `implementation` entry carrying `regen` (`groups`, `specs_ref`, `generator_version`, `pr`, `owner`, `acceptance`), on which every task of the same repo that needs the regenerated code depends, naming the groups in `needs_regen`. The entry's acceptance is that the component's gates are green on the regen branch; its dependents are not dispatched before it is done.
+
+A plan with such entries shows them in a `## Regeneration` section, after `## Environment` and before `## Close judge`:
+
+- **The section is written from the fields**, by the same `specfuse pm evidence --initiative <correlation_id> --markdown` call (it prints the section between "Environment" and "Close judge", and only when the graph has a `regen` entry or a task with `needs_regen`). A plan that regenerates nothing has no such section.
+- **A task that needs regenerated groups and does not depend on a regen entry of its repo for them is refused**: Phase A does not emit the plan and Phase B does not re-ingest it. The check is the same `specfuse pm evidence --check`; it names the task, its repo, the groups and the regen entry to depend on (or says the graph has none). It also refuses a `regen` entry that is not an `implementation` entry or lacks `groups`, `specs_ref` or `acceptance`.
+- **A regen entry nothing depends on is a warning**, shown to the human.
+- **A regen entry needs no default-branch evidence and no size estimate** (#226): it is not listed in "How the graph was derived" or in "Feature size", because it has no loop, so no work units or gates to count. It carries a `close_judge` only if someone gives it an `environment` whose host is needed, which a regeneration does not have.
+- **Plans approved before v1.8 are not refused**: the check is enforced while the registry state is `planning` or `plan_review`.
 
 ### Progress log and amended briefs
 
@@ -297,7 +308,8 @@ The skill confirms, by direct read:
    - The `## Environment` section: the second section the same `--markdown` call prints, placed after "How the graph was derived" and before `## Task graph` (§"Environment"). Same rule on emission pass ≥ 2.
    - The `## Close judge` section: the third section the same `--markdown` call prints, placed after "Environment" and before `## Task graph` (§"Close judge"). Same rule on emission pass ≥ 2.
    - The `## Feature size` section: the fourth section the same `--markdown` call prints, placed after "Close judge" and before `## Task graph` (§"Feature size"). Same rule on emission pass ≥ 2.
-   - Copy `involved_repos`, `autonomy_default`, `verification` (when the registry sets it), and `task_graph` (or `feature_graph`) verbatim into the `## Task graph` YAML block. Per-entry `resources`, `main_evidence`, `environment`, `preflight`, `close_judge` and `size` ride inside the graph entries.
+   - The `## Regeneration` section (v1.8; #228), when the graph has a `regen` entry or a task with `needs_regen`: the section the same `--markdown` call prints between "Environment" and "Close judge", placed there in the plan (§"Regeneration"). The same `--check` in step 2 refuses a plan in which a task that needs regenerated groups does not depend on its regen entry.
+   - Copy `involved_repos`, `autonomy_default`, `verification` (when the registry sets it), and `task_graph` (or `feature_graph`) verbatim into the `## Task graph` YAML block. Per-entry `resources`, `main_evidence`, `environment`, `preflight`, `close_judge`, `size`, `regen` and `needs_regen` ride inside the graph entries.
    - Generate a `### Task TNN — <type>, <assigned_repo>` section per task, in `task_graph` order. The `### Work unit prompt` subsection starts with a placeholder line (`<draft the work unit prompt for this task>`) on initial emission. On emission pass ≥ 2, preserve any existing prose from the previous plan file for tasks whose `id` is unchanged — re-emission is about structural refresh, not prose reset.
    - On emission pass ≥ 2, carry an existing progress log (§"Progress log and amended briefs") over verbatim as the file's last section.
    - **Close verification and resources (v1.3; #211, #209).** Under each implementation entry's heading, before `### Work unit prompt`, add two informational lines: `**Close verification:**` with the entry's `close` and `reason` from `specfuse pm verification --initiative <correlation_id> --json` (`full`: its close runs the full suite; `area`: the gate's tests plus the nearby functional areas), and `**Resources:**` with the entry's `resources` (or `none`). When the graph has `contenders` in `specfuse.orchestrator.resources.assess` (two entries needing one resource, one side exclusive, with no `depends_on` path between them), say so in the plan's opening paragraph: the runner will serialize them at run time; a `depends_on` edge makes the order explicit. Like heading lines, these are regenerated on Phase A emission only and are not machine-read.
@@ -354,6 +366,7 @@ Invoked each time the human edits the plan file. The trigger-detection mechanism
    - **Environment (v1.5; #224)**: the same `--check --from-plan` run. A `qa_execution` task the human added without `environment`, a piece changed to `exists: false` with no resolution, or a QA-execution or live-host task the plan's "Environment" section does not name, fails here and is named in the error.
    - **Close judge (v1.6; #225)**: the same `--check --from-plan` run. A live-host task the human added without `close_judge`, a mode changed to `human-proof` or `disabled` without a `reason`, an `answer_ref` that is a standing authorization or does not resolve to an answered `needs_human` item of this initiative, or such a task the plan's "Close judge" section does not name, fails here and is named in the error. A changed mode still waiting for the human's answer is a warning here; `--approval` refuses it (§"Human-authoring steps during `plan_review`" step 5).
    - **Feature size (v1.7; #226)**: the same `--check --from-plan` run. A malformed `size`, or a `size.accepted.answer_ref` that is a standing authorization or does not resolve to an answered `needs_human` item of this initiative, fails here and is named in the error. A task the human enlarged above the bound, one added without an estimate, and a "Feature size" section that does not name an implementation task are warnings here: re-ingest goes on, the PM regenerates the section and raises the `needs_human` item for a task newly above the bound; `--approval` refuses the first and the last.
+   - **Regeneration gate (v1.8; #228)**: the same `--check --from-plan` run. A task the human gave `needs_regen` without a `depends_on` path to a regen entry of its repo for those groups, a malformed `regen` entry, or a regen entry or dependent the plan's "Regeneration" section does not name, fails here and is named in the error.
    - **Correlation-ID immutability**: the plan file's YAML block must not attempt to change the feature correlation ID (step 5 already enforces this, but check explicitly for the case where someone adds a `correlation_id` field inside the YAML block).
    Any failure → escalate `spec_level_blocker`.
 8. Write the validated object to `/features/<correlation_id>.md` frontmatter. Preserve the prose body unchanged.
@@ -449,6 +462,7 @@ Before returning from Phase A:
 - `specfuse pm evidence --initiative <correlation_id> --check` exited `0` before anything was written, and `--check --from-plan` exits `0` on the written file (v1.4, #223): this covers the default-branch evidence of every implementation task and the environment of every QA-execution and live-host task (v1.5, #224), and that every live-host task names its judge mode (v1.6, #225).
 - One `needs_human` item (`level: stops`, a stable id) is in the registry's `next_step` for every entry whose proposed judge mode is `human-proof` or `disabled` and has no `answer_ref` (v1.6, #225).
 - The written file's `## Feature size` names every implementation task, and one `needs_human` item (`feature-size-<id>`, `level: stops`) is in the registry's `next_step` for every entry above the project's size bound that has no `size.accepted` (v1.7, #226).
+- The same two runs cover the regeneration gate (v1.8, #228): every task with `needs_regen` depends on a regen entry of its repo for those groups, and the plan's "Regeneration" section names each regen entry and each such task.
 - The plan file exists at the declared path.
 - The YAML block inside the plan file parses and matches the source frontmatter.
 - The feature frontmatter's `state` is `plan_review`.

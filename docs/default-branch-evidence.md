@@ -148,6 +148,10 @@ And it shows the estimated size of each implementation feature (`size` on the gr
 against the project's bound, and prints the plan's "Feature size" section last (#226): see
 [`feature-size.md`](feature-size.md). A feature above the bound is a warning, and a refusal
 with `--approval` unless the human accepted it; `--json` gains `size` and `size_bound`.
+An `implementation` entry that carries `regen` is a regeneration planned as its own graph
+entry (#228, [`regeneration-gate.md`](regeneration-gate.md)): it needs no `main_evidence` and
+is not listed in "How the graph was derived". The same command checks that every feature
+naming regenerated groups in `needs_regen` depends on its regen entry.
 
 Code: `specfuse/orchestrator/evidence.py`. Skills: `agents/pm/skills/task-decomposition`
 (Step 3a) and `agents/pm/skills/plan-review` (§"How the graph was derived").

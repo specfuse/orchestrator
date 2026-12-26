@@ -15,7 +15,7 @@ specfuse pm status [--json | --feature-table] [--initiative ID] [--all] [--githu
 | `--json` | Print the contract below instead of the human view. |
 | `--initiative ID` | Only that initiative, whatever its state. Exit 2 if `features/ID.md` does not exist. |
 | `--all` | Include `done` and `abandoned` initiatives (default: open ones only). |
-| `--github` | Also read each feature's live `state:*` label and issue from GitHub, and evaluate the step's external blockers (`blockers[]`). |
+| `--github` | Also read each feature's live `state:*` label and issue from GitHub, evaluate the step's external blockers (`blockers[]`), and read the checks of each regen entry's pull request (`features[].regen`, #228). |
 | `--feature-table` | Print each initiative's generated feature-states table (markdown) instead; see below. |
 | `--check-resources` | Also run the `check` command of each resource in `project/resources.yml`, to report holders the orchestrator did not start (`resources[].external`). Off by default: these are project shell commands, run with a short timeout each. |
 | `--state-root PATH` | The orchestration repo. Default: `$SPECFUSE_ORCH_STATE`, else the nearest ancestor of the working directory holding `project/` and `features/`. |
@@ -85,6 +85,7 @@ restate it.
 | `initiatives[].next_step.blocked_by[].kind` | string | stable | `issue`, `pr` or `release`. |
 | `initiatives[].next_step.blocked_by[].until` | string | stable | When it clears: `closed` (issue; or pr, merged or not), `merged` (pr), `published` (release). |
 | `initiatives[].next_step.blocked_by[].note` | string | stable | Why the step waits for it. Absent when none. |
+| `initiatives[].next_step.blocked_by[].feature` | string | stable | The graph entry the blocker is reported against (`FNN`), such as the regen entry a generator issue holds (#228). Absent when none. |
 | `initiatives[].next_step.needs_human` | list | stable | What a person owes, structured. Absent when nothing. **Read this, not the prose.** An item that carries an `answer` (same shape as in `needs_human_answered`) is answered and no longer owed; `specfuse pm answer` moves such items out of this list. |
 | `initiatives[].next_step.needs_human[].id` | string | stable | Stable kebab-case id of the item, when it has one. Absent otherwise (`specfuse pm answer` assigns one when it records the answer). |
 | `initiatives[].next_step.needs_human[].what` | string | stable | The action or decision owed. |
@@ -122,6 +123,7 @@ restate it.
 | `initiatives[].blockers[].kind` | string | stable | As `next_step.blocked_by[].kind`. |
 | `initiatives[].blockers[].until` | string | stable | As `next_step.blocked_by[].until`. |
 | `initiatives[].blockers[].note` | string or null | stable | As `next_step.blocked_by[].note`; null when none. |
+| `initiatives[].blockers[].feature` | string or null | stable | As `next_step.blocked_by[].feature`: the graph entry the blocker is reported against, such as the regen entry a generator issue holds (#228); null when none. |
 | `initiatives[].blockers[].status` | string | stable | `unchecked` (no `--github`), `open`, `cleared`, or `error` (GitHub could not tell; see `detail`). |
 | `initiatives[].blockers[].detail` | string or null | stable | What GitHub showed (`closed …`, `pull request open`, `no published release or tag matches …`) or the error; null when unchecked. |
 | `initiatives[].features` | list | stable | One entry per `feature_graph` entry, in registry order. |
@@ -158,6 +160,18 @@ restate it.
 | `initiatives[].features[].running.pid` | integer | stable | Process id of the driver (`specfuse runner`, the QA dispatcher). |
 | `initiatives[].features[].running.host` | string | stable | Host the driver runs on. |
 | `initiatives[].features[].running.since` | string | stable | When the run started, `YYYY-MM-DDTHH:MM:SSZ`. |
+| `initiatives[].features[].regen` | object or null | stable | Set when the entry is a regeneration planned as its own graph entry (`regen:` on the registry entry, #228); null for any other feature. See [`regeneration-gate.md`](regeneration-gate.md). |
+| `initiatives[].features[].regen.groups` | list of strings | stable | The generated groups it regenerates. |
+| `initiatives[].features[].regen.specs_ref` | string or null | stable | The specs commit they are generated from. |
+| `initiatives[].features[].regen.generator_version` | string or null | stable | The generator pin; null when the entry names none. |
+| `initiatives[].features[].regen.pr` | string or null | stable | The regeneration pull request, `owner/repo#N`; null when the entry names none yet. |
+| `initiatives[].features[].regen.owner` | string or null | stable | Who owns the generator hand-off; null when the entry does not say. |
+| `initiatives[].features[].regen.acceptance` | string or null | stable | Which gates must be green on the regen branch. |
+| `initiatives[].features[].regen.status` | string | stable | `unchecked` (no `--github`, or the entry names no pull request), `green` (no check failed or is running), `pending` (a check is running, or none has reported), `failing` (a check failed, or the pull request was closed without merging), or `error` (GitHub could not tell; see `detail`). |
+| `initiatives[].features[].regen.merged` | boolean or null | stable | Whether the pull request is merged; null when unchecked or unknown. The entry is done when its issue is, or when this is true and `status` is `green`. |
+| `initiatives[].features[].regen.detail` | string or null | stable | What GitHub showed (the failed or running checks, the head branch, when it merged) or the error; null when unchecked offline. |
+| `initiatives[].features[].regen.blocked_by` | list of strings | stable | The `ref` of each `next_step.blocked_by` entry whose `feature` is this entry: the generator issue a failed regeneration is reported against. Empty when none. |
+| `initiatives[].features[].needs_regen` | list of strings | stable | The regenerated groups the feature's code needs (`needs_regen:` on the registry entry, #228); it waits for the regen entry of its repo that regenerates them. Empty when none. |
 | `initiatives[].decisions` | object or null | stable | The initiative's decision log in counts ([`decision-log.md`](decision-log.md)); null when it has none. The page is committed next to the log, `features/INIT-YYYY-NNNN-decisions.html` (`specfuse pm decisions render`). |
 | `initiatives[].decisions.log` | string | stable | The log folder, relative to the state root (`features/INIT-YYYY-NNNN-decisions`). |
 | `initiatives[].decisions.total` | integer | stable | Decision files in the log, superseded and invalid ones included. |

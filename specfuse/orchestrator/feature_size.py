@@ -129,8 +129,9 @@ def load_bound(state_root: Path) -> tuple[Bound, list[str]]:
 
 
 def concerned(entry: dict) -> bool:
-    """An implementation entry, or any entry that carries an estimate."""
-    return entry.get("type") == "implementation" or FIELD in entry
+    """An implementation entry, or any entry that carries an estimate. A regen entry (#228)
+    is exempt unless it carries one: it has no loop, so no work units or gates to count."""
+    return (entry.get("type") == "implementation" and "regen" not in entry) or FIELD in entry
 
 
 def _plural(n: int, noun: str) -> str:

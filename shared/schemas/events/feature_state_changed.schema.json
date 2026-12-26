@@ -138,7 +138,8 @@
             "ref": { "type": "string", "minLength": 1, "maxLength": 200 },
             "kind": { "type": "string", "enum": ["issue", "pr", "release"] },
             "until": { "type": "string", "enum": ["closed", "merged", "published"] },
-            "note": { "type": "string", "minLength": 1, "maxLength": 300 }
+            "note": { "type": "string", "minLength": 1, "maxLength": 300 },
+            "feature": { "type": "string", "pattern": "^[TF]\\d{2}$" }
           },
           "allOf": [
             {
