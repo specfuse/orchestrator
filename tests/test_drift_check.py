@@ -197,6 +197,122 @@ def test_gh_is_not_asked_when_nothing_is_behind(specs, component):
     assert _statuses(repos) == {"API": "current", "Domain": "current"}
 
 
+# --------------------------------------------------------------------------- #
+# the covering PR (#207)
+# --------------------------------------------------------------------------- #
+
+_REGEN_PR = {"number": 9, "title": "Regenerate", "url": "https://github.com/acme/backend/pull/9",
+             "headRefName": "regen/0.32.0", "headRefOid": "c0ffee" * 6 + "abcd",
+             "files": [{"path": "Api/gen-src/specfuse-stamp.API.json"}]}
+
+
+def test_a_covered_group_names_the_pr_and_its_stamp(specs, component):
+    repo, _ = specs
+    head = _commit(repo, {"api/specs/v3/a.yaml": "a: 2\n"})
+    reads = []
+
+    def read(slug, path, ref):
+        reads.append((slug, path, ref))
+        return _stamp("API", head, "0.32.0")
+
+    repos, warnings = _run(repo, component, covered_by_open_prs=True,
+                           list_open_prs=lambda slug: [_REGEN_PR], read_file=read,
+                           generator_version="0.32.0")
+    assert warnings == []
+    # read once, at the PR head commit, for the one stamp the PR changes
+    assert reads == [("acme/backend", "Api/gen-src/specfuse-stamp.API.json", _REGEN_PR["headRefOid"])]
+    groups = {g.group: g for g in repos[0].groups}
+    api = groups["API"].covering_pr
+    assert api == {"number": 9, "url": _REGEN_PR["url"], "head_ref": "regen/0.32.0",
+                   "head_sha": _REGEN_PR["headRefOid"], "stamp_changed": True,
+                   "specs_commit": head, "generator_version": "0.32.0",
+                   "at_or_after_specs_ref": True, "inputs_current": True,
+                   "generator_version_matches": True}
+    assert "branch regen/0.32.0" in groups["API"].reasons[-1]
+    # Domain's stamp is not in the PR: it reports the base stamp, which is behind
+    dom = groups["Domain"].covering_pr
+    assert dom["stamp_changed"] is False and dom["generator_version"] == "0.31.0"
+    assert dom["at_or_after_specs_ref"] is False and dom["inputs_current"] is False
+    assert dom["generator_version_matches"] is False
+
+
+def test_a_pr_stamp_older_than_the_specs_ref_is_not_at_or_after(specs, component):
+    repo, base = specs
+    mid = _commit(repo, {"api/specs/v3/a.yaml": "a: 2\n"})
+    _commit(repo, {"api/specs/v3/a.yaml": "a: 3\n"})
+    repos, _ = _run(repo, component, covered_by_open_prs=True, inputs=["api/specs/v3"],
+                    list_open_prs=lambda slug: [_REGEN_PR],
+                    read_file=lambda slug, path, ref: _stamp("API", mid, "0.32.0"))
+    api = next(g for g in repos[0].groups if g.group == "API").covering_pr
+    assert api["specs_commit"] == mid
+    assert api["at_or_after_specs_ref"] is False and api["inputs_current"] is False
+    assert api["generator_version_matches"] is None  # no --generator-version given
+
+
+def test_an_unreadable_pr_stamp_warns_and_leaves_the_fields_empty(specs, component):
+    repo, _ = specs
+    _commit(repo, {"api/specs/v3/a.yaml": "a: 2\n"})
+
+    def broken(slug, path, ref):
+        raise drift.GhError("HTTP 404")
+
+    repos, warnings = _run(repo, component, covered_by_open_prs=True,
+                           list_open_prs=lambda slug: [_REGEN_PR], read_file=broken)
+    api = next(g for g in repos[0].groups if g.group == "API")
+    assert api.status == "covered"
+    assert api.covering_pr["specs_commit"] is None
+    assert api.covering_pr["at_or_after_specs_ref"] is None
+    assert "its stamp could not be read" in api.reasons[-1]
+    assert len(warnings) == 1 and "HTTP 404" in warnings[0]
+
+
+def test_the_covering_pr_is_in_the_text_and_json_output(specs, component, capsys):
+    repo, _ = specs
+    head = _commit(repo, {"api/specs/v3/a.yaml": "a: 2\n"})
+    argv = ["check", "--specs-repo", str(repo), "--specs-ref", "HEAD", "--repo", str(component),
+            "--covered-by-open-prs"]
+    kw = {"list_open_prs": lambda slug: [_REGEN_PR],
+          "read_file": lambda slug, path, ref: _stamp("API", head, "0.32.0")}
+    assert drift.main(argv, **kw) == 0
+    out = capsys.readouterr().out
+    assert "#9" in out and "branch regen/0.32.0" in out and _REGEN_PR["url"] in out
+    assert f"its stamp: {head[:12]} by 0.32.0" in out
+    assert drift.main([*argv, "--json"], **kw) == 0
+    data = json.loads(capsys.readouterr().out)
+    api = next(g for g in data["repos"][0]["groups"] if g["group"] == "API")
+    assert api["covered_by"] == 9
+    assert api["covering_pr"]["head_ref"] == "regen/0.32.0"
+    assert api["covering_pr"]["specs_commit"] == head
+
+
+def test_gh_read_file_asks_for_the_raw_file_at_the_ref(monkeypatch):
+    seen = {}
+
+    def fake_run(argv, **kw):
+        seen["argv"] = argv
+        return subprocess.CompletedProcess(argv, 0, stdout="{}", stderr="")
+
+    monkeypatch.setattr(drift.subprocess, "run", fake_run)
+    assert drift.gh_read_file("acme/backend", "Api/gen-src/specfuse-stamp.API.json", "abc") == "{}"
+    assert seen["argv"][:4] == ["gh", "api", "-H", "Accept: application/vnd.github.raw"]
+    assert seen["argv"][4] == "repos/acme/backend/contents/Api/gen-src/specfuse-stamp.API.json?ref=abc"
+    drift.gh_read_file("acme/generator", "CHANGELOG.md")
+    assert seen["argv"][4] == "repos/acme/generator/contents/CHANGELOG.md"  # default branch
+
+
+def test_gh_list_open_prs_asks_for_the_head(monkeypatch):
+    seen = {}
+
+    def fake_run(argv, **kw):
+        seen["argv"] = argv
+        return subprocess.CompletedProcess(argv, 0, stdout="[]", stderr="")
+
+    monkeypatch.setattr(drift.subprocess, "run", fake_run)
+    assert drift.gh_list_open_prs("acme/backend") == []
+    fields = seen["argv"][seen["argv"].index("--json") + 1].split(",")
+    assert {"number", "url", "headRefName", "headRefOid", "files"} <= set(fields)
+
+
 @pytest.mark.parametrize("url,slug", [
     ("git@github.com:acme/backend.git", "acme/backend"),
     ("https://github.com/acme/backend.git", "acme/backend"),
@@ -272,7 +388,8 @@ def test_json_shape(specs, component, capsys):
     assert api == {"group": "API", "stamp": "Api/gen-src/specfuse-stamp.API.json",
                    "generator_version": "0.31.0", "specs_commit": base, "status": "behind",
                    "reasons": api["reasons"], "changed_inputs": 1,
-                   "changed_sample": ["api/specs/v3/a.yaml"], "covered_by": None}
+                   "changed_sample": ["api/specs/v3/a.yaml"], "covered_by": None,
+                   "covering_pr": None}
 
 
 def test_several_repos(specs, component, tmp_path, capsys):
