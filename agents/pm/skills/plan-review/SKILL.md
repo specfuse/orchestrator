@@ -1,4 +1,4 @@
-# PM agent — plan-review UX skill (v1.5)
+# PM agent — plan-review UX skill (v1.6)
 
 ## Purpose
 
@@ -52,7 +52,7 @@ Out of scope (and therefore not touched by this skill):
 
 ## Plan-file format
 
-The plan-review file has five parts, in order: a YAML frontmatter header, a `## How the graph was derived` section showing the default-branch evidence of each implementation task (v1.4, #223; see §"How the graph was derived"), a `## Environment` section showing what each QA-execution or live-host task needs running and whether it exists today (v1.5, #224; see §"Environment"), one canonical `## Task graph` fenced YAML block (the source of truth for structural fields), and one `### Task TNN` prose section per task (the source of truth for work unit prompt drafts).
+The plan-review file has six parts, in order: a YAML frontmatter header, a `## How the graph was derived` section showing the default-branch evidence of each implementation task (v1.4, #223; see §"How the graph was derived"), a `## Environment` section showing what each QA-execution or live-host task needs running and whether it exists today (v1.5, #224; see §"Environment"), a `## Close judge` section showing how the close of each live-host or long-suite task is judged (v1.6, #225; see §"Close judge"), one canonical `## Task graph` fenced YAML block (the source of truth for structural fields), and one `### Task TNN` prose section per task (the source of truth for work unit prompt drafts).
 
 ```markdown
 ---
@@ -78,6 +78,12 @@ plan_pass: 1
   - host: the API on the local HTTPS host — exists today.
   - auth: not needed.
   - data: three widgets with tags (the functional-test seed script) — exists today.
+
+## Close judge
+
+<the third section `specfuse pm evidence --markdown` prints: one entry per task that needs a live host or names a judge mode>
+
+- **T03** (`owner/repo-a`, qa_execution): default: the terminal judge runs as usual — the test fixture starts the API inside the sandbox that runs the oracle.
 
 ## Task graph
 
@@ -110,6 +116,7 @@ task_graph:
       host: {needs: "the API on the local HTTPS host", exists: true}
       auth: {needs: none}
       data: {needs: "three widgets with tags (the functional-test seed script)", exists: true}
+    close_judge: {mode: default, reason: "the test fixture starts the API inside the sandbox that runs the oracle"}
 ```
 
 ## Task T01 — implementation, owner/repo-a
@@ -137,7 +144,7 @@ work-unit-issue.md-compliant body.>
 
 The file has two kinds of editable content, with a clear split:
 
-- **Structural edits** — changes inside the single fenced YAML block under `## Task graph`: task additions, task removals, `assigned_repo` changes, `depends_on` changes, `required_templates` changes, `resources` changes, `environment` and `preflight` changes, `involved_repos` changes, `autonomy_default` changes, `verification` changes. These are the fields the feature-frontmatter schema governs. **Structural edits trigger Phase B re-ingest.**
+- **Structural edits** — changes inside the single fenced YAML block under `## Task graph`: task additions, task removals, `assigned_repo` changes, `depends_on` changes, `required_templates` changes, `resources` changes, `environment` and `preflight` changes, `close_judge` changes, `involved_repos` changes, `autonomy_default` changes, `verification` changes. These are the fields the feature-frontmatter schema governs. **Structural edits trigger Phase B re-ingest.**
 - **Prose edits** — drafting or revising the text of `### Work unit prompt` sections. Free-form; the schema does not constrain them. They live in the plan file only and are consumed by [`../issue-drafting/SKILL.md`](../issue-drafting/SKILL.md) (WU 2.4) at drafting time. **Prose edits are the primary human authoring task during `plan_review` and do not trigger Phase B re-ingest in a structural-validation sense.** (A Phase B re-invocation on an unchanged YAML block — prose-only edit — still runs the full read-parse-validate cycle and the template-coverage re-chain per §"Template-coverage re-chain"; this is acceptable and by design.)
 
 When WU 2.7's acceptance criterion says "no edits during plan review", it means **no structural edits** — no YAML-block changes — during that particular happy-path walkthrough. It does not mean prompt prose must remain empty; drafting work unit prompts is expected at this stage.
@@ -179,6 +186,37 @@ The plan shows that record in its `## Environment` section, after `## How the gr
 
 A plan with no QA-execution or live-host task still carries the section; it says that no task needs a running host.
 
+### Close judge (v1.6; #225)
+
+The loop's terminal judge re-runs a feature's oracle from its own sandbox. It cannot reach a live local host and it times out on a suite longer than its timeout; the human then turns the judge off for that feature, in their own words. Asked at close time, that question costs failed closes and re-arms. It is asked here instead, while the plan is under review.
+
+[`task-decomposition`](../task-decomposition/SKILL.md) Step 4b proposes, on every entry whose `environment.host` is needed and on any entry whose suite outlasts the judge's timeout, a `close_judge`: `mode: default` (the judge runs as usual), `human-proof` (the judge runs and the live proof moves to a human step) or `disabled` (the loop's terminal judge is off for the feature), with a `reason`. An entry without the field is `default`.
+
+The plan shows the mode of each such task in its `## Close judge` section, after `## Environment` and before the graph:
+
+- **The section is written from the fields**, by the same `specfuse pm evidence --initiative <correlation_id> --markdown` call (it prints the three sections, in this order); do not write the lines by hand. Prose the PM adds goes under the generated lines.
+- **The fields are canonical, the section is their rendering.** A human who changes a mode edits `close_judge` in the YAML block (a structural edit) and the task stays named in the section.
+- **A mode other than `default` is the human's decision, asked through `needs_human`.** For **every** entry whose proposed mode is `human-proof` or `disabled`, Phase A adds one item to the registry's `next_step.needs_human`, in the change that flips the state to `plan_review`:
+
+  ```yaml
+  needs_human:
+    - id: close-judge-f05            # stable: close-judge-<task id, lower case>
+      what: "Confirm the terminal judge mode for F05: disabled (the oracle drives the local HTTPS host, which the judge's sandbox cannot reach)"
+      do: "Answer yes, or name the mode you want (default, human-proof, disabled) and why."
+      level: stops
+      since: "<ISO-8601 now>"
+  ```
+
+  One item per task, never one for the whole plan: the answer is cited per feature. `level: stops`, because the plan is not approved while one is owed.
+- **The answer is recorded verbatim, then cited.** When the human replies (in chat, on an issue, in a review), record the reply first with `specfuse pm answer --initiative <INIT> --id close-judge-f05 --via chat|issue-comment|pr-review|pr-comment --text-file <file>` (or `--text "…"`). Then, in the plan file's YAML block, set the entry's `close_judge.answer_ref` to the reference the command printed, `<INIT>#needs_human/close-judge-f05` (a structural edit; Phase B re-ingests it), and regenerate the section's line. When the human chose another mode, write that mode and their reason on the entry first; when they chose `default`, write `mode: default` and keep the `answer_ref`, so the record shows the proposal was put to them. Never write an `answer_ref` for an item that is still owed, and never write the answer's text from memory: it is read with `specfuse pm answer show`.
+- **A standing authorization never stands in for that answer** (#212). Its one scope is re-arming a unit after a failure that is not the code's fault; however broad the human's standing instruction reads ("accept your recommendations"), the judge mode of each feature needs their answer for that feature. An `answer_ref` of the form `<INIT>#standing/<id>` is refused by the check, and the message says so.
+- **The check is the same command.** `specfuse pm evidence --check` refuses, naming the task and its repo: a task whose `environment.host` is needed and that has no `close_judge`; a mode other than `default` without a `reason`; and an `answer_ref` that is a standing authorization, names another initiative, or does not resolve to an answered `needs_human` item of this one. Phase A does not emit such a plan and Phase B does not re-ingest it. A mode other than `default` with no `answer_ref` yet is a **warning** at these two points (the human has just been asked), and a **refusal at approval**: `specfuse pm evidence --check --from-plan --approval`, run with the readiness check just before the human approves (step 5 of §"Human-authoring steps during `plan_review`").
+- **Plans approved before v1.6 are not refused**, as for the two sections above: the check is enforced while the registry state is `planning` or `plan_review`.
+
+[`issue-drafting`](../issue-drafting/SKILL.md) copies the mode, the reason and the `answer_ref` into the feature's brief, so the loop feature is armed with the mode from its first gate.
+
+A plan with no such task still carries the section; it says that no task needs a live host or changes the terminal judge.
+
 ### Progress log and amended briefs
 
 Two parts of an initiative's plan file outlive `plan_review` (#208, #210):
@@ -216,17 +254,18 @@ The skill confirms, by direct read:
 ### Procedure
 
 1. State intent per [`verify-before-report.md`](../../../../shared/rules/verify-before-report.md) §1: "I will emit the plan-review file for `<correlation_id>`."
-2. **Refuse a plan without default-branch evidence (v1.4; #223) or without a named environment (v1.5; #224).** Run `specfuse pm evidence --initiative <correlation_id> --check`, with `--clone <owner/repo>=<path>` for every component clone at hand. On a non-zero exit, **stop: write no plan file, flip no state, emit no `plan_ready`.** Each error names an implementation task and its repo (no `main_evidence`, evidence without a path or a searched statement, a commit or path the clone does not have, behaviour that exists planned as `build`), or a QA-execution or live-host task and its repo (no `environment`, a piece not named, a piece that does not exist with no resolution, a preflight check `project/preflight.yml` does not declare). Return to [`task-decomposition`](../task-decomposition/SKILL.md) Step 3a for the named implementation tasks and Step 4a for the named QA-execution and live-host tasks, then run Phase A again. Never write `exists: true` or a resolution here to get past the check. Never fill in `main_evidence` here to get past the check: evidence is what a search of the default branch returned, and Phase A runs none.
+2. **Refuse a plan without default-branch evidence (v1.4; #223), without a named environment (v1.5; #224), or with a live-host task whose judge mode is not settled (v1.6; #225).** Run `specfuse pm evidence --initiative <correlation_id> --check`, with `--clone <owner/repo>=<path>` for every component clone at hand. On a non-zero exit, **stop: write no plan file, flip no state, emit no `plan_ready`.** Each error names an implementation task and its repo (no `main_evidence`, evidence without a path or a searched statement, a commit or path the clone does not have, behaviour that exists planned as `build`), or a QA-execution or live-host task and its repo (no `environment`, a piece not named, a piece that does not exist with no resolution, a preflight check `project/preflight.yml` does not declare), or a live-host task with no `close_judge` or a mode other than `default` with no `reason`. Return to [`task-decomposition`](../task-decomposition/SKILL.md) Step 3a for the named implementation tasks Step 4a for the named QA-execution and live-host tasks and Step 4b for the judge mode, then run Phase A again. Never write a `close_judge` reason of your own here to get past the check, and never an `answer_ref`: the warning that a mode other than `default` has no `answer_ref` is expected at this point and is answered by step 8. Never write `exists: true` or a resolution here to get past the check. Never fill in `main_evidence` here to get past the check: evidence is what a search of the default branch returned, and Phase A runs none.
 3. Construct the plan-file content:
    - Frontmatter `feature_correlation_id: <id>`, `plan_pass: <n>` (1 for initial emission, else the previous pass + 1).
    - The `## How the graph was derived` section: the output of `specfuse pm evidence --initiative <correlation_id> --markdown`, placed before `## Task graph` (§"How the graph was derived"). On emission pass ≥ 2, regenerate the generated lines and keep the prose the previous plan file had under them.
    - The `## Environment` section: the second section the same `--markdown` call prints, placed after "How the graph was derived" and before `## Task graph` (§"Environment"). Same rule on emission pass ≥ 2.
-   - Copy `involved_repos`, `autonomy_default`, `verification` (when the registry sets it), and `task_graph` (or `feature_graph`) verbatim into the `## Task graph` YAML block. Per-entry `resources`, `main_evidence`, `environment` and `preflight` ride inside the graph entries.
+   - The `## Close judge` section: the third section the same `--markdown` call prints, placed after "Environment" and before `## Task graph` (§"Close judge"). Same rule on emission pass ≥ 2.
+   - Copy `involved_repos`, `autonomy_default`, `verification` (when the registry sets it), and `task_graph` (or `feature_graph`) verbatim into the `## Task graph` YAML block. Per-entry `resources`, `main_evidence`, `environment`, `preflight` and `close_judge` ride inside the graph entries.
    - Generate a `### Task TNN — <type>, <assigned_repo>` section per task, in `task_graph` order. The `### Work unit prompt` subsection starts with a placeholder line (`<draft the work unit prompt for this task>`) on initial emission. On emission pass ≥ 2, preserve any existing prose from the previous plan file for tasks whose `id` is unchanged — re-emission is about structural refresh, not prose reset.
    - On emission pass ≥ 2, carry an existing progress log (§"Progress log and amended briefs") over verbatim as the file's last section.
    - **Close verification and resources (v1.3; #211, #209).** Under each implementation entry's heading, before `### Work unit prompt`, add two informational lines: `**Close verification:**` with the entry's `close` and `reason` from `specfuse pm verification --initiative <correlation_id> --json` (`full`: its close runs the full suite; `area`: the gate's tests plus the nearby functional areas), and `**Resources:**` with the entry's `resources` (or `none`). When the graph has `contenders` in `specfuse.orchestrator.resources.assess` (two entries needing one resource, one side exclusive, with no `depends_on` path between them), say so in the plan's opening paragraph: the runner will serialize them at run time; a `depends_on` edge makes the order explicit. Like heading lines, these are regenerated on Phase A emission only and are not machine-read.
 4. Write the plan file to `/features/<correlation_id>-plan.md`. Re-read it back; confirm the YAML block parses and the task ordering matches the source frontmatter, and that `specfuse pm evidence --initiative <correlation_id> --check --from-plan` exits `0` (the file's graph carries the evidence and its "How the graph was derived" names every implementation task).
-5. Update the feature frontmatter: flip `state` from `planning` to `plan_review`. Touch no other field.
+5. Update the feature frontmatter: flip `state` from `planning` to `plan_review`. Touch no other field, except the `next_step.needs_human` items of step 8.
 6. Construct the `plan_ready` event:
    - `timestamp`: ISO-8601 now.
    - `correlation_id`: the feature-level ID.
@@ -235,6 +274,7 @@ The skill confirms, by direct read:
    - `source_version`: from `python3 -m specfuse.orchestrator._version pm` at emission time.
    - `payload`: `{"plan_file_path": "features/<id>-plan.md", "task_count": <n>, "plan_pass": <pass>}`.
 7. Pipe the event through `specfuse validate-event`; require exit 0; append to `/events/<root_correlation_id>.jsonl`. Re-read the appended line.
+8. **Ask the human to confirm each proposed judge mode (v1.6; #225).** For every entry whose `close_judge.mode` is `human-proof` or `disabled` and that has no `answer_ref`, add one `needs_human` item to the registry's `next_step` (id `close-judge-<task id, lower case>`, `level: stops`, the mode and the reason in `what`; §"Close judge"), in the same change as step 5, and put the questions to the human with the plan. On emission pass ≥ 2, do not ask again for an entry whose `answer_ref` resolves and whose mode is unchanged; ask again, under a new id (`close-judge-f05-2`), when the mode changed since the answer.
 
 ### Phase A exit criteria
 
@@ -248,7 +288,7 @@ After Phase A exits, the human authors the plan interactively. The expected sequ
 2. **The human populates `required_templates` on each task** — either with a list of needed generator tokens (e.g. `[api-controller, test-plan]`), or with an explicit empty array `[]` if the task genuinely needs no generator output (conventional for `qa_execution` and `qa_curation` tasks). This is a **structural edit** that triggers Phase B re-ingest.
 3. **Phase B re-ingest's template-coverage re-chain** (§"Template-coverage re-chain") runs the pre-flight check that gates on the `required_templates` field being present on every task. The re-chain escalates `spec_level_blocker` if any task is missing the field entirely (absent is different from `[]`).
 4. **The human drafts the `### Work unit prompt` prose bodies** — the primary authoring task during `plan_review`. These are **prose edits** and do NOT trigger re-ingest structurally (see §"Two edit surfaces").
-5. **The PM re-runs the readiness check on the plan as it stands** — [`../readiness-check/SKILL.md`](../readiness-check/SKILL.md), `--stage plan`: the plan now has a feature graph, so the human-load dimension can say whether the human-only steps cluster at the end, and anything that moved since intake (a generator release, a regeneration PR, a new blocking issue) shows up. The PM presents the report; when the human goes ahead with risks, the decision is recorded before approval.
+5. **The human answers each judge-mode question** (v1.6, #225; §"Close judge"): the PM records each reply with `specfuse pm answer` and writes the entry's `close_judge.answer_ref` (and the mode the human chose, when it differs from the proposal) in the YAML block, a structural edit Phase B re-ingests. Then **the PM re-runs the readiness check on the plan as it stands** — [`../readiness-check/SKILL.md`](../readiness-check/SKILL.md), `--stage plan`: the plan now has a feature graph, so the human-load dimension can say whether the human-only steps cluster at the end, and anything that moved since intake (a generator release, a regeneration PR, a new blocking issue) shows up. The PM presents the report; when the human goes ahead with risks, the decision is recorded before approval. With it the PM runs `specfuse pm evidence --initiative <correlation_id> --check --from-plan --approval`; a non-zero exit names each task whose changed judge mode the human has not answered for, and the plan is not put forward for approval until it exits `0`.
 6. **The human signals approval** per §"Approval signaling", transitioning the feature to `generating`.
 
 Steps 2 and 4 may be interleaved or repeated in any order; step 5 runs last, just before approval, so the report reflects the plan the human approves; Phase B re-ingest is idempotent and may be called any number of times. The sequence above is the canonical path for a first-time author of a feature plan.
@@ -275,6 +315,7 @@ Invoked each time the human edits the plan file. The trigger-detection mechanism
    - **Task-ID uniqueness**: no duplicate `id`.
    - **Default-branch evidence (v1.4; #223)**: `specfuse pm evidence --initiative <correlation_id> --check --from-plan` exits `0`. It reads the graph from the plan file's YAML block, so an implementation task the human added or retargeted without `main_evidence`, or one the plan's "How the graph was derived" does not name, fails here and is named in the error. Not applied retroactively: once the plan is approved (a state after `plan_review`), the command reports and exits `0`.
    - **Environment (v1.5; #224)**: the same `--check --from-plan` run. A `qa_execution` task the human added without `environment`, a piece changed to `exists: false` with no resolution, or a QA-execution or live-host task the plan's "Environment" section does not name, fails here and is named in the error.
+   - **Close judge (v1.6; #225)**: the same `--check --from-plan` run. A live-host task the human added without `close_judge`, a mode changed to `human-proof` or `disabled` without a `reason`, an `answer_ref` that is a standing authorization or does not resolve to an answered `needs_human` item of this initiative, or such a task the plan's "Close judge" section does not name, fails here and is named in the error. A changed mode still waiting for the human's answer is a warning here; `--approval` refuses it (§"Human-authoring steps during `plan_review`" step 5).
    - **Correlation-ID immutability**: the plan file's YAML block must not attempt to change the feature correlation ID (step 5 already enforces this, but check explicitly for the case where someone adds a `correlation_id` field inside the YAML block).
    Any failure → escalate `spec_level_blocker`.
 8. Write the validated object to `/features/<correlation_id>.md` frontmatter. Preserve the prose body unchanged.
@@ -363,10 +404,12 @@ The skill is a function the loop calls; it is not a daemon. Choosing a trigger m
 Before the human signals approval (step 5 of §"Human-authoring steps during `plan_review`"):
 
 - `specfuse pm readiness --stage plan --initiative <INIT> --github` ran on the current plan and its report was presented to the human; a `go-with-risks` or `wait` the human chose to go ahead on is recorded in the decision log (`specfuse pm decisions check` exits 0).
+- `specfuse pm evidence --initiative <correlation_id> --check --from-plan --approval` exits `0` (v1.6, #225): every task whose judge mode is `human-proof` or `disabled` cites, in `close_judge.answer_ref`, the human's recorded answer to its `needs_human` item, and none cites a standing authorization.
 
 Before returning from Phase A:
 
-- `specfuse pm evidence --initiative <correlation_id> --check` exited `0` before anything was written, and `--check --from-plan` exits `0` on the written file (v1.4, #223): this covers the default-branch evidence of every implementation task and the environment of every QA-execution and live-host task (v1.5, #224).
+- `specfuse pm evidence --initiative <correlation_id> --check` exited `0` before anything was written, and `--check --from-plan` exits `0` on the written file (v1.4, #223): this covers the default-branch evidence of every implementation task and the environment of every QA-execution and live-host task (v1.5, #224), and that every live-host task names its judge mode (v1.6, #225).
+- One `needs_human` item (`level: stops`, a stable id) is in the registry's `next_step` for every entry whose proposed judge mode is `human-proof` or `disabled` and has no `answer_ref` (v1.6, #225).
 - The plan file exists at the declared path.
 - The YAML block inside the plan file parses and matches the source frontmatter.
 - The feature frontmatter's `state` is `plan_review`.
@@ -381,7 +424,7 @@ Before returning from Phase B (success — full pass):
 - No orphan `TNN` references.
 - Every `assigned_repo` ∈ `involved_repos`.
 - No duplicate task IDs.
-- `specfuse pm evidence --check --from-plan` exits `0`: every implementation task has default-branch evidence and is named in "How the graph was derived", and every QA-execution and live-host task has its environment, with no unresolved missing piece, and is named in "Environment".
+- `specfuse pm evidence --check --from-plan` exits `0`: every implementation task has default-branch evidence and is named in "How the graph was derived", and every QA-execution and live-host task has its environment, with no unresolved missing piece, and is named in "Environment", and every live-host task has its `close_judge`, with a reason for a mode other than `default` and no `answer_ref` that fails to resolve, and is named in "Close judge".
 - The feature file's prose body is byte-identical to its pre-ingest content. The skill touches the frontmatter only.
 - The template-coverage re-chain (§"Template-coverage re-chain") ran against the post-edit graph and passed.
 - A `template_coverage_checked` event passed `specfuse validate-event` (top-level + per-type payload schema) with exit 0, was appended to the event log, and was re-read.
@@ -437,12 +480,13 @@ task_graph:
       host: {needs: "the API on the local HTTPS host", exists: true}
       auth: {needs: none}
       data: {needs: "three widgets with tags (the functional-test seed script)", exists: true}
+    close_judge: {mode: default, reason: "the test fixture starts the API inside the sandbox that runs the oracle"}
 ---
 ```
 
 ### Phase A — emission
 
-`specfuse pm evidence --initiative FEAT-2026-0051 --check` exits `0`: T01, the only implementation task, carries `main_evidence`, and T03, the `qa_execution` task, carries its `environment` (a host and seeded data that exist today, no auth) and names the `api-up` check `project/preflight.yml` declares. Had T03 carried no `environment`, the command would exit `1` with `error: T03 (acme/api-sample): no `environment` on the entry …`. Had it carried none, the command would exit `1` with `error: T01 (acme/api-sample): implementation feature has no evidence from the default branch of acme/api-sample. …` and Phase A would stop here, with no plan file, no state flip and no `plan_ready`.
+`specfuse pm evidence --initiative FEAT-2026-0051 --check` exits `0`: T01, the only implementation task, carries `main_evidence`, and T03, the `qa_execution` task, carries its `environment` (a host and seeded data that exist today, no auth) and names the `api-up` check `project/preflight.yml` declares; because it needs a host it also carries `close_judge`, here `mode: default` (the fixture starts the API inside the sandbox that runs the oracle, so the judge can re-run it) and no `needs_human` item is raised. Had task-decomposition proposed `disabled`, Phase A would add the `needs_human` item `close-judge-t03` and the plan could not be approved before the human's answer is recorded and cited. Had T03 carried no `environment`, the command would exit `1` with `error: T03 (acme/api-sample): no `environment` on the entry …`. Had it carried none, the command would exit `1` with `error: T01 (acme/api-sample): implementation feature has no evidence from the default branch of acme/api-sample. …` and Phase A would stop here, with no plan file, no state flip and no `plan_ready`.
 
 The skill writes `/features/FEAT-2026-0051-plan.md`:
 
@@ -475,6 +519,12 @@ What each QA-execution or live-host feature needs running, and whether it exists
   - auth: not needed.
   - data: three widgets with tags (the functional-test seed script) — exists today.
 
+## Close judge
+
+How the close of each feature that needs a live host, or whose suite outlasts the judge's timeout, is judged (#225). A mode other than default is the human's decision: it is proposed here and cites the recorded answer once given.
+
+- **T03** (`acme/api-sample`, qa_execution): default: the terminal judge runs as usual — the test fixture starts the API inside the sandbox that runs the oracle.
+
 ## Task graph
 
 ```yaml
@@ -504,6 +554,7 @@ task_graph:
       host: {needs: "the API on the local HTTPS host", exists: true}
       auth: {needs: none}
       data: {needs: "three widgets with tags (the functional-test seed script)", exists: true}
+    close_judge: {mode: default, reason: "the test fixture starts the API inside the sandbox that runs the oracle"}
 ```
 
 ## Task T01 — implementation, acme/api-sample
@@ -564,6 +615,10 @@ The human edits the plan file:
   - auth: not needed.
   - data: three widgets with tags (the functional-test seed script) — exists today.
 
+## Close judge
+
+- **T03** (`acme/api-sample`, qa_execution): default: the terminal judge runs as usual — the test fixture starts the API inside the sandbox that runs the oracle.
+
 ## Task graph
 
 ```yaml
@@ -594,6 +649,7 @@ task_graph:
       host: {needs: "the API on the local HTTPS host", exists: true}
       auth: {needs: none}
       data: {needs: "three widgets with tags (the functional-test seed script)", exists: true}
+    close_judge: {mode: default, reason: "the test fixture starts the API inside the sandbox that runs the oracle"}
 ```
 
 ## Task T01 — implementation, acme/api-sample
@@ -659,13 +715,14 @@ The skill, invoked by whatever external trigger detected the edit:
          host: {needs: "the API on the local HTTPS host", exists: true}
          auth: {needs: none}
          data: {needs: "three widgets with tags (the functional-test seed script)", exists: true}
+       close_judge: {mode: default, reason: "the test fixture starts the API inside the sandbox that runs the oracle"}
    ```
 4. Schema validation: passes. ✓
 5. Cycle check: `T01 → T02 → T03`, topologically sorted. ✓
 6. Orphan check: `{T01, T02}` ⊆ `{T01, T02, T03}`. ✓
 7. Assigned-repo sanity: `{persistence-sample, api-sample, api-sample}` ⊆ `{api-sample, persistence-sample}`. ✓
 8. Task-ID uniqueness: `{T01, T02, T03}` all distinct. ✓
-9. Default-branch evidence: `specfuse pm evidence --initiative FEAT-2026-0051 --check --from-plan` exits `0`; T01 has `main_evidence` and is named in "How the graph was derived"; T03 has its `environment` and is named in "Environment". ✓ (Had the human retargeted T01 and deleted its evidence, this is where re-ingest would stop, naming T01.)
+9. Default-branch evidence: `specfuse pm evidence --initiative FEAT-2026-0051 --check --from-plan` exits `0`; T01 has `main_evidence` and is named in "How the graph was derived"; T03 has its `environment` and is named in "Environment", and its `close_judge` and is named in "Close judge". ✓ (Had the human retargeted T01 and deleted its evidence, this is where re-ingest would stop, naming T01.)
 10. Writes the frontmatter.
 11. Re-reads; confirms.
 12. **No event emitted.** Re-ingest is silent.
@@ -703,6 +760,7 @@ task_graph:
       host: {needs: "the API on the local HTTPS host", exists: true}
       auth: {needs: none}
       data: {needs: "three widgets with tags (the functional-test seed script)", exists: true}
+    close_judge: {mode: default, reason: "the test fixture starts the API inside the sandbox that runs the oracle"}
 ---
 ```
 
@@ -722,6 +780,7 @@ The human, satisfied, signals approval — e.g. by writing `/inbox/plan-approved
 - It does **not** re-apply task-decomposition heuristics (QA pairing, target-repo inference rules, autonomy override rules) on re-ingest. The human is the authority during `plan_review`; the skill validates structural integrity only.
 - It does **not** search a component repo, and does not write `main_evidence`. It shows the evidence task-decomposition recorded and refuses a plan that lacks it (#223).
 - It does **not** decide whether a host, a token or a data set exists, and does not run a preflight check. It shows the environment task-decomposition recorded and refuses a plan that lacks it (#224); the checks run at dispatch.
+- It does **not** choose a feature's judge mode, and does not accept one on the human's behalf: it shows the proposal, asks through `needs_human`, records the reply with `specfuse pm answer` and cites it. A standing authorization is never that reply (#225, #212).
 - It does **not** draft GitHub issue bodies. That is [`../issue-drafting/SKILL.md`](../issue-drafting/SKILL.md) (WU 2.4), invoked after `plan_approved` and the state flip to `generating`.
 
 ## References
@@ -736,6 +795,7 @@ The human, satisfied, signals approval — e.g. by writing `/inbox/plan-approved
 - [`../task-decomposition/SKILL.md`](../task-decomposition/SKILL.md) — the upstream skill whose output this one materializes for review.
 - [`/docs/default-branch-evidence.md`](../../../../docs/default-branch-evidence.md) — `main_evidence`, `specfuse pm evidence` and the "How the graph was derived" section (#223).
 - [`/docs/environment-and-preflight.md`](../../../../docs/environment-and-preflight.md) — `environment`, `preflight`, `project/preflight.yml`, `specfuse pm preflight` and the `## Environment` section (#224).
+- [`/docs/close-judge.md`](../../../../docs/close-judge.md) — `close_judge`, the `needs_human` confirmation, `--approval` and the `## Close judge` section (#225).
 - [`../template-coverage-check/SKILL.md`](../template-coverage-check/SKILL.md) — the sibling skill Phase B chains to after every successful structural validation; see §"Template-coverage re-chain" for the full chaining contract including escalation paths.
 - [`/shared/schemas/events/template_coverage_checked.schema.json`](../../../../shared/schemas/events/template_coverage_checked.schema.json) — per-type payload schema for the `template_coverage_checked` event emitted by the re-chain.
 - [`../issue-drafting/SKILL.md`](../issue-drafting/SKILL.md) — the downstream skill that consumes the approved plan (WU 2.4).

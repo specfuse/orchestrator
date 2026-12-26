@@ -55,7 +55,9 @@ feature_graph:
         needs: none
 ```
 
-`environment` always has three pieces: `host`, `auth`, `data`.
+`environment` always has three pieces: `host`, `auth`, `data`. An entry whose `host` is
+needed also says how its close is judged, in `close_judge` (#225,
+[`close-judge.md`](close-judge.md)): the loop's terminal judge may not reach that host.
 
 | Field of a piece | Meaning |
 |---|---|

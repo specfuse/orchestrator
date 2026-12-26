@@ -1,4 +1,4 @@
-# PM agent — issue-drafting skill (v1.5)
+# PM agent — issue-drafting skill (v1.6)
 
 ## Purpose
 
@@ -13,6 +13,7 @@ In scope:
 - Reading the approved task graph from the feature registry frontmatter and the per-task work unit prompt from the plan-review file.
 - Re-reading the target component repo's state at drafting time for every claim the body is about to make — no transitive trust on earlier reads in the session, including reads performed during decomposition (WU 2.2) or plan-review re-ingest (WU 2.3).
 - Drafting a `work-unit-issue.md`-compliant body for each task and recording the verification evidence inline at the end of the `## Context` section.
+- Carrying the feature's terminal judge mode, its reason and the human's recorded answer from the graph entry's `close_judge` into the body, so the loop feature is armed with it when it is adopted and not at its close (v1.6, #225).
 - Performing an idempotency check against the target repo before creating any issue.
 - Opening the GitHub issue with the correct title, body, and labels.
 - Emitting `task_created` for every opened issue; for tasks whose `depends_on` is empty, additionally flipping the state label `pending → ready` and emitting `task_ready` in the same pass.
@@ -39,8 +40,9 @@ The skill reads, in order, per task it drafts:
 6. [`/shared/schemas/event.schema.json`](../../../../shared/schemas/event.schema.json) — the event contract. Both `task_created` and `task_ready` are already in the `event_type` enum; no schema extension is required.
 7. [`../../issue-drafting-spec.md`](../../issue-drafting-spec.md) — the inherited contract. Re-read per invocation; the skill implements its §Discipline clauses literally.
 8. **The initiative's verification plan** (v1.5, #211), for an implementation feature of an `INIT-` initiative: `specfuse pm verification --initiative <INIT> --json`, run at drafting time (never reused from an earlier run: a feature added since moves the stamp). Its `features[]` entry for the target feature gives `close` (`full` or `area`) and the `stamp` sentence §Step 3 copies into the body.
-9. **The target component repo, at drafting time.** This is the load-bearing re-read. The skill uses `gh` / `git` / direct filesystem reads against the freshly-fetched `main` branch of `<assigned_repo>` to resolve every claim the draft body is about to make.
-10. This skill and [`../../CLAUDE.md`](../../CLAUDE.md) — re-read on every invocation per [`/shared/rules/role-switch-hygiene.md`](../../../../shared/rules/role-switch-hygiene.md).
+9. **The feature's judge mode** (v1.6, #225), when its graph entry carries `close_judge`: `mode`, `reason` and `answer_ref` from the registry, and, for a mode other than `default`, the human's recorded answer the reference names, read at drafting time with `specfuse pm answer show --ref "<answer_ref>" --text-only`.
+10. **The target component repo, at drafting time.** This is the load-bearing re-read. The skill uses `gh` / `git` / direct filesystem reads against the freshly-fetched `main` branch of `<assigned_repo>` to resolve every claim the draft body is about to make.
+11. This skill and [`../../CLAUDE.md`](../../CLAUDE.md) — re-read on every invocation per [`/shared/rules/role-switch-hygiene.md`](../../../../shared/rules/role-switch-hygiene.md).
 
 ## Outputs
 
@@ -124,6 +126,32 @@ Shape the §Context, §Acceptance criteria, §Do not touch, §Verification, and 
 - **"Close verification: run the gate's tests plus the nearby functional areas, not the full suite."** for every other close, naming the feature whose close runs the full suite and the nightly full run on main.
 
 The loop drafts the feature's close unit from this line, so do not paraphrase it, and do not work out which feature is last by hand: only the helper sees the whole graph and which features are already done. The stamp is orchestrator-internal state, not a claim about the target repo, so it carries no §Context evidence item. When a later feature of the same repo is added to the graph (re-decomposition, a regression feature), re-run the helper: for every open feature whose `close` changed, edit its issue body's line with `gh issue edit` and, when the feature is already adopted, tell the human the loop feature's close unit needs the same change. QA features carry no stamp (`close: null`).
+
+**Close judge (v1.6, #225):** when the feature's graph entry carries `close_judge`, the body's `## Verification` section says, after the close-verification stamp when there is one, how the feature's close is judged. The mode was proposed at decomposition and confirmed by the human at plan review ([`../plan-review/SKILL.md`](../plan-review/SKILL.md) §"Close judge"); this step copies it, it does not decide it. Write the block from the entry's fields, and the answer from `specfuse pm answer show --ref "<answer_ref>" --text-only`, byte for byte:
+
+- **`mode: disabled`**:
+
+  ```markdown
+  **Close judge: disabled.** The loop's terminal judge is off for this feature.
+  - Reason: <close_judge.reason>
+  - The human's answer (`<INIT>#needs_human/<id>`): "<the recorded answer, verbatim>"
+  - Arm the loop feature with `judge_disabled: true` and `judge_disabled_reason` set to the human's answer above, verbatim, with its reference.
+  ```
+
+  The loop fields involved are `judge_disabled` and `judge_disabled_reason` in the loop feature's plan frontmatter; `judge_disabled_reason` is in the human's own words and cites the reference (the loop-side lint for the field is specfuse/loop#3869). The brief carries both so whoever adopts the feature copies them and writes none of it from memory.
+- **`mode: human-proof`**:
+
+  ```markdown
+  **Close judge: human-proof.** The terminal judge stays on. The live proof is a human step.
+  - Reason: <close_judge.reason>
+  - The human's answer (`<INIT>#needs_human/<id>`): "<the recorded answer, verbatim>"
+  - Plan the acceptance criteria that need the live host as a human step: the human runs them and gives the evidence. The other criteria are judged as usual.
+  ```
+
+  Name, in `## Acceptance criteria`, which criteria are the live proof, so the human step has a definite content.
+- **`mode: default`** (recorded on an entry that needs a live host): one line, `**Close judge: default.** <close_judge.reason, when there is one>`. No loop field is involved.
+
+A feature without `close_judge` gets no block. The block states orchestrator-internal state and the human's recorded words, not a claim about the target repo, so it carries no §Context evidence item. **Never draft a body for a mode other than `default` that has no `answer_ref`, or whose reference does not resolve** (`specfuse pm answer show --ref` exits non-zero): stop, ask the human through a `needs_human` item as plan-review does, and draft once the reply is recorded and the entry cites it. A reference of the form `<INIT>#standing/<id>` is not an answer for this: a standing authorization never covers the judge (#212). Do not describe in the body how the loop will behave beyond the lines above; the loop's own documentation is the authority for that.
 
 As each sentence or bullet is written, **identify and enumerate** every factual claim about target-repo state it contains, per the category table above. Hold this list in working memory; it drives step 4.
 
@@ -401,6 +429,7 @@ The skill performs the universal checks from [`/shared/rules/verify-before-repor
 - The issue carries exactly one `state:*`, one `type:*`, and one `autonomy:*` label.
 - `task_created` passed `specfuse validate-event` (exit 0) and is the last — or second-to-last, if `task_ready` follows — line of the feature's event log.
 - `source_version` on every emitted event was produced by `python3 -m specfuse.orchestrator._version pm` at emission time.
+- When the feature's graph entry carries `close_judge` (v1.6, #225): the body's `## Verification` section carries the "Close judge" block with the entry's mode and reason, and, for a mode other than `default`, the `answer_ref` and the answer text exactly as `specfuse pm answer show --ref "<answer_ref>" --text-only` prints it; for `disabled`, the block names `judge_disabled` and `judge_disabled_reason`. No body was drafted for a changed mode without a resolving `answer_ref`.
 - For no-dep tasks: the issue's `state:*` label is `state:ready`; `task_ready` passed validation and is the last line of the event log; `trigger` in its payload is `"no_dep_creation"`.
 - No path written is in [`/shared/rules/never-touch.md`](../../../../shared/rules/never-touch.md). The skill writes only to `/events/` (event log append) and indirectly to GitHub (issue creation) — neither is never-touched — but the check runs anyway per the universal discipline.
 - §Step 12 ran to completion: either (a) both guards passed and a `feature_state_changed(generating → in_progress, trigger: "first_round_issues_opened")` event was validated, appended, and re-read on this invocation; or (b) one or both guards failed and the step was a deterministic no-op (idempotence guard saw a prior transition, or the task_created append failed for some reason handled at earlier steps). The feature frontmatter `state` field is never modified by this skill regardless of which branch §Step 12 took — per `agents/pm/CLAUDE.md` §"Output artifacts" and the F2.9 resolution, the event log is the authoritative carrier of feature progress signals.
@@ -908,6 +937,7 @@ Passes validation, appended, re-read. (Per WU 3.11 / F3.14 standardization: `iss
 - It does **not** modify [`../../issue-drafting-spec.md`](../../issue-drafting-spec.md). The spec is the inherited contract; revising it requires the level of justification of a shared-rule amendment.
 - It does **not** verify orchestrator-internal claims (event log, feature registry, labels). The spec scopes those out.
 - It does **not** author the work unit prompt. The plan-review skill (WU 2.3) co-authors the prompt with the human during `plan_review`; the issue-drafting skill reshapes the approved prompt into a template-compliant body.
+- It does **not** choose or change a feature's judge mode, and does not write `judge_disabled` or `judge_disabled_reason` into a component repo. It copies the mode the human confirmed at plan review, with its reason and reference, into the brief (#225); the loop feature is armed from the brief when it is adopted.
 - It does **not** flip feature state. Feature state is unchanged across any drafting pass; the invoking actor (typically the `plan_approved → generating` flow) sets feature state before this skill runs.
 - It does **not** close issues, comment on issues, or re-open closed issues on idempotency skip. The idempotency skip is silent and non-destructive.
 
@@ -926,6 +956,7 @@ Passes validation, appended, re-read. (Per WU 3.11 / F3.14 standardization: `iss
 - [`/shared/rules/correlation-ids.md`](../../../../shared/rules/correlation-ids.md) — the `FEAT-YYYY-NNNN/TNN` format the title-prefix search relies on.
 - [`../task-decomposition/SKILL.md`](../task-decomposition/SKILL.md) — upstream skill whose task graph this one consumes.
 - [`../plan-review/SKILL.md`](../plan-review/SKILL.md) — upstream skill whose approved work unit prompts this one reshapes.
+- [`/docs/close-judge.md`](../../../../docs/close-judge.md) — `close_judge` on the graph entry, the human's confirmation at plan review and what the brief carries (#225; loop-side lint: specfuse/loop#3869).
 - [`../dependency-recomputation/SKILL.md`](../dependency-recomputation/SKILL.md) — downstream skill that owns every non-creation `pending → ready` flip.
 - [`../template-coverage/SKILL.md`](../template-coverage/SKILL.md) — sibling skill that runs before plan approval and is therefore not in the issue-drafting pass.
 - [`../../CLAUDE.md`](../../CLAUDE.md) — PM role config that orchestrates this skill alongside its siblings; the "Role-specific verification" clause names this skill as the place the inherited contract is implemented.

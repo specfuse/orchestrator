@@ -42,6 +42,8 @@ def _f(fid, ftype="qa_execution", deps=(), env=None, preflight=None, repo="acme/
         entry["main_evidence"] = dict(EVIDENCE)
     if env is not None:
         entry["environment"] = env
+        # A live-host feature also says how its close is judged (#225, tests/test_close_judge.py).
+        entry["close_judge"] = {"mode": "default"}
     if preflight is not None:
         entry["preflight"] = preflight
     return entry
@@ -252,13 +254,15 @@ ENTRY_OK = """  - id: F01
         identity_provider: "password grant is enough"
         exists: true
       data: {needs: none}
+    close_judge: {mode: default}
 """
 ENTRY_BARE = """  - id: F01
     type: qa_execution
     depends_on: []
     assigned_repo: acme/api
 """
-DERIVED = "## How the graph was derived\n\nNo implementation feature in the graph.\n"
+DERIVED = ("## How the graph was derived\n\nNo implementation feature in the graph.\n"
+           "\n## Close judge\n\n- **F01** x\n")
 
 
 def test_from_plan_wants_the_environment_section_to_name_each_feature():

@@ -49,12 +49,21 @@ not, or names a preflight check `project/preflight.yml` does not declare; `--mar
 prints the plan's "Environment" section; `--from-plan` also wants that section to name each
 such feature. One command, because plan-review asks both questions at the same two points.
 
+It also checks how each feature's close is judged (#225, `specfuse.orchestrator.close_judge`):
+an entry whose `environment.host` is needed must carry `close_judge` (`mode: default |
+human-proof | disabled`), a mode other than `default` needs a `reason`, and an `answer_ref`
+must name an answered `needs_human` item of this initiative (a standing authorization is
+refused). `--approval`, run just before the human approves the plan, also refuses a mode other
+than `default` that has no `answer_ref` yet; before that it is a warning. `--markdown` prints
+the plan's "Close judge" section last, and `--from-plan` wants it to name each such feature.
+
 Read only; offline (a clone is read, never fetched).
 
 Usage:
     specfuse pm evidence --initiative INIT-2026-0035 --check
     specfuse pm evidence --initiative INIT-2026-0035 --markdown
     specfuse pm evidence --initiative INIT-2026-0035 --check --from-plan --clone acme/api=../api
+    specfuse pm evidence --initiative INIT-2026-0035 --check --from-plan --approval
 """
 
 from __future__ import annotations
@@ -68,7 +77,7 @@ from pathlib import Path
 
 import yaml
 
-from specfuse.orchestrator import environment, paths, status
+from specfuse.orchestrator import close_judge, environment, paths, registry_history, status
 
 FIELD = "main_evidence"
 EXISTS = "exists"
@@ -195,18 +204,23 @@ def _verify(ev: dict, clone: Path) -> tuple[list[str], list[str]]:
 
 
 def check(fm: dict, *, plan_text: str | None = None, clones: dict[str, Path] | None = None,
-          strict: bool = False, preflight_checks: set[str] | None = None) -> dict:
+          strict: bool = False, preflight_checks: set[str] | None = None,
+          approval: bool = False) -> dict:
     """The evidence report for a registry front matter.
 
     With *plan_text*, the graph is read from the plan file's YAML block instead of the
     registry, and the plan's "How the graph was derived" must name every implementation
     feature. *clones* maps `owner/repo` to a local clone to verify against. Returns
-    `{initiative, state, enforced, ok, source, features[], environment[], findings[],
-    warnings[]}`; `ok` is False only when the check is enforced and there is a finding.
+    `{initiative, state, enforced, approval, ok, source, features[], environment[],
+    close_judge[], findings[], warnings[]}`; `ok` is False only when the check is enforced and there is a finding.
 
     `environment` has one row per QA-execution or live-host entry (#224,
     `environment.check_graph`); *preflight_checks* are the check names
     `project/preflight.yml` declares, compared with each entry's `preflight` (None skips it).
+
+    `close_judge` has one row per entry that names a judge mode or needs a live host (#225,
+    `close_judge.check_graph`). An `answer_ref` is resolved in *fm*, the registry, also when
+    the graph comes from the plan. With *approval*, a mode other than `default` must carry one.
     """
     clones = clones or {}
     state = fm.get("state")
@@ -290,14 +304,36 @@ def check(fm: dict, *, plan_text: str | None = None, clones: dict[str, Path] | N
                                        f'"{environment.SECTION}" does not name {row["id"]}; show its '
                                        "environment there (`specfuse pm evidence --markdown`)")
 
+    # How each live-host or long-suite feature's close is judged (#225).
+    judge_rows, judge_findings, judge_warnings = close_judge.check_graph(
+        graph, initiative=fm.get("correlation_id"), history=registry_history.view(fm),
+        approval=approval)
+    for fid, message in judge_findings:
+        finding(fid, message)
+    warnings.extend(judge_warnings)
+    if plan_text is not None and judge_rows:
+        judge_section = plan_section(plan_text, close_judge.SECTION)
+        if judge_section is None:
+            finding(None, f'the plan has no "{close_judge.SECTION}" section: it is where the judge '
+                          "mode of each live-host or long-suite feature is shown "
+                          "(`specfuse pm evidence --markdown`)")
+        else:
+            for row in judge_rows:
+                if not re.search(rf"\b{re.escape(row['id'])}\b", judge_section):
+                    finding(row["id"], f'{row["id"]} ({row["assigned_repo"]}): the plan\'s '
+                                       f'"{close_judge.SECTION}" does not name {row["id"]}; show its '
+                                       "judge mode there (`specfuse pm evidence --markdown`)")
+
     return {
         "initiative": fm.get("correlation_id"),
         "state": state,
         "enforced": enforced,
+        "approval": approval,
         "ok": not (enforced and findings),
         "source": source,
         "features": features,
         "environment": env_rows,
+        "close_judge": judge_rows,
         "findings": findings,
         "warnings": warnings,
     }
@@ -360,6 +396,12 @@ def render_text(report: dict) -> str:
             what = "environment: " + ", ".join(parts)
         checks = f"; preflight: {', '.join(row['preflight'])}" if row["preflight"] else ""
         lines.append(f"  {row['id']} {row['assigned_repo'] or '?':28} {what}{checks}")
+    for row in report.get("close_judge") or []:
+        what = f"close judge: {row['mode']}" if row["mode"] else "close judge: not settled"
+        if row["mode"] and row["mode"] != close_judge.DEFAULT:
+            what += (f", answered in {row['answer_ref']}" if row["confirmed"]
+                     else ", the human's answer is owed")
+        lines.append(f"  {row['id']} {row['assigned_repo'] or '?':28} {what}")
     for w in report["warnings"]:
         lines.append(f"warning: {w}")
     if report["findings"] and not report["enforced"]:
@@ -384,21 +426,28 @@ def main(argv: list[str] | None = None) -> int:
         prog="specfuse pm evidence",
         description="What each implementation feature of an initiative found on its repo's default "
                     "branch (`main_evidence` on the graph entry), and the environment each "
-                    "QA-execution or live-host feature needs (`environment`). --check refuses a "
-                    "plan not yet approved in which one has none. Read only.",
+                    "QA-execution or live-host feature needs (`environment`), and how the close "
+                    "of each live-host or long-suite feature is judged (`close_judge`). --check "
+                    "refuses a plan not yet approved in which one has none. Read only.",
     )
     ap.add_argument("--initiative", metavar="ID", required=True, help="INIT-YYYY-NNNN or FEAT-YYYY-NNNN")
     ap.add_argument("--check", action="store_true",
                     help="exit 1 on a finding while the plan is not approved (state planning or plan_review)")
     ap.add_argument("--strict", action="store_true", help="with --check: refuse whatever the state")
+    ap.add_argument("--approval", action="store_true",
+                    help="with --check, just before the plan is approved: also refuse a "
+                         "`close_judge` mode other than default that cites no recorded answer "
+                         "of the human (`answer_ref`)")
     ap.add_argument("--from-plan", action="store_true",
                     help="read the graph from features/<ID>-plan.md and check its "
                          f'"{SECTION}" names each implementation feature and its '
-                         f'"{environment.SECTION}" each QA-execution or live-host feature')
+                         f'"{environment.SECTION}" each QA-execution or live-host feature, and '
+                         f'its "{close_judge.SECTION}" each feature with a judge mode')
     ap.add_argument("--clone", metavar="OWNER/REPO=PATH", action="append", default=[],
                     help="a local clone to confirm commits and paths in (repeatable; not fetched)")
     ap.add_argument("--markdown", action="store_true",
-                    help=f'print the plan\'s "{SECTION}" and "{environment.SECTION}" sections and exit')
+                    help=f'print the plan\'s "{SECTION}", "{environment.SECTION}" and '
+                         f'"{close_judge.SECTION}" sections and exit')
     ap.add_argument("--json", action="store_true", help="print the report as JSON")
     ap.add_argument("--state-root", metavar="PATH", help="orchestration repo (default: discovered)")
     args = ap.parse_args(argv)
@@ -433,14 +482,15 @@ def main(argv: list[str] | None = None) -> int:
             except (ValueError, yaml.YAMLError) as exc:
                 sys.stderr.write(f"error: plan file: {exc}\n")
                 return 2
-        sys.stdout.write(render_section(source) + "\n" + environment.render_section(source))
+        sys.stdout.write(render_section(source) + "\n" + environment.render_section(source)
+                         + "\n" + close_judge.render_section(source))
         return 0
 
     from specfuse.orchestrator import preflight
 
     declared, file_problems = preflight.load_config(state_root)
     report = check(fm, plan_text=plan_text, clones=clones, strict=args.strict,
-                   preflight_checks=set(declared))
+                   preflight_checks=set(declared), approval=args.approval)
     report["warnings"].extend(file_problems)
     if args.json:
         sys.stdout.write(json.dumps(report, indent=2) + "\n")

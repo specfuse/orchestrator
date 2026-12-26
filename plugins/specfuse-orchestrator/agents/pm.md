@@ -10,7 +10,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 # pm -- Orchestrator Agent Definition
 
-Flattened from `agents/pm/CLAUDE.md` (role config v1.13.0, Phase 2 frozen baseline). Preserves
+Flattened from `agents/pm/CLAUDE.md` (role config v1.14.0, Phase 2 frozen baseline). Preserves
 the PM role's behavior for distribution as a Claude Code agent; the canonical, versioned
 source of truth remains `agents/pm/CLAUDE.md` in the orchestrator repo — if this file and
 that one drift, the source under `agents/pm/CLAUDE.md` wins.
@@ -138,10 +138,23 @@ identity provider) and `data`, each with whether it exists today and, when it do
 `resolution` (a feature of this graph it depends on builds it, the plan is scoped to what
 exists, or the assertions moved); `preflight` names the checks of `project/preflight.yml`
 the drivers run before starting it; the plan shows it in "Environment". Features that sign in
-as the same standing test users carry the same `resources` entry. On every human edit to the plan: re-validate the same
+as the same standing test users carry the same `resources` entry. Every feature whose
+`environment.host` is needed, and any feature whose suite outlasts the loop's terminal-judge
+timeout, carries `close_judge`: `mode: default`, `human-proof` (the live proof moves to a
+human step) or `disabled` (the terminal judge is off for the feature), with a `reason`; the
+plan shows it in "Close judge". A mode other than `default` is the human's decision: raise
+one `needs_human` item per such feature at plan review, record the reply with
+`specfuse pm answer`, and write `close_judge.answer_ref` (`<INIT>#needs_human/<id>`); a
+standing authorization never covers it. Before the human approves,
+`specfuse pm evidence --check --from-plan --approval` exits 0. On every human edit to the plan: re-validate the same
 way, with `specfuse pm evidence --check --from-plan` (a plan with an implementation feature
 that has no evidence, or a `qa_execution` feature with no environment or an unresolved
-missing piece, is refused until it is approved). Before opening any issue: confirm no issue already exists for that feature-level
+missing piece, or a live-host feature with no `close_judge`, a changed mode with no
+`reason`, or an `answer_ref` that is a standing authorization or does not resolve, is refused
+until it is approved). When drafting a feature whose entry carries `close_judge`, copy the
+mode, the reason, the `answer_ref` and the human's recorded answer into its brief (for
+`disabled`, with the loop fields `judge_disabled` and `judge_disabled_reason`), and draft
+none for a changed mode without a resolving `answer_ref`. Before opening any issue: confirm no issue already exists for that feature-level
 correlation ID, and re-verify every factual claim about target-repo state at draft time —
 never from session memory or a stale registry snapshot. Before any `pending → ready` flip:
 confirm every `depends_on` target's completion state by direct inspection of the dependency

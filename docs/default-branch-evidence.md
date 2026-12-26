@@ -138,5 +138,11 @@ The same command also checks the environment of QA-execution and live-host featu
 one (#224): see [`environment-and-preflight.md`](environment-and-preflight.md). Its `--json`
 report gains `environment`, and a `qa_execution` entry without one is a finding of `--check`.
 
+It also checks how the close of each live-host or long-suite feature is judged (`close_judge`
+on the graph entry) and prints the plan's "Close judge" section last (#225): see
+[`close-judge.md`](close-judge.md). `--approval` adds, just before the plan is approved, that
+a mode other than `default` cites the human's recorded answer; `--json` gains `approval` and
+`close_judge`.
+
 Code: `specfuse/orchestrator/evidence.py`. Skills: `agents/pm/skills/task-decomposition`
 (Step 3a) and `agents/pm/skills/plan-review` (§"How the graph was derived").
