@@ -12,11 +12,21 @@
 generator:
   # owner/name on GitHub. Its open issues and latest release are read with --github.
   repo: "TODO(project): <owner>/<generator-repo>"
+  # Optional: owner/name of the repo the generator publishes its releases to, when that
+  # is not `repo` (a distribution repo). Only the latest release is read there; issues
+  # and the changelog stay on `repo`. Empty: `repo`.
+  releases_repo: ""
   # Path of its changelog in that repo. Only the `## [Unreleased]` section and the
   # newest release's subsections (Breaking, Known issues) are read.
   changelog: CHANGELOG.md
-  # Optional: a local clone, to read the changelog without GitHub.
+  # Optional: a local clone, to read the changelog without GitHub. It is read at the
+  # clone's origin default branch (origin/HEAD, else origin/main, else origin/master)
+  # through git, never from the checkout, and never fetched: fetch it before a run.
   path: ""
+  # The labels that mark an issue of `repo` as a bug. An open high-severity issue is
+  # something to wait for only when it is a bug: one of these labels, or a title that
+  # starts with [BUG]. Other high-severity issues are listed as context.
+  bug_labels: [bug]
 
 # The areas an initiative can need: a name for --area, the labels the generator repo puts
 # on issues in that area, and the keywords that find it in issue titles and changelog
@@ -40,6 +50,12 @@ areas: {}
 component_repos:
   - github: "TODO(project): <owner>/<component-repo>"
     path: "TODO(project): ../<component-repo>"
+
+# Other initiatives on the same repos. One whose next_step.updated is older than this
+# many days is dormant: listed as context, without counting as concurrent work. So is
+# one whose next step is the human's with only `level: call` needs_human items.
+concurrent:
+  dormant_after_days: 14
 
 # The label that marks an issue in a target repo as blocking (an upstream blocker).
 blocking_label: blocked

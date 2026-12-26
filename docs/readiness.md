@@ -36,10 +36,19 @@ Exit `0` on `go`, `1` on `go-with-risks` or `wait`, `2` on a usage error.
 creates it when it is missing; neither overwrites it afterwards. It holds:
 
 - `generator.repo` (`owner/name`), `generator.changelog` (default `CHANGELOG.md`) and,
-  optionally, `generator.path`, a local clone to read the changelog from without GitHub;
+  optionally, `generator.path`, a local clone to read the changelog from without GitHub
+  (§"The generator clone");
+- `generator.releases_repo` (optional, `owner/name`; default `generator.repo`): the repo the
+  generator publishes its releases to, when that is another one. Only the latest release is
+  read there; issues and the changelog stay on `generator.repo` (#231);
+- `generator.bug_labels` (optional list; default `[bug]`): the labels that mark an issue of
+  the generator repo as a bug (§"Generator issues");
 - `areas`: for each area an initiative can need, the `labels` the generator repo puts on its
   issues and the `keywords` that find it in issue titles and changelog entries;
 - `component_repos`: each with `github` (`owner/name`) and/or `path` (a local clone);
+- `concurrent.dormant_after_days` (optional positive whole number; default `14`): how old
+  another initiative's `next_step.updated` may be before it is dormant (§"Dormant
+  initiatives"). Another value is ignored, with a note;
 - `blocking_label` (default `blocked`);
 - `specs.path`: optionally, a local clone of the specs repo.
 
@@ -56,8 +65,8 @@ never green**: without `--github`, or when `gh` fails, the GitHub-backed checks 
 
 | Key | What is checked | Amber | Red |
 |---|---|---|---|
-| `toolchain` | For each `--area`: open generator issues with one of its labels or a keyword in the title; the changelog's `## [Unreleased]` Breaking entries and the newest release's Known issues and Breaking entries that mention a keyword. The pinned generator version (the component repos' `specfuse-stamp.*.json`, read as `drift check` reads them) against the latest release (GitHub, else the changelog's newest). | an open generator issue in the area; a known issue in the area; the latest release is a newer minor than the pin | an unreleased Breaking entry in the area; a known issue announcing a breaking change in the area; the newest release breaks the area and the pin is behind it; an open `severity:critical` or `severity:high` issue in the area |
-| `concurrent` | Active rows (`Status` = `active`) of each component repo's `.specfuse/roadmap.md` at `origin/main` (else `HEAD`); open PRs changing a generator stamp, with the branch and the PR's stamp (`specsCommit`, `generatorVersion`), as `drift check --covered-by-open-prs` finds them; other initiatives in `generating` or `in_progress` whose `involved_repos` intersect. | anything overlaps | |
+| `toolchain` | For each `--area`: open generator issues with one of its labels or a keyword in the title (§"Generator issues"); the changelog's `## [Unreleased]` Breaking entries and the newest release's Known issues and Breaking entries that mention a keyword. Each component repo's pinned generator version (its `specfuse-stamp.*.json`, read as `drift check` reads them) against the latest release (GitHub, on `generator.releases_repo`; else the changelog's newest), rated for the repos the initiative's features target (§"The pin, per repo"). | an open generator issue in the area that is not high-severity; a known issue in the area; the latest release is a newer minor than the pin of a targeted repo | an unreleased Breaking entry in the area; a known issue announcing a breaking change in the area; the newest release breaks the area and the lowest pin among the targeted repos is behind it; an open `severity:critical` or `severity:high` **bug** in the area |
+| `concurrent` | Active rows (`Status` = `active`) of each component repo's `.specfuse/roadmap.md` at `origin/main` (else `HEAD`); open PRs changing a generator stamp, with the branch and the PR's stamp (`specsCommit`, `generatorVersion`), as `drift check --covered-by-open-prs` finds them; other initiatives in `generating` or `in_progress` whose `involved_repos` intersect and that are not dormant (§"Dormant initiatives"). | anything overlaps | |
 | `blockers` | Open issues carrying the blocking label in the target repos; the initiative's `next_step.blocked_by`, when there is one (read defensively: strings or objects, a resolved entry skipped). | an open blocking issue | an unresolved `blocked_by` entry |
 | `resources` | Plan stage only, with an initiative. The shared execution resources its features declare (`resources:` on each `feature_graph` entry, described in `project/resources.yml`; [`execution-resources.md`](execution-resources.md)), read through `resources.assess`: which features need what, and who holds it now among running features of any initiative. Check commands are not run (readiness runs no project command; the runner runs them before each start). Not assessed, and not counted, at pick stage, when no feature declares a resource, or without `project/resources.yml`. | two features need one resource, one of them exclusively, with no `depends_on` path between them (the runner will run them one after the other); a resource a feature needs is held by another running feature | |
 | `human_load` | Plan stage only. Human-only steps per feature (`type: human`, or the words console, IaC, secret, live proof, manual in the feature's section of `features/INIT-plan.md` or the registry), placed in the feature graph's dependency order. | more than half of the features with human steps sit in the last third of the plan | |
@@ -65,6 +74,83 @@ never green**: without `--github`, or when `gh` fails, the GitHub-backed checks 
 
 The table's roadmap parser is tolerant: it finds the columns by header name (`ID`, `Title`,
 `Status`), and accepts cells with backticks, bold or links.
+
+### Context
+
+A dimension also lists what is worth knowing but does not move its rating, as `context`
+(`context:` lines in the human view): a high-severity generator issue that is not a bug, the
+pin of a repo no feature targets, a dormant initiative on the same repos. Context never adds
+a risk or something to wait for (#231).
+
+### The generator clone
+
+With `generator.path`, the changelog is read from the clone at its origin default branch,
+through git (`git show <ref>:CHANGELOG.md`): the ref `origin/HEAD` points at, else
+`origin/main`, else `origin/master`. The checkout is not read, so a clone parked on an older
+commit or on a branch gives the same answer. `specfuse pm learnings` reads component clones
+the same way. The evidence line and `generator.changelog_source` name the ref.
+
+- A directory with none of these refs (not a clone, or a clone without a remote) is read from
+  its working tree, with a warning in `notes`; `generator.changelog_source` is
+  `working-tree`.
+- Nothing is fetched, so the ref is only as recent as the clone's last fetch. The command
+  says the clone is behind when it can tell from what it read anyway: the latest release
+  (`--github`), or a component repo's pin (offline; a release version, not a snapshot or
+  pre-release build), is newer than the newest release the changelog knows. That is a gap
+  (the toolchain is not green): the breaking changes and known issues of the later releases
+  were not read. Fetch the clone and run again. When neither says so, a stale clone cannot be
+  told without fetching.
+
+### Generator issues
+
+Only a bug is something to wait for. An open issue in the area is a **bug** when it carries
+one of `generator.bug_labels` (default `bug`; compared without case) or its title starts with
+`[BUG]` (any case).
+
+| Issue | Effect |
+|---|---|
+| `severity:critical` or `severity:high`, and a bug | red; named in `wait_for` |
+| `severity:critical` or `severity:high`, not a bug (a feature request, a gap) | `context`; no effect on the rating |
+| any other open issue | amber (the first 10 are listed) |
+
+High-severity bugs are listed, and so named in `wait_for`, in this order: those naming one of
+the initiative's `required_templates` (the tokens of its `feature_graph` entries, found as
+whole words in the issue's title or labels) first, then the most recently updated. An
+evidence line says which template an issue matches. The other bugs and the context issues
+follow the same order.
+
+What moved in the output (#231): a high-severity issue that is not a bug was an `evidence`
+line and a `wait_for` entry, and made the toolchain red. It is now a `context` entry and
+appears in neither list.
+
+### The pin, per repo
+
+Each component repo with a stamp gets its own evidence line and its own comparison with the
+latest release; `repos[].generator_versions` lists its pins. The initiative's features say
+which repos the work lands in: the `assigned_repo` of its `feature_graph` entries
+(`repos[].targeted`, `repos[].targeted_by`).
+
+- A repo a feature targets is rated: amber when the latest release is a newer minor than its
+  lowest pin.
+- A repo no feature targets is reported as `context` (its pin, and that it is behind when it
+  is) and does not affect the rating.
+- Without a feature graph (pick stage, or an initiative not planned yet), nothing says which
+  repos are targeted: every repo is rated, and `repos[].targeted` is null.
+
+The check "the newest release breaks the area and the pin is behind" uses the lowest pin among
+the rated repos.
+
+### Dormant initiatives
+
+Another initiative in `generating` or `in_progress` on the same repos is **dormant**, listed
+as `context` and not counted as concurrent work, when either holds:
+
+- its `next_step.updated` is more than `concurrent.dormant_after_days` days old (default 14);
+- its `next_step.owner` is `human` and every item owed in `next_step.needs_human` (those
+  without an `answer`) is `level: call`: decisions are owed, nothing is stopped, and no work
+  is under way in the repos.
+
+A registry without a `next_step` cannot be told dormant and counts as before.
 
 ## The recommendation
 
@@ -102,10 +188,17 @@ wording.
 | `state_root` | string | informational | The orchestration repo read. |
 | `config` | string or null | informational | Path of `project/readiness.yml`; null when it is missing. |
 | `github` | boolean | stable | Whether `--github` was passed. |
+| `generator` | object | stable | The generator as configured and as read (#231). |
+| `generator.repo` | string or null | stable | `generator.repo`: issues and changelog. |
+| `generator.releases_repo` | string or null | stable | Where the latest release is read: `generator.releases_repo`, else `generator.repo`. |
+| `generator.changelog_source` | string or null | stable | Where the changelog was read: a git ref of the clone (`origin/main`), `working-tree`, or `github`; null when it was not read. |
 | `repos` | list | stable | The target component repos checked. |
 | `repos[].name` | string | stable | `owner/name` when known, else the local path. |
 | `repos[].path` | string or null | stable | Local clone; null when only GitHub is known. |
 | `repos[].github` | string or null | stable | `owner/name`; null when not known. |
+| `repos[].generator_versions` | list of strings | stable | The generator versions the repo's stamps record, lowest first; empty when none was read (#231). |
+| `repos[].targeted` | boolean or null | stable | Whether a feature of the initiative is assigned to the repo; null when no feature graph says (every repo is then rated) (#231). |
+| `repos[].targeted_by` | list of strings | stable | The ids of the features assigned to the repo (#231). |
 | `areas` | list of strings | stable | The areas checked (`--area`). |
 | `dimensions` | list | stable | One entry per dimension, in the order `toolchain`, `concurrent`, `blockers`, `resources`, `human_load`, `spec`. |
 | `dimensions[].key` | string | stable | The dimension's key (table above). |
@@ -119,6 +212,9 @@ wording.
 | `dimensions[].risks` | list of strings | stable | The risks its amber findings carry. |
 | `dimensions[].wait_for` | list of strings | stable | What its red findings wait for. |
 | `dimensions[].gaps` | list of strings | stable | The checks it could not run; non-empty means it is not green. |
+| `dimensions[].context` | list | stable | What is worth knowing and does not affect the rating (#231): high-severity generator issues that are not bugs, the pin of a repo no feature targets, dormant initiatives. |
+| `dimensions[].context[].text` | string | informational | One context line. |
+| `dimensions[].context[].url` | string or null | stable | A link, when there is one. |
 | `recommendation` | object | stable | The overall recommendation. |
 | `recommendation.decision` | string | stable | `go`, `go-with-risks` or `wait`. |
 | `recommendation.risks` | list of strings | stable | Risks to accept: amber findings, and dimensions not assessed. |

@@ -13,12 +13,14 @@ Each dimension is rated `green`, `amber`, `red` or `not-assessed`, with evidence
 links:
 
 - **toolchain**: open generator issues in each requested area (labels and keywords from
-  `project/readiness.yml`), the generator CHANGELOG's unreleased Breaking entries and its
-  newest release's Known issues and Breaking entries that mention the area, and the pinned
-  generator version (the component repos' `specfuse-stamp.*.json`) against the latest release;
+  `project/readiness.yml`), of which only a high-severity bug is something to wait for; the
+  generator CHANGELOG's unreleased Breaking entries and its newest release's Known issues and
+  Breaking entries that mention the area; and each component repo's pinned generator version
+  (its `specfuse-stamp.*.json`) against the latest release, rated for the repos the
+  initiative's features target;
 - **concurrent**: active features in each component repo's `.specfuse/roadmap.md`, open
   pull requests that regenerate code (they change a generator stamp), and other initiatives in
-  `generating` or `in_progress` on the same repos;
+  `generating` or `in_progress` on the same repos that are not dormant;
 - **blockers**: open issues in the target repos carrying the blocking label, and the
   initiative's own `next_step.blocked_by`;
 - **resources** (plan stage only): the shared execution resources the features declare,
@@ -32,6 +34,10 @@ Then one recommendation: `go`, `go-with-risks` (the risks to accept, recorded as
 or `wait` (what to wait for). A dimension that could not check everything it needs is never
 green: without `--github`, or when `gh` fails, the GitHub-backed checks are reported as not
 assessed, and a not-assessed dimension counts as a risk to accept.
+
+What is worth knowing but does not move a rating is listed as `context` (#231): a
+high-severity generator issue that is not a bug, the pin of a repo no feature targets, a
+dormant initiative on the same repos.
 
 Read only. It never fetches and never writes. Only `--github` reaches the network, and only to
 read. Exit 0 on `go`, 1 on `go-with-risks` or `wait`, 2 on a usage error. The `--json` output
@@ -52,7 +58,7 @@ from pathlib import Path
 
 import yaml
 
-from specfuse.orchestrator import drift, handoff, paths, status
+from specfuse.orchestrator import drift, handoff, learnings, paths, status
 
 SCHEMA_VERSION = 1
 CONFIG = Path("project") / "readiness.yml"
@@ -65,6 +71,9 @@ GO, GO_WITH_RISKS, WAIT = "go", "go-with-risks", "wait"
 SPEC_ISSUE_LABEL = "specfuse:spec-issue"
 SEVERE_LABELS = ("severity:critical", "severity:high")
 ACTIVE_INITIATIVE_STATES = ("generating", "in_progress")
+BUG_LABELS = ("bug",)  # generator.bug_labels
+DORMANT_AFTER_DAYS = 14  # concurrent.dormant_after_days
+WORKING_TREE = "working-tree"
 _RESOLVED = {"resolved", "closed", "done", "cleared", "fixed", "merged"}
 _TODO = "TODO(project)"
 SAMPLE = 10  # evidence lines listed per check before "and N more"
@@ -81,6 +90,8 @@ _HUMAN_TYPE = re.compile(r"\btype:\s*[`\"']?human\b", re.IGNORECASE)
 _FEATURE_HEADING = re.compile(r"^#{2,4}\s+(?:Feature|Task)\s+([FT]\d{2})\b", re.IGNORECASE)
 _VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
 _RELEASE_HEADING = re.compile(r"^##\s+\[?([^\]\s]+)\]?")
+_RELEASE_VERSION = re.compile(r"v?\d+\.\d+\.\d+")
+_BUG_TITLE = re.compile(r"^\s*\[bug\]", re.IGNORECASE)
 
 
 class UsageError(ValueError):
@@ -112,6 +123,8 @@ class Dimension:
     wait_for: list[str] = field(default_factory=list)
     # What it could not check. A dimension with a gap is never green.
     gaps: list[str] = field(default_factory=list)
+    # Worth knowing, without effect on the rating (#231).
+    context: list[Evidence] = field(default_factory=list)
     _levels: list[str] = field(default_factory=list, repr=False)
 
     def ok(self, text: str, url: str | None = None) -> None:
@@ -130,6 +143,10 @@ class Dimension:
         self._levels.append(RED)
         if wait and wait not in self.wait_for:
             self.wait_for.append(wait)
+
+    def note(self, text: str, url: str | None = None) -> None:
+        """Context: listed, and without effect on the rating."""
+        self.context.append(Evidence(text, url))
 
     def gap(self, text: str) -> None:
         if text not in self.gaps:
@@ -181,13 +198,22 @@ class ComponentRepo:
 class Config:
     source: Path | None = None
     generator_repo: str | None = None
+    # Where the generator publishes its releases, when that is not `generator_repo`.
+    generator_releases_repo: str | None = None
     changelog: str = "CHANGELOG.md"
     generator_path: Path | None = None
+    bug_labels: list[str] = field(default_factory=lambda: list(BUG_LABELS))
+    dormant_after_days: int = DORMANT_AFTER_DAYS
     areas: dict[str, Area] = field(default_factory=dict)
     component_repos: list[ComponentRepo] = field(default_factory=list)
     blocking_label: str = "blocked"
     specs_repo_path: Path | None = None
     notes: list[str] = field(default_factory=list)
+
+    @property
+    def releases_repo(self) -> str | None:
+        """The repo releases are read from: `generator.releases_repo`, else `generator.repo`."""
+        return self.generator_releases_repo or self.generator_repo
 
 
 def _set(value) -> str | None:
@@ -236,6 +262,8 @@ def load_config(state_root: Path) -> Config:
     cfg.generator_repo = _set(gen.get("repo"))
     cfg.changelog = _set(gen.get("changelog")) or "CHANGELOG.md"
     cfg.generator_path = local(gen.get("path"))
+    cfg.generator_releases_repo = _set(gen.get("releases_repo"))
+    cfg.bug_labels = _strings(gen.get("bug_labels")) or list(BUG_LABELS)
 
     areas = data.get("areas")
     if isinstance(areas, dict):
@@ -259,6 +287,13 @@ def load_config(state_root: Path) -> Config:
         cfg.notes.append(f"{CONFIG}: `component_repos` is not a list; ignored")
 
     cfg.blocking_label = _set(data.get("blocking_label")) or "blocked"
+    conc = data.get("concurrent") if isinstance(data.get("concurrent"), dict) else {}
+    days = conc.get("dormant_after_days")
+    if isinstance(days, int) and not isinstance(days, bool) and days > 0:
+        cfg.dormant_after_days = days
+    elif _set(days) is not None:
+        cfg.notes.append(f"{CONFIG}: `concurrent.dormant_after_days` is not a positive whole "
+                         f"number; {DORMANT_AFTER_DAYS} is used")
     specs = data.get("specs") if isinstance(data.get("specs"), dict) else {}
     cfg.specs_repo_path = local(specs.get("path"))
     return cfg
@@ -287,7 +322,7 @@ class GitHub:
                search: str | None = None) -> list[dict]:
         """Open issues of `slug` with the label, or matching the search."""
         args = ["issue", "list", "-R", slug, "--state", "open", "--limit", "200",
-                "--json", "number,title,url,labels"]
+                "--json", "number,title,url,labels,createdAt,updatedAt"]
         if label:
             args += ["--label", label]
         if search:
@@ -528,6 +563,52 @@ class Context:
     github: GitHub | None = None
     specs_repo_path: Path | None = None
     notes: list[str] = field(default_factory=list)
+    today: dt.date = field(default_factory=lambda: dt.datetime.now(dt.timezone.utc).date())
+    # Filled in by the toolchain dimension: `origin/<branch>`, `working-tree` or `github`.
+    changelog_source: str | None = None
+    _pins: dict[str, list[str]] | None = field(default=None, repr=False)
+
+    def note(self, text: str) -> None:
+        if text not in self.notes:
+            self.notes.append(text)
+
+    def graph(self) -> list[dict]:
+        reg = self.registry or {}
+        return [e for e in reg.get("feature_graph") or reg.get("task_graph") or []
+                if isinstance(e, dict)]
+
+    def targets(self) -> dict[str, list[str]] | None:
+        """`owner/name` (lower-cased) -> the features assigned to it, from the initiative's
+        feature graph. None when no feature names a repo, so nothing says which repos the
+        work lands in: every repo counts then."""
+        out: dict[str, list[str]] = {}
+        for entry in self.graph():
+            repo = _set(entry.get("assigned_repo"))
+            if repo:
+                out.setdefault(repo.lower(), []).append(str(entry.get("id") or "?"))
+        return out or None
+
+    def targeted_by(self, repo: ComponentRepo) -> list[str] | None:
+        """The features that target `repo`; None when the graph does not say (`targets`)."""
+        targets = self.targets()
+        if targets is None:
+            return None
+        return next((targets[k] for k in (repo.github, repo.name) if k and k.lower() in targets),
+                    [])
+
+    def required_templates(self) -> list[str]:
+        out: list[str] = []
+        for entry in self.graph():
+            for token in _strings(entry.get("required_templates")):
+                if token not in out:
+                    out.append(token)
+        return out
+
+    def pins(self) -> dict[str, list[str]]:
+        """Repo name -> the generator versions its stamps record, lowest first."""
+        if self._pins is None:
+            self._pins = _pins(self)
+        return self._pins
 
     def target_slugs(self) -> list[str]:
         slugs = [r.github for r in self.repos if r.github]
@@ -556,13 +637,25 @@ def _sampled(items: list, n: int = SAMPLE) -> tuple[list, int]:
 
 
 def _changelog_text(ctx: Context, d: Dimension) -> str | None:
+    """The generator's changelog, and where it was read in `ctx.changelog_source`. A local
+    clone is read at its origin default branch through git (`learnings.default_ref`), never
+    from the checkout, which may be parked on an older commit; without such a ref the working
+    tree is read, with a warning."""
     cfg = ctx.config
     if cfg.generator_path is not None:
-        p = cfg.generator_path / cfg.changelog
-        if p.is_file():
-            return p.read_text(encoding="utf-8")
-        d.gap(f"no {cfg.changelog} in the generator clone {cfg.generator_path}")
-        return None
+        path = cfg.generator_path
+        ref = learnings.default_ref(path) if path.is_dir() else None
+        text = learnings.Tree(path, ref).read(Path(cfg.changelog))
+        if text is None:
+            d.gap(f"no {cfg.changelog} in the generator clone {path}"
+                  + (f" at {ref}" if ref else ""))
+            return None
+        ctx.changelog_source = ref or WORKING_TREE
+        if ref is None:
+            ctx.note(f"generator clone {path}: no origin default branch (origin/HEAD, "
+                     f"origin/main, origin/master); {cfg.changelog} was read from the working "
+                     "tree, which may be behind the generator's default branch")
+        return text
     if cfg.generator_repo is None:
         return None
     if ctx.github is None:
@@ -570,14 +663,16 @@ def _changelog_text(ctx: Context, d: Dimension) -> str | None:
               "local clone)")
         return None
     try:
-        return ctx.github.file(cfg.generator_repo, cfg.changelog)
+        text = ctx.github.file(cfg.generator_repo, cfg.changelog)
     except drift.GhError as exc:
         d.gap(f"generator CHANGELOG not read ({exc})")
         return None
+    ctx.changelog_source = "github"
+    return text
 
 
 def _pins(ctx: Context) -> dict[str, list[str]]:
-    """generatorVersion -> the repos whose stamps record it."""
+    """Repo name -> the generator versions its stamps record, lowest first."""
     pins: dict[str, list[str]] = {}
     for repo in ctx.repos:
         if not _is_repo(repo.path):
@@ -586,12 +681,95 @@ def _pins(ctx: Context) -> dict[str, list[str]]:
             groups = drift.read_stamps(repo.path, drift.stamp_ref(repo.path))
         except drift.UsageError:
             continue
-        for g in groups:
-            if g.generator_version:
-                names = pins.setdefault(str(g.generator_version), [])
-                if repo.name not in names:
-                    names.append(repo.name)
+        versions = {str(g.generator_version) for g in groups if g.generator_version}
+        if versions:
+            pins[repo.name] = sorted(versions, key=lambda v: (version_tuple(v) or (0, 0, 0), v))
     return pins
+
+
+def is_bug(issue: dict, bug_labels: list[str]) -> bool:
+    """A bug by label (`generator.bug_labels`, default `bug`) or a `[BUG]` title prefix."""
+    wanted = {lb.lower() for lb in bug_labels}
+    return (any(lb.lower() in wanted for lb in _labels(issue))
+            or bool(_BUG_TITLE.match(str(issue.get("title") or ""))))
+
+
+def _words(text: str) -> str:
+    return " " + " ".join(re.sub(r"[^a-z0-9]+", " ", text.lower()).split()) + " "
+
+
+def template_hits(issue: dict, templates: list[str]) -> list[str]:
+    """The `required_templates` tokens an issue names in its title or labels."""
+    hay = _words(" ".join([str(issue.get("title") or ""), *_labels(issue)]))
+    return [t for t in templates if _words(t).strip() and _words(t) in hay]
+
+
+def _by_relevance(issues: list[dict], templates: list[str]) -> list[dict]:
+    """Issues that name a required template first, then the most recently updated."""
+    out = sorted(issues, key=lambda i: i.get("number") or 0, reverse=True)
+    out.sort(key=lambda i: str(i.get("updatedAt") or i.get("createdAt") or ""), reverse=True)
+    out.sort(key=lambda i: not template_hits(i, templates))
+    return out
+
+
+def _area_issues(ctx: Context, d: Dimension, area: Area, gen: str) -> None:
+    """Open generator issues in one area. Only a bug is something to wait for (#231): a
+    high-severity bug is red, a high-severity issue that is not a bug (a feature request, a
+    gap) is context, and the rest are amber as open issues in the area."""
+    found: dict[int, dict] = {}
+    try:
+        for label in area.labels:
+            for issue in ctx.github.issues(gen, label=label):
+                found.setdefault(issue.get("number"), issue)
+        for word in area.keywords:
+            for issue in ctx.github.issues(gen, search=f"{word} in:title"):
+                found.setdefault(issue.get("number"), issue)
+    except drift.GhError as exc:
+        d.gap(f"open generator issues in {area.name} not checked ({exc})")
+        return
+    if not found:
+        d.ok(f"[{area.name}] no open generator issue")
+        return
+    templates = ctx.required_templates()
+    bugs = ctx.config.bug_labels
+
+    def severity(issue: dict) -> str | None:
+        return next((lb for lb in _labels(issue) if lb in SEVERE_LABELS), None)
+
+    def line(issue: dict, *tags: str) -> str:
+        return (f"[{area.name}] {_issue_ref(gen, issue)}"
+                + (f" ({', '.join(tags)})" if tags else "")
+                + f": {_short(issue.get('title') or '')}")
+
+    issues = list(found.values())
+    blockers = _by_relevance([i for i in issues if severity(i) and is_bug(i, bugs)], templates)
+    context = _by_relevance([i for i in issues if severity(i) and not is_bug(i, bugs)],
+                            templates)
+    others = [i for i in issues if not severity(i)]
+    others = (_by_relevance([i for i in others if is_bug(i, bugs)], templates)
+              + sorted((i for i in others if not is_bug(i, bugs)),
+                       key=lambda i: i.get("number") or 0))
+    d.ok(f"[{area.name}] {len(issues)} open generator issue(s): {len(blockers)} high-severity "
+         f"bug(s), {len(others)} other(s), {len(context)} high-severity issue(s) that are not "
+         "bugs (context)")
+    for issue in blockers:
+        sev = severity(issue)
+        hits = template_hits(issue, templates)
+        tags = [sev, "bug"] + ([f"matches required template {', '.join(hits)}"] if hits else [])
+        d.red(line(issue, *tags), issue.get("url"),
+              wait=f"{_issue_ref(gen, issue)}, a {sev} generator bug in {area.name}")
+    shown, more = _sampled(others)
+    for issue in shown:
+        d.amber(line(issue, *(["bug"] if is_bug(issue, bugs) else [])), issue.get("url"),
+                risk=f"open generator issues in {area.name}")
+    if more:
+        d.amber(f"[{area.name}] and {more} more open generator issue(s)",
+                risk=f"open generator issues in {area.name}")
+    shown, more = _sampled(context)
+    for issue in shown:
+        d.note(line(issue, severity(issue), "not a bug"), issue.get("url"))
+    if more:
+        d.note(f"[{area.name}] and {more} more high-severity issue(s) that are not bugs")
 
 
 def assess_toolchain(ctx: Context) -> Dimension:
@@ -604,44 +782,84 @@ def assess_toolchain(ctx: Context) -> Dimension:
         d.gap("no area requested (pass --area): generator issues and changelog entries "
               "were not matched to the initiative's needs")
 
-    # pinned version
-    pins = _pins(ctx)
-    pinned = sorted(pins, key=lambda v: version_tuple(v) or (0, 0, 0))
-    lowest = pinned[0] if pinned else None
-    if pinned:
-        d.ok("pinned generator version: " + ", ".join(
-            f"{v} ({', '.join(pins[v])})" for v in pinned))
-    else:
-        d.gap("pinned generator version unknown (no specfuse-stamp.*.json in the component "
-              "repos' local clones)")
+    # The pin, per repo. A repo no feature of the initiative targets is reported, not rated.
+    pins = ctx.pins()
+    rated: dict[str, str] = {}    # repo -> its lowest pin, for the repos that count
+    unrated: dict[str, str] = {}
+    for repo in ctx.repos:
+        versions = pins.get(repo.name)
+        if not versions:
+            continue
+        features = ctx.targeted_by(repo)
+        text = f"{repo.name}: generator pin {', '.join(versions)}"
+        if features is None:
+            d.ok(text)
+        elif features:
+            d.ok(f"{text} (targeted by {', '.join(features)})")
+        else:
+            d.note(f"{text} (no feature targets it: reported, not rated)")
+        (unrated if features == [] else rated)[repo.name] = versions[0]
+    lowest = min(rated.values(), key=lambda v: version_tuple(v) or (0, 0, 0)) if rated else None
+    if not rated:
+        d.gap("pinned generator version unknown (no specfuse-stamp.*.json in the local clones "
+              "of the component repos" + (" the features target)" if unrated else ")"))
 
     # changelog
     changelog = None
     text = _changelog_text(ctx, d)
     if text is not None:
         changelog = parse_changelog(text)
-        d.ok(f"generator CHANGELOG read: newest release {changelog.newest or '(none)'}")
+        where = {WORKING_TREE: " from the working tree (no origin default branch in the clone)",
+                 "github": ""}.get(ctx.changelog_source, f" at {ctx.changelog_source}")
+        d.ok(f"generator CHANGELOG read{where}: newest release {changelog.newest or '(none)'}")
 
-    # latest release
-    latest, latest_url = None, None
-    if gen and ctx.github is not None:
+    # latest release, from the repo that publishes them
+    latest, latest_url, released = None, None, None
+    releases = cfg.releases_repo
+    if releases and ctx.github is not None:
         try:
-            rel = ctx.github.latest_release(gen)
+            rel = ctx.github.latest_release(releases)
             if rel:
                 latest, latest_url = rel["tag"], rel.get("url")
+                released = latest
         except drift.GhError as exc:
             d.gap(f"latest generator release not read ({exc})")
     if latest is None and changelog and changelog.newest:
         latest = changelog.newest
-    if latest and lowest:
-        lv, pv = version_tuple(latest), version_tuple(lowest)
-        if lv and pv and lv[:2] > pv[:2]:
-            d.amber(f"the latest generator release is {latest}; pinned {lowest}", latest_url,
-                    risk=f"the generator pin {lowest} is behind the latest minor {latest}")
-        elif lv and pv:
-            d.ok(f"the latest generator release is {latest}; pinned {lowest}", latest_url)
-    elif latest:
-        d.ok(f"the latest generator release is {latest}", latest_url)
+    if latest:
+        d.ok(f"the latest generator release is {latest}"
+             + (f" ({releases})" if released and releases != gen else ""), latest_url)
+    lv = version_tuple(latest)
+    for name, pin in [*rated.items(), *unrated.items()]:
+        pv = version_tuple(pin)
+        if not (lv and pv):
+            continue
+        if lv[:2] <= pv[:2]:
+            if name in rated:
+                d.ok(f"{name}: pin {pin} is current with the latest generator release {latest}")
+        elif name in rated:
+            d.amber(f"{name}: pin {pin} is behind the latest generator release {latest}",
+                    latest_url,
+                    risk=f"{name}: the generator pin {pin} is behind the latest minor {latest}")
+        else:
+            d.note(f"{name}: pin {pin} is behind the latest generator release {latest} "
+                   "(no feature targets it)", latest_url)
+
+    # A clone whose origin ref is behind its remote. Nothing is fetched: it is told from what
+    # was read anyway, a release or a pin newer than the newest release the changelog knows.
+    cv = version_tuple(changelog.newest) if changelog else None
+    if cv and ctx.changelog_source not in (None, WORKING_TREE, "github"):
+        ahead = [f"{released} is released"] if (version_tuple(released) or cv) > cv else []
+        for name, versions in pins.items():
+            newer = [v for v in versions if _RELEASE_VERSION.fullmatch(v.strip())
+                     and version_tuple(v) > cv]
+            if newer:
+                ahead.append(f"{name} pins {newer[-1]}")
+        if ahead:
+            d.gap(f"the generator clone's {ctx.changelog_source} is behind its remote: its "
+                  f"{cfg.changelog} stops at {changelog.newest} but {', '.join(ahead)}. Fetch "
+                  f"{cfg.generator_path}: breaking changes and known issues after "
+                  f"{changelog.newest} were not read")
 
     pin_v = version_tuple(lowest)
     newest_v = version_tuple(changelog.newest) if changelog else None
@@ -685,41 +903,44 @@ def assess_toolchain(ctx: Context) -> Dimension:
         if ctx.github is None:
             d.gap("open generator issues not checked (pass --github)")
             continue
-        found: dict[int, dict] = {}
-        try:
-            for label in area.labels:
-                for issue in ctx.github.issues(gen, label=label):
-                    found.setdefault(issue.get("number"), issue)
-            for word in area.keywords:
-                for issue in ctx.github.issues(gen, search=f"{word} in:title"):
-                    found.setdefault(issue.get("number"), issue)
-        except drift.GhError as exc:
-            d.gap(f"open generator issues in {area.name} not checked ({exc})")
-            continue
-        issues = sorted(found.values(), key=lambda i: i.get("number") or 0)
-        if not issues:
-            d.ok(f"[{area.name}] no open generator issue")
-        shown, more = _sampled(issues)
-        for issue in issues:
-            severe = [lb for lb in _labels(issue) if lb in SEVERE_LABELS]
-            if severe:
-                d.red(f"[{area.name}] {_issue_ref(gen, issue)} ({severe[0]}): "
-                      f"{_short(issue.get('title') or '')}", issue.get("url"),
-                      wait=f"{_issue_ref(gen, issue)}, a {severe[0]} generator bug in "
-                           f"{area.name}")
-            elif issue in shown:
-                d.amber(f"[{area.name}] {_issue_ref(gen, issue)}: "
-                        f"{_short(issue.get('title') or '')}", issue.get("url"),
-                        risk=f"open generator issues in {area.name}")
-        if more:
-            d.amber(f"[{area.name}] and {more} more open generator issue(s)",
-                    risk=f"open generator issues in {area.name}")
+        _area_issues(ctx, d, area, gen)
     return d.finish()
 
 
 # --------------------------------------------------------------------------- #
 # b. concurrent work
 # --------------------------------------------------------------------------- #
+
+
+def _date(value) -> dt.date | None:
+    if isinstance(value, dt.datetime):
+        return value.date()
+    if isinstance(value, dt.date):
+        return value
+    try:
+        return dt.date.fromisoformat(str(value or "")[:10])
+    except ValueError:
+        return None
+
+
+def dormancy(registry: dict, today: dt.date, after_days: int) -> str | None:
+    """Why another initiative's registry is dormant, or None when it is not (or when the
+    registry does not say). Dormant: its `next_step.updated` is more than `after_days` old, or
+    its step is the human's and everything owed in `needs_human` is `level: call` (decisions
+    owed while nothing is stopped: a package waiting on the human, not work in the repos)."""
+    step = registry.get("next_step")
+    if not isinstance(step, dict):
+        return None
+    updated = _date(step.get("updated"))
+    if updated is not None and (today - updated).days > after_days:
+        return (f"next_step not updated since {updated.isoformat()} "
+                f"({(today - updated).days} days; dormant after {after_days})")
+    owed = [i for i in step.get("needs_human") or []
+            if isinstance(i, dict) and not i.get("answer")]
+    if step.get("owner") == "human" and owed and all(i.get("level") == "call" for i in owed):
+        return (f"waits on the human for {len(owed)} decision(s) (needs_human: `level: call` "
+                "only)")
+    return None
 
 
 def assess_concurrent(ctx: Context) -> Dimension:
@@ -778,7 +999,7 @@ def assess_concurrent(ctx: Context) -> Dimension:
     if not slugs:
         d.gap("no target repo is known, so other initiatives were not compared")
     else:
-        hits = 0
+        hits = dormant = 0
         for path in status.registries(ctx.state_root):
             if path.stem == ctx.initiative:
                 continue
@@ -789,12 +1010,20 @@ def assess_concurrent(ctx: Context) -> Dimension:
             if fm.get("state") not in ACTIVE_INITIATIVE_STATES:
                 continue
             shared = sorted(slugs & set(fm.get("involved_repos") or []))
-            if shared:
-                hits += 1
-                d.amber(f"{path.stem} is {fm.get('state')} on {', '.join(shared)}",
-                        risk=f"{path.stem} is delivering on the same repos ({', '.join(shared)})")
+            if not shared:
+                continue
+            what = f"{path.stem} is {fm.get('state')} on {', '.join(shared)}"
+            why = dormancy(fm, ctx.today, ctx.config.dormant_after_days)
+            if why:
+                dormant += 1
+                d.note(f"{what}, dormant: {why}")
+                continue
+            hits += 1
+            d.amber(what,
+                    risk=f"{path.stem} is delivering on the same repos ({', '.join(shared)})")
         if not hits:
-            d.ok("no other initiative is generating or in progress on the same repos")
+            d.ok("no other initiative is active on the same repos"
+                 + (f" ({dormant} dormant, listed as context)" if dormant else ""))
     return d.finish()
 
 
@@ -1042,6 +1271,14 @@ def recommend(dims: list[Dimension]) -> dict:
             "wait_for": list(dict.fromkeys(wait_for))}
 
 
+def _repo_json(ctx: Context, repo: ComponentRepo) -> dict:
+    features = ctx.targeted_by(repo)
+    return {"name": repo.name, "path": str(repo.path) if repo.path else None,
+            "github": repo.github, "generator_versions": ctx.pins().get(repo.name, []),
+            "targeted": None if features is None else bool(features),
+            "targeted_by": features or []}
+
+
 def build(ctx: Context) -> dict:
     dims = [fn(ctx) for fn in DIMENSIONS]
     return {
@@ -1052,8 +1289,10 @@ def build(ctx: Context) -> dict:
         "state_root": str(ctx.state_root),
         "config": str(ctx.config.source) if ctx.config.source else None,
         "github": ctx.github is not None,
-        "repos": [{"name": r.name, "path": str(r.path) if r.path else None, "github": r.github}
-                  for r in ctx.repos],
+        "generator": {"repo": ctx.config.generator_repo,
+                      "releases_repo": ctx.config.releases_repo,
+                      "changelog_source": ctx.changelog_source},
+        "repos": [_repo_json(ctx, r) for r in ctx.repos],
         "areas": [a.name for a in ctx.areas],
         "dimensions": [d.to_json() for d in dims],
         "recommendation": recommend(dims),
@@ -1068,7 +1307,8 @@ def build(ctx: Context) -> dict:
 
 def make_context(state_root: Path, *, stage: str, initiative: str | None = None,
                  repo_paths: list[Path] | None = None, area_names: list[str] | None = None,
-                 specs_repo: Path | None = None, github: GitHub | None = None) -> Context:
+                 specs_repo: Path | None = None, github: GitHub | None = None,
+                 today: dt.date | None = None) -> Context:
     """Everything the dimensions read. Raises UsageError on a bad argument."""
     if stage not in STAGES:
         raise UsageError(f"--stage must be one of {', '.join(STAGES)}")
@@ -1076,6 +1316,8 @@ def make_context(state_root: Path, *, stage: str, initiative: str | None = None,
         raise UsageError("--stage plan needs --initiative")
     cfg = load_config(state_root)
     ctx = Context(stage, state_root, cfg, [], [], initiative=initiative, github=github)
+    if today is not None:
+        ctx.today = today
     if initiative:
         reg = state_root / "features" / f"{initiative}.md"
         if not reg.is_file():
@@ -1132,6 +1374,8 @@ def render_text(report: dict) -> str:
         lines.append(f"{d['title']:<18} {d['rating']:<13} {d['summary']}")
         for e in d["evidence"]:
             lines.append(f"  - {e['text']}" + (f"  {e['url']}" if e["url"] else ""))
+        for c in d.get("context") or []:
+            lines.append(f"  context: {c['text']}" + (f"  {c['url']}" if c["url"] else ""))
         for g in d["gaps"]:
             lines.append(f"  not assessed: {g}")
     rec = report["recommendation"]
