@@ -9,7 +9,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -->
 
 Converted from the orchestrator repo's PM role (`agents/pm/CLAUDE.md`, role
-config v1.10.0); preserves that role's behavior for human-driven, conversational
+config v1.11.0); preserves that role's behavior for human-driven, conversational
 invocation as a plugin skill. Read-and-act router: the human asks in natural
 language, this skill loads the PM role and routes to the right sub-behavior.
 
@@ -78,6 +78,14 @@ status question, or trigger one of the PM role's owned transitions.
      feature and flip to `ready` only those whose every `depends_on` target is
      confirmed `done` by direct inspection of that dependency's own issue. The PM
      is the **single writer** of `pending -> ready`.
+   - **Answer a feature done without a met close**: a completion event may carry
+     `payload.close` (`{verdict, judged, judge_disabled, source}`). When
+     `specfuse pm status --initiative <INIT>` prints `done without a met close`
+     under the feature (verdict other than `met`, judge disabled, or closed by a
+     person over the loop), the same change records the decision that accepted
+     it (who and why, `basis: human-answer` with `answer_ref`; a `needs_human`
+     item when the human has not said) or opens the follow-up for every open
+     gap. Never infer a verdict the event does not carry.
    - **Close**: when the last feature reaches `done` (via the merge watcher, or
      the human's closure of a feature with no PR to watch),
      run the brief cross-component retro, append genuinely cross-component
@@ -127,7 +135,8 @@ status question, or trigger one of the PM role's owned transitions.
    belong to the human, component, QA, or merge watcher — except that the PM may
    record the human's `in_review -> done` on a feature with no PR to watch when
    the human explicitly instructs it for that feature, per
-   `shared/rules/state-vocabulary.md` §"Closing a task with no PR to watch");
+   `shared/rules/state-vocabulary.md` §"Closing a task with no PR to watch",
+   with `payload.close` and `source: "pm"` when the closure overrides the loop);
    never self-approves a plan; never mints a feature-level correlation ID
    outside the drafted plan; never abandons a live feature except cascading
    from a human-directed initiative abandonment.

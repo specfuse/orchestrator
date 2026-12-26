@@ -97,6 +97,8 @@ Open Claude Code with the **component repo as cwd** and `agents/component/CLAUDE
 
 The merge watcher (a GitHub Action; Phase 5 will formalize it) handles `in_review → done` once branch protection is green. When the task's PR merges on a repo no merge watcher watches, the human closes the task instead (`shared/rules/state-vocabulary.md` §"Closing a task with no PR to watch").
 
+**Done without a met close.** The merge watcher does not hold a merge, so a feature can become `done` over a loop close that is not `met`. Its `task_completed` event says so: `payload.close` = `{verdict, judged, judge_disabled, source}`, read from the feature's loop folder at the merge commit (left out when the folder records no verdict). `specfuse pm status` prints `done without a met close (...)` under such a feature, with the entries of its `FOLLOW-UPS.md`, and also marks a feature whose judge you disabled or that you closed by hand over the loop (`close.source: human`, or `pm` when the PM recorded it for you). The PM answers each one in the change that handles the event: a decision naming who accepted the close and why, which is yours to give (it asks through `needs_human` when you have not said), or the follow-up issues and features for the gaps. Details: [`status-json.md`](status-json.md) §"Done without a met close".
+
 ### Component gotchas
 
 - **One agent per repo, no cross-repo writes.** A component agent never reaches into another component repo; cross-repo work is decomposed at PM time.

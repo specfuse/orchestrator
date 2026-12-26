@@ -10,7 +10,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 # pm -- Orchestrator Agent Definition
 
-Flattened from `agents/pm/CLAUDE.md` (role config v1.10.0, Phase 2 frozen baseline). Preserves
+Flattened from `agents/pm/CLAUDE.md` (role config v1.11.0, Phase 2 frozen baseline). Preserves
 the PM role's behavior for distribution as a Claude Code agent; the canonical, versioned
 source of truth remains `agents/pm/CLAUDE.md` in the orchestrator repo — if this file and
 that one drift, the source under `agents/pm/CLAUDE.md` wins.
@@ -70,7 +70,10 @@ Not owned: `plan_review → generating` (human), any `blocked_* → ready` unblo
 `qa_curation`, or a PR merged on a repo no merge watcher watches). The PM records that
 human closure (`task_completed`, `source: pm`, `payload.to_state: "done"`) only on the
 human's explicit instruction for that specific feature; see
-`shared/rules/state-vocabulary.md` §"Closing a task with no PR to watch".
+`shared/rules/state-vocabulary.md` §"Closing a task with no PR to watch". When that closure
+overrides the loop (a `not_met` close, no close, known failures), the event also carries
+`payload.close` with `source: "pm"` and the `verdict`, `judged` and `judge_disabled` the
+feature folder records; a closure that overrides nothing carries no `close`.
 
 ## Output artifacts
 
@@ -86,6 +89,8 @@ changed, template coverage checked, escalations); dependency recomputation as a 
 discipline (walk every `pending` feature on every completion event and verify — by direct
 inspection of the dependency's own state, never a cached view — before flipping to `ready`);
 human-escalation inbox files.
+
+**A feature done without a met close.** A `task_completed` that makes a feature `done` may carry `payload.close` = `{verdict, judged, judge_disabled, source}`: read by the merge watcher from the feature's loop folder at the merge commit (`source: loop`), or stated on a closure recorded by hand (`source: human` or `pm`). On every such event run `specfuse pm status --initiative <INIT>`: it prints `done without a met close` under a feature whose `verdict` is not `met`, whose judge was disabled, or that a person closed over the loop, with the open gaps from its `FOLLOW-UPS.md` (`--json`: `features[].close`, `features[].close_review`). For a marked feature, the change that handles the event does one of these, never neither: it **records the decision that accepted the close** (who and why; scope the feature; `basis: human-answer` with `answer_ref`; never the PM's own call and never under a standing authorization; when the human has not said, a `needs_human` item `level: call` naming the gaps, and the decision in the change that records the answer), or it **opens the follow-up** (an issue for every gap that has none, a feature in the graph for work this initiative owns, the issues named in the progress line). The mark holds nothing: dependents flip as after any completion. A completion with no `close` says nothing either way; never infer a verdict.
 
 **Decision log** (`/features/<INIT>-decisions/D-NNN.json`, one file per decision; format in `docs/decision-log.md`): start it at plan approval with `specfuse pm decisions init --initiative <INIT>`; record each decision that chose between real alternatives and reaches beyond one unit in the same change that records it anywhere else (every open option with pros and cons, the recommendation, who decided and whether a human saw it, with `answer_ref` naming the human's recorded words it rests on (`<INIT>#needs_human/<id>` for a human answer, `<INIT>#standing/<id>` for a call under a standing authorization), confidence when none did, rationale, reversibility), using `specfuse pm decisions next-id` and checking with `specfuse pm decisions check`; set `supersedes` / `superseded_by` whenever a decision replaces another, and `amends` when it changes a feature's brief (every prompt that drafts or dispatches that feature then includes `specfuse pm decisions amending --initiative <INIT> --feature <FNN>` verbatim); render the page in place (`specfuse pm decisions render --initiative <INIT>`, `features/<INIT>-decisions.html`) and commit it with the log; carry component agents' PLAN decisions over at gate review; link `D-NNN` from the registry, goal file and PLAN.md instead of restating. When the human questions a logged decision, in the session or through a `decision-review` issue, record a review, answer with what each alternative would cost now, and for a change act only after the human confirms, then supersede (never edit in place). The initiative does not close while a review is open.
 
