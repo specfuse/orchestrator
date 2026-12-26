@@ -327,6 +327,15 @@ def test_an_edited_page_alone_is_checked(repo):
     assert counts["decision_logs"] == 1 and [p for p, _l, _m in errors] == [PAGE]
 
 
+def test_a_page_of_the_older_single_file_log_is_not_checked(repo):
+    """A repo still on `features/<INIT>-decisions.json` renders its page with its own tool:
+    editing that page must not fail the check."""
+    _commit(repo, {"features/INIT-2026-0001-decisions.json": "[]\n",
+                   PAGE: "<html>hand-rendered</html>\n"}, "older log and its page")
+    errors, _w, _c = validate_changes.check(repo, "main")
+    assert errors == []
+
+
 def test_decision_logs_are_read_at_head(repo):
     _commit(repo, {f"{LOG}/D-001.json": _decision(chosen="nope")}, "bad")
     (repo / LOG / "D-001.json").write_text(_decision())  # fixed, but not committed

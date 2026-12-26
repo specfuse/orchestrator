@@ -304,7 +304,9 @@ def check_page(state_root: Path, initiative: str, review: str | None = None, *,
     """None when the committed page matches a fresh render, else what is wrong with it.
 
     The page is required once the log holds a decision file; a log without one needs no page,
-    but a page that exists must still match."""
+    but a page that exists must still match. A page with no `features/<INIT>-decisions/` folder
+    beside it belongs to the single-file log that predates this format (a
+    `features/<INIT>-decisions.json` and its own renderer): it is not checked."""
     page = page or page_path(state_root, initiative)
     try:
         rel = page.relative_to(state_root).as_posix()
@@ -315,7 +317,7 @@ def check_page(state_root: Path, initiative: str, review: str | None = None, *,
     if not page.is_file():
         return f"{rel} is missing: the log has decisions; {fix}" if has_decisions(folder) else None
     if not folder.is_dir():
-        return f"{rel} has no decision log features/{initiative}-decisions/ to render it from"
+        return None
     fresh = render(state_root, initiative, review, origin_from=origin_from)
     if page.read_text(encoding="utf-8") != fresh:
         return f"{rel} is stale: it differs from a fresh render of the log; {fix}"
