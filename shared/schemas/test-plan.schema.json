@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://specfuse.dev/orchestrator/schemas/test-plan.schema.json",
   "title": "Test plan (stub)",
-  "$comment": "Provenance: authored 2026-04-23 in WU 3.2 as the stub contract for QA-authored test plans. Stub scope: test_id / covers / commands / expected per test. Phase 4 (specs-agent-driven plans, Arazzo-backed) and Phase 5 (generator-emitted skeletons) extend this schema additively — see agents/qa/skills/qa-authoring/SKILL.md §Deferred integration. The schema validates the YAML frontmatter block of /product/test-plans/FEAT-YYYY-NNNN.md; the prose body below the frontmatter is human-authored and not schema-governed. Reframe migration (docs/naming-convention.md, additive): feature_correlation_id pattern widened from ^FEAT-\\d{4}-\\d{4}$ to ^(FEAT|INIT)-\\d{4}-\\d{4}(/F\\d{2})?$ so a plan may cover an initiative (INIT-YYYY-NNNN) or a dispatched feature (INIT-YYYY-NNNN/FNN) alongside the legacy FEAT-YYYY-NNNN form; existing plans validate unchanged. FEAT-2026-0003/T01 (additive): per-test optional `tier` and `components` added; existing plans without these fields validate unchanged.",
+  "$comment": "Provenance: authored 2026-04-23 in WU 3.2 as the stub contract for QA-authored test plans. Stub scope: test_id / covers / commands / expected per test. Phase 4 (specs-agent-driven plans, Arazzo-backed) and Phase 5 (generator-emitted skeletons) extend this schema additively — see agents/qa/skills/qa-authoring/SKILL.md §Deferred integration. The schema validates the YAML frontmatter block of /product/test-plans/FEAT-YYYY-NNNN.md; the prose body below the frontmatter is human-authored and not schema-governed. Reframe migration (docs/naming-convention.md, additive): feature_correlation_id pattern widened from ^FEAT-\\d{4}-\\d{4}$ to ^(FEAT|INIT)-\\d{4}-\\d{4}(/F\\d{2})?$ so a plan may cover an initiative (INIT-YYYY-NNNN) or a dispatched feature (INIT-YYYY-NNNN/FNN) alongside the legacy FEAT-YYYY-NNNN form; existing plans validate unchanged. FEAT-2026-0003/T01 (additive): per-test optional `tier` and `components` added; existing plans without these fields validate unchanged. #227 (additive): optional top-level `fixtures` and per-test optional `preconditions` and `steps` added; a step declares the request it makes and the status and response-body paths it asserts, which `specfuse qa plan check` checks against the OpenAPI spec. `commands` and `expected` are unchanged and still required; existing plans validate unchanged.",
   "description": "Machine-readable shape of a test plan authored by the QA agent (qa-authoring skill). One plan per feature; one entry in `tests` per behavior the plan covers. The full plan file is the .md at /product/test-plans/<plan-file>.md, whose YAML frontmatter validates against this schema; <plan-file> is feature_correlation_id with every '/' replaced by '-' (INIT-2026-0001/F02 -> INIT-2026-0001-F02.md, INIT-2026-0001 -> INIT-2026-0001.md, FEAT-2026-0001 -> FEAT-2026-0001.md).",
   "type": "object",
   "additionalProperties": false,
@@ -74,6 +74,153 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "preconditions": {
+            "type": "array",
+            "description": "Optional names of what must be in place before this test runs (#227). Each is the `id` of a plan-level fixture, or the `id` of a step that runs earlier in the plan. `specfuse qa plan check` fails a name that is neither.",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "minLength": 1
+            }
+          },
+          "steps": {
+            "type": "array",
+            "description": "Optional structured form of what `commands` do and `expected` asserts, one entry per request (#227). `specfuse qa plan check` checks each step against the OpenAPI spec; a test without `steps`, and a step without `request`, is reported as not checked. `commands` remain what qa-execution runs: a step must describe the same request its command makes.",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9-]*$",
+                  "minLength": 1,
+                  "description": "Optional kebab-case name, unique among the plan's fixture and step ids. A later test or step may name it in `preconditions`; findings name the step by it."
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "What the step does. A step with only a description is prose and is not checked."
+                },
+                "preconditions": {
+                  "type": "array",
+                  "description": "Optional names of what must be in place before this step runs (#227). Each is the `id` of a plan-level fixture, or the `id` of a step that runs earlier in the plan. `specfuse qa plan check` fails a name that is neither.",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]*$",
+                    "minLength": 1
+                  }
+                },
+                "request": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "method",
+                    "path"
+                  ],
+                  "description": "The HTTP request the step makes.",
+                  "properties": {
+                    "method": {
+                      "type": "string",
+                      "description": "The HTTP method, upper or lower case.",
+                "enum": ["GET", "PUT", "POST", "DELETE", "OPTIONS", "HEAD", "PATCH", "TRACE", "get", "put", "post", "delete", "options", "head", "patch", "trace"]
+                    },
+                    "path": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The route, as the spec templates it (`/widgets/{id}`) or with values (`/widgets/42`). A query string, a scheme and host, and the spec's server base path are ignored when matching."
+                    }
+                  }
+                },
+                "expect": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "status"
+                  ],
+                  "description": "What the step asserts about the response.",
+                  "properties": {
+                    "status": {
+                      "description": "The status code asserted, or a list when several are acceptable.",
+                      "oneOf": [
+                        {
+                          "oneOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 100,
+                              "maximum": 599
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^[1-5][0-9][0-9]$"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "array",
+                          "minItems": 1,
+                          "items": {
+                            "oneOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 100,
+                                "maximum": 599
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^[1-5][0-9][0-9]$"
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    "body": {
+                      "type": "array",
+                      "description": "Paths the assertion reads in the response body, each JSONPath (`$.data[0].id`), jq (`.data[0].id`) or JSON Pointer (`#/data/0/id`), optionally followed by a comparison with a literal (`$.meta.total == 60`). Each must resolve in the operation's response schema for every asserted status.",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "fixtures": {
+      "type": "array",
+      "description": "Optional state the plan's tests rely on, set up before they run: seed data, a token, a feature flag (#227). A test or step names one in `preconditions` by its `id`.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "minLength": 1,
+            "description": "Kebab-case name, unique among the plan's fixture and step ids."
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "description": "What the fixture provides."
+          },
+          "commands": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Optional shell commands that set the fixture up."
           }
         }
       }

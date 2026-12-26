@@ -1,0 +1,52 @@
+# The API the worked example in agents/qa/skills/qa-authoring/SKILL.md plans against;
+# shared/schemas/examples/test-plan.json must check clean against it (#227).
+openapi: 3.0.3
+info:
+  title: api-sample
+  version: "1"
+paths:
+  /widgets/export:
+    get:
+      operationId: exportWidgets
+      parameters:
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: The first page of widgets.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Widget"
+        "400":
+          description: page_size over the limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+components:
+  schemas:
+    Widget:
+      type: object
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string

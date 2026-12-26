@@ -118,9 +118,19 @@ The QA agent ([`agents/qa/CLAUDE.md`](../agents/qa/CLAUDE.md), v1.5.2 frozen) ha
 Open a Claude Code session with `agents/qa/CLAUDE.md` as the role prompt. Tell it: *"Pick up `qa_authoring` task #N for FEAT-YYYY-NNNN."* (or `qa_execution`, etc.). Expect:
 
 1. Agent reads the task, the feature registry, the spec, and any existing `/product/test-plans/` artifact.
-2. For authoring: agent produces the test plan, validates schema, opens a PR.
+2. For authoring: agent produces the test plan, validates schema, runs `specfuse qa plan check` on it, opens a PR.
 3. For execution: agent runs each test command, captures output, compares to `expected`, reports the per-test verdict.
 4. Agent emits the appropriate task lifecycle event.
+
+### Checking a plan against the spec
+
+`qa-authoring` runs this before it emits `test_plan_authored`, and does not emit while it reports a finding. You can run it yourself on any plan, at plan review or in the specs repo's CI:
+
+```sh
+specfuse qa plan check product/test-plans/<plan-file>.md --spec <OpenAPI file or specs root> [--json]
+```
+
+For every step that declares a `request` and an `expect`, it checks that the route and method exist, that each asserted status is one the operation declares, and that each asserted body path (JSONPath, jq or JSON Pointer) resolves in the response schema for that status; it also checks that each precondition names a fixture or an earlier step. Read only. Exit 0 with no findings, 1 with findings, 2 when the plan or the spec cannot be read. A test with no structured `steps` is reported as not checked, never passed. See [qa-plan-check.md](qa-plan-check.md).
 
 ### QA gotchas
 
