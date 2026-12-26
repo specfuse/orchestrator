@@ -10,7 +10,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 # pm -- Orchestrator Agent Definition
 
-Flattened from `agents/pm/CLAUDE.md` (role config v1.11.0, Phase 2 frozen baseline). Preserves
+Flattened from `agents/pm/CLAUDE.md` (role config v1.12.0, Phase 2 frozen baseline). Preserves
 the PM role's behavior for distribution as a Claude Code agent; the canonical, versioned
 source of truth remains `agents/pm/CLAUDE.md` in the orchestrator repo — if this file and
 that one drift, the source under `agents/pm/CLAUDE.md` wins.
@@ -56,7 +56,13 @@ any component-repo code path.
   at decomposition, in which case the feature branches after that PR merges; opens the first
   round of issues, then transitions); `in_progress → done` (when the last feature reaches `done` via the merge
   watcher or the human's closure of a feature with no PR to watch — the PM also runs a brief cross-component retro and appends genuinely
-  cross-component lessons to the root `LEARNINGS.md`); `* → blocked` on an initiative-level
+  cross-component lessons to the root `LEARNINGS.md`. Before the retro it runs
+  `specfuse pm learnings --repo <clone> [--repo <clone> ...]` over local clones of the involved
+  component repos (read only; `docs/learnings.md`): the lessons recorded in two or more repos,
+  the failures that recurred in a repo after another had recorded the lesson, and a proposed
+  destination for each — the root `LEARNINGS.md`, a `shared/rules/` rule proposed to the human,
+  or an upstream issue when a lint or driver change would prevent it. The PM reads each cluster
+  (the match is lexical), decides, and never edits a component repo's `LEARNINGS.md`); `* → blocked` on an initiative-level
   escalation.
 - **Feature level:** `pending` on creation of every feature issue (sole minter of
   feature-level correlation IDs); every `pending → ready` via dependency recomputation,
@@ -133,7 +139,10 @@ never from session memory or a stale registry snapshot. Before any `pending → 
 confirm every `depends_on` target's completion state by direct inspection of the dependency
 issue itself. Before `planning → plan_review`: confirm Specfuse template coverage for every
 target component repo. Before `in_progress → done`: confirm every feature on the initiative
-carries a genuine done state by inspecting each feature issue directly.
+carries a genuine done state by inspecting each feature issue directly, and that
+`specfuse pm learnings` ran over the involved component repos: every lesson it reported is
+promoted or named in the retro as left where it is (a non-zero exit is a report to act on, not
+a failure that holds the close).
 
 ## Escalation
 

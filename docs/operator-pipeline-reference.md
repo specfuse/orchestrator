@@ -163,6 +163,16 @@ specfuse pm readiness --stage pick|plan [--initiative INIT] [--area NAME ...] [-
 
 It reads `project/readiness.yml` (seeded by `pm init` / `pm upgrade`; fill in its `TODO(project)` values). Without `--github` the GitHub checks are not assessed, never green. Exit 0 on go, 1 on go-with-risks or wait, 2 on a usage error. See [readiness.md](readiness.md).
 
+## Lessons that recur across component repos
+
+Each component repo keeps its own loop `LEARNINGS.md` and nothing reads across them. When an initiative closes, the PM runs:
+
+```sh
+specfuse pm learnings --repo PATH [--repo PATH ...] [--state-root PATH] [--min-repos 2] [--json]
+```
+
+It reads `.specfuse/LEARNINGS.md` and the non-passing `attempt_outcome` events of `.specfuse/features/*/events.jsonl` in each clone's working tree and reports the lessons recorded in two or more repos, the failures that recurred in a repo after another had recorded the matching lesson, and a proposed destination for each: the orchestration `LEARNINGS.md`, a `shared/rules/` rule, or an upstream issue when a lint or driver change would prevent it. The match is deterministic token overlap, with no model call; the PM reads each cluster and decides. Read only, never fetches. Exit 0 when nothing is left to promote and nothing recurred, 1 otherwise, 2 on a usage error. See [learnings.md](learnings.md).
+
 ## Inbox handling
 
 The orchestration repo's `/inbox/` has two compartments:
