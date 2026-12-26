@@ -3,7 +3,7 @@
   "$id": "decision.schema.json",
   "title": "Initiative decision",
   "description": "One decision taken while an initiative runs: the question, every viable option with its pros and cons, the one recommended and the one chosen, who chose it and on what basis, why, and how reversible it is. One file per decision: features/<INIT-ID>-decisions/D-NNN.json in the orchestration repo, next to the initiative's registry. The rules a single file cannot express (the id matches the file name, supersede links resolve both ways, an open review means status under-review) are checked by `specfuse pm decisions check`. Format, inclusion rule and process: docs/decision-log.md.",
-  "$comment": "Added 2026-12-20 for #164, from the INIT-2026-0036 pilot's decision-log.schema.json: one decision per file instead of one array per initiative; decided_by drops 'coordinator' (it was the PM during delivery) and gains an optional phase; recommended and reversible are required; confidence is required only when no human saw the question; reviews carry a channel; alternatives_recorded, source and status 'revised' are dropped.",
+  "$comment": "Added 2026-12-20 for #164, from the INIT-2026-0036 pilot's decision-log.schema.json: one decision per file instead of one array per initiative; decided_by drops 'coordinator' (it was the PM during delivery) and gains an optional phase; recommended and reversible are required; confidence is required only when no human saw the question; reviews carry a channel; alternatives_recorded, source and status 'revised' are dropped. Added 2026-12-26 for #208 (additive): optional amends, the features of the same initiative whose brief the decision changes; check verifies each is in the registry's feature_graph.",
   "type": "object",
   "required": [
     "id",
@@ -177,6 +177,16 @@
     "superseded_by": {
       "type": "string",
       "pattern": "^D-\\d{3,}$"
+    },
+    "amends": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^F\\d{2}$"
+      },
+      "description": "Features of this initiative whose brief this decision changes (F03). A drafting or dispatch prompt for such a feature includes the current decisions that amend it (`specfuse pm decisions amending`), because the brief text in the plan still says what was decided before. `specfuse pm decisions check` verifies each one is in the registry's feature_graph."
     },
     "reviews": {
       "type": "array",

@@ -35,7 +35,10 @@ status question, or trigger one of the PM role's owned transitions.
      blocked (name the unmet `depends_on` target and its actual state).
    - The dependency graph or a single feature's dependency chain.
    - Verification/coverage status for a plan under `plan_review`.
-   - The decisions taken on an initiative: `specfuse pm decisions render --initiative <INIT>` (prints the page's path), or the counts in `specfuse pm status`.
+   - The decisions taken on an initiative: the committed page `features/<INIT>-decisions.html`
+     (`specfuse pm decisions render --initiative <INIT>` re-renders it in place), or the counts
+     in `specfuse pm status`. The decisions that changed a feature's brief:
+     `specfuse pm decisions amending --initiative <INIT> --feature <FNN>`.
    Resolve every factual claim about target-repo or feature state by inspecting
    the feature issue / registry entry itself at answer time -- the initiative
    registry is not ground truth for target-repo state.
@@ -59,6 +62,9 @@ status question, or trigger one of the PM role's owned transitions.
      the human's closure of a feature with no PR to watch),
      run the brief cross-component retro, append genuinely cross-component
      lessons to root `LEARNINGS.md`, then `in_progress -> done`.
+   - **Record a status change**: `specfuse pm update` rewrites the registry's
+     `next_step`, appends the plan's progress line, adds decisions and re-renders their
+     page, validates it all, and commits once (`docs/pm-update.md`).
    - Emit an event-log entry for every transition and lifecycle milestone this
      role owns.
 

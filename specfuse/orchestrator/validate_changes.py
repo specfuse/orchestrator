@@ -4,7 +4,7 @@
     python -m specfuse.orchestrator.validate_changes --base REF [--head REF] [--repo DIR]
 
 Compares `--head` (default `HEAD`) with its merge base with `--base`, the way a pull
-request does, and checks two things:
+request does, and checks three things:
 
 - every line the change adds to an event log, `events/<ID>.jsonl`, against
   `event.schema.json` and the per-type payload schemas (`validate_event.validate_line`).
@@ -14,9 +14,14 @@ request does, and checks two things:
   `features/<ID>.md` with `<ID>` an initiative or feature ID, against
   `feature-frontmatter.schema.json` and the project's tracks and themes
   (`validate_frontmatter`). Companions such as `INIT-2026-0001-plan.md` are not
-  registries and are skipped, as `status.registries()` skips them.
+  registries and are skipped, as `status.registries()` skips them;
+- the decision log of every initiative whose log the change touches,
+  `features/<INIT>-decisions/` or its page `features/<INIT>-decisions.html` (#210):
+  `specfuse pm decisions check` on the whole log, and the committed page against a fresh
+  render (`specfuse pm decisions render --check`), so an invalid decision or a stale page
+  fails the pull request. Logs the change does not touch are not read.
 
-Event lines and registry content are read from git at `--head`; the declared tracks and
+Event lines, registry content and touched decision logs are read from git at `--head`; the declared tracks and
 themes (`project/tracks.yml`, `project/themes.yml`) from the working tree. The orchestration
 repo's `specfuse-validate` workflow (`shared/ci/orchestration/`) runs this on every pull
 request with `--base HEAD^1` on GitHub's merge commit.
@@ -34,15 +39,17 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
-from specfuse.orchestrator import validate_event, validate_frontmatter
+from specfuse.orchestrator import decisions, validate_event, validate_frontmatter
 from specfuse.orchestrator.ids import ROOT_ID
 
 _PROG = "specfuse pm validate-changes"
 
 EVENT_LOG = re.compile(r"events/[^/]+\.jsonl")
 REGISTRY = re.compile(rf"features/{ROOT_ID}\.md")
+DECISION_PATH = re.compile(r"features/(INIT-\d{4}-\d{4})-decisions(?:/.+|\.html)")
 
 _HUNK = re.compile(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
@@ -106,6 +113,44 @@ def changed_registries(repo: Path, base: str, head: str) -> list[str]:
     return [p for p in names.splitlines() if REGISTRY.fullmatch(p)]
 
 
+def changed_decision_logs(repo: Path, base: str, head: str) -> list[str]:
+    """Initiatives whose decision log or page `head` adds, modifies or deletes since its merge
+    base with `base`."""
+    names = _git(repo, "diff", "--name-only", "--relative", "--no-renames", "--no-ext-diff",
+                 f"{base}...{head}", "--", "features")
+    return sorted({m.group(1) for p in names.splitlines() if (m := DECISION_PATH.fullmatch(p))})
+
+
+def _materialize_log(repo: Path, head: str, initiative: str, dest: Path) -> None:
+    """Write the initiative's registry, decision files and page as they are at `head` under
+    `dest`, laid out like a state root."""
+    listed = _git(repo, "ls-tree", "-r", "--name-only", head, "--", f"features/{initiative}.md",
+                  f"features/{initiative}-decisions.html", f"features/{initiative}-decisions/")
+    (dest / "features").mkdir(parents=True, exist_ok=True)
+    for rel in filter(None, listed.splitlines()):
+        result = subprocess.run(["git", "-C", str(repo), "show", f"{head}:./{rel}"], capture_output=True)
+        if result.returncode != 0:
+            raise GitError(f"git show {head}:./{rel}: {result.stderr.decode(errors='replace').strip()}")
+        (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+        (dest / rel).write_bytes(result.stdout)
+
+
+def decision_log_errors(repo: Path, head: str, initiatives: list[str]) -> list[tuple[str, int, str]]:
+    """`decisions check` and `render --check` for each initiative's log as it is at `head`."""
+    errors: list[tuple[str, int, str]] = []
+    review = decisions.review_repo(repo)
+    with tempfile.TemporaryDirectory(prefix="specfuse-decisions-") as tmp:
+        for initiative in initiatives:
+            root = Path(tmp) / initiative
+            _materialize_log(repo, head, initiative, root)
+            _, findings = decisions.check(root, initiative)
+            errors += [(f["file"], 0, f"{f['file']}: {f['message']}") for f in findings]
+            problem = decisions.check_page(root, initiative, review, origin_from=repo)
+            if problem:
+                errors.append((f"features/{initiative}-decisions.html", 0, problem))
+    return errors
+
+
 def check(repo: Path, base: str, head: str = "HEAD") -> tuple[list[tuple[str, int, str]], list[str], dict]:
     """(errors as (path, line, message), warnings, counts) for the change `base...head`.
 
@@ -115,6 +160,7 @@ def check(repo: Path, base: str, head: str = "HEAD") -> tuple[list[tuple[str, in
     warnings: list[str] = []
     events = added_event_lines(repo, base, head)
     registries = changed_registries(repo, base, head)
+    logs = changed_decision_logs(repo, base, head)
 
     checked_lines = 0
     if events:
@@ -142,7 +188,11 @@ def check(repo: Path, base: str, head: str = "HEAD") -> tuple[list[tuple[str, in
             errors += [(path, 0, m) for m in member_errors]
             warnings += member_warnings + validate_frontmatter.needs_human_findings(frontmatter, path)
 
-    counts = {"event_lines": checked_lines, "event_logs": len(events), "registries": len(registries)}
+    if logs:
+        errors += decision_log_errors(repo, head, logs)
+
+    counts = {"event_lines": checked_lines, "event_logs": len(events), "registries": len(registries),
+              "decision_logs": len(logs)}
     return errors, warnings, counts
 
 
@@ -155,9 +205,10 @@ def _annotation(level: str, path: str, line: int, message: str) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog=_PROG,
-        description="Validate the event lines a change appends to events/*.jsonl and the "
-                    "frontmatter of the registry files it adds or modifies. Lines already "
-                    "on the base are not checked.",
+        description="Validate the event lines a change appends to events/*.jsonl, the "
+                    "frontmatter of the registry files it adds or modifies, and the decision "
+                    "logs it touches (each log checked, its committed page compared with a "
+                    "fresh render). Lines already on the base are not checked.",
     )
     parser.add_argument("--base", required=True,
                         help="the branch or commit the change is compared with (its merge base)")
@@ -181,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
             print(_annotation("error", path, line, message))
 
     summary = (f"{counts['event_lines']} added event line(s) in {counts['event_logs']} log(s), "
-               f"{counts['registries']} registry file(s)")
+               f"{counts['registries']} registry file(s), {counts['decision_logs']} decision log(s)")
     if errors:
         sys.stderr.write(f"\n{len(errors)} validation error(s) across {summary}.\n")
         return 1

@@ -233,6 +233,7 @@ def initiative_view(path: Path, state_root: Path, repos_root: Path, *,
     state = fm.get("state")
     if live is None:
         live = _github_labels(fm, path) if github else {}
+    amended = decisions.amendments(state_root, init_id)
     features = []
     for entry in fm.get("feature_graph") or fm.get("task_graph") or []:
         fid = entry["id"]
@@ -253,6 +254,7 @@ def initiative_view(path: Path, state_root: Path, repos_root: Path, *,
             "label": label,
             "location": locate.feature_location(events, repos_root, entry.get("assigned_repo", ""),
                                                 init_id, fid),
+            "amended_by": amended.get(fid, []),
         })
     return {
         "id": init_id,
@@ -365,7 +367,8 @@ def render_text(status: dict) -> str:
             deps = ",".join(f["depends_on"]) or "-"
             loc = f["location"]
             where = f"  @ {loc['worktree']}" + ("" if loc["exists"] else " (gone)") if loc else ""
-            lines.append(f"  {f['id']} {f['type'] or '?':16} {label:20} deps={deps:10}{where}")
+            amended = f"  brief amended by {', '.join(f['amended_by'])}" if f.get("amended_by") else ""
+            lines.append(f"  {f['id']} {f['type'] or '?':16} {label:20} deps={deps:10}{where}{amended}")
         dec = init.get("decisions")
         if dec:
             extra = "".join(f", {n} {what}" for n, what in ((dec["under_review"], "under review"),

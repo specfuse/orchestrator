@@ -308,7 +308,7 @@ def test_review_repo_is_none_without_git(root):
     assert decisions.review_repo(root) is None
 
 
-def test_cli_render_writes_where_asked_and_nothing_in_the_state_repo(root, tmp_path_factory, capsys):
+def test_cli_render_writes_where_asked_and_nothing_else_in_the_state_repo(root, tmp_path_factory, capsys):
     _write(root, _decision())
     before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
     out = tmp_path_factory.mktemp("out") / "page.html"
@@ -319,13 +319,78 @@ def test_cli_render_writes_where_asked_and_nothing_in_the_state_repo(root, tmp_p
     assert {p: p.read_bytes() for p in root.rglob("*") if p.is_file()} == before
 
 
-def test_cli_render_to_stdout_and_default_temp_file(root, tmp_path, capsys, monkeypatch):
+def test_cli_render_to_stdout_and_by_default_next_to_the_log(root, capsys):
     _write(root, _decision())
     assert decisions.main(["render", "--initiative", INIT, "--state-root", str(root), "--out", "-"]) == 0
-    assert capsys.readouterr().out.startswith("<!DOCTYPE html>")
-    monkeypatch.setattr(decisions.tempfile, "gettempdir", lambda: str(tmp_path))
+    page = capsys.readouterr().out
+    assert page.startswith("<!DOCTYPE html>")
     assert decisions.main(["render", "--initiative", INIT, "--state-root", str(root)]) == 0
-    assert (tmp_path / "specfuse-decisions" / f"{INIT}.html").is_file()
+    target = root / "features" / f"{INIT}-decisions.html"
+    assert capsys.readouterr().out.strip() == str(target)
+    assert target.read_text() == page
+
+
+def test_render_is_deterministic(root, monkeypatch):
+    import datetime as dt
+    import time
+
+    _write(root, _decision("D-001"))
+    _write(root, _decision("D-002", basis="human-answer", decided_by="human"))
+    first = decisions.render(root, INIT, "example-org/orchestration")
+    monkeypatch.setattr(time, "time", lambda: 0.0)
+
+    class Later(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return dt.datetime(2031, 1, 1, tzinfo=tz)
+
+    monkeypatch.setattr(dt, "datetime", Later)
+    assert decisions.render(root, INIT, "example-org/orchestration") == first
+    assert str(root) not in first
+
+
+def test_render_check_passes_on_a_current_page_and_writes_nothing(root, capsys):
+    _write(root, _decision())
+    assert decisions.main(["render", "--initiative", INIT, "--state-root", str(root),
+                           "--review-repo", "example-org/orchestration"]) == 0
+    before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    assert decisions.main(["render", "--check", "--initiative", INIT, "--state-root", str(root),
+                           "--review-repo", "example-org/orchestration"]) == 0
+    assert {p: p.read_bytes() for p in root.rglob("*") if p.is_file()} == before
+
+
+def test_render_check_fails_on_a_stale_page(root, capsys):
+    _write(root, _decision())
+    assert decisions.main(["render", "--initiative", INIT, "--state-root", str(root)]) == 0
+    _write(root, _decision("D-002"))
+    capsys.readouterr()
+    assert decisions.main(["render", "--check", "--initiative", INIT, "--state-root", str(root)]) == 1
+    err = capsys.readouterr().err
+    assert f"features/{INIT}-decisions.html is stale" in err
+    assert f"specfuse pm decisions render --initiative {INIT}" in err
+
+
+def test_render_check_fails_on_a_missing_page_only_when_there_are_decisions(root, capsys):
+    assert decisions.main(["render", "--check", "--initiative", INIT, "--state-root", str(root)]) == 0
+    _write(root, _decision())
+    assert decisions.main(["render", "--check", "--initiative", INIT, "--state-root", str(root)]) == 1
+    assert f"features/{INIT}-decisions.html is missing" in capsys.readouterr().err
+
+
+def test_render_check_cannot_read_stdout(root):
+    _write(root, _decision())
+    assert decisions.main(["render", "--check", "--out", "-", "--initiative", INIT,
+                           "--state-root", str(root)]) == 2
+
+
+def test_the_page_is_not_a_log_or_a_registry(root):
+    from specfuse.orchestrator import status
+
+    _write(root, _decision())
+    decisions.main(["render", "--initiative", INIT, "--state-root", str(root)])
+    assert list(decisions.decision_dirs(root)) == [INIT]
+    assert [p.name for p in status.registries(root)] == [f"{INIT}.md"]
+    assert decisions.check(root) == (1, [])
 
 
 def test_cli_render_needs_a_log(root):
@@ -361,7 +426,7 @@ def test_page_renders_headless(root, tmp_path):
     _write(root, _decision("D-001", status="superseded", superseded_by="D-002", reviews=[review]))
     _write(root, _decision("D-002", supersedes="D-001", basis="human-answer", decided_by="human",
                            confidence=None, confidence_why=None, chosen="self", phase=None))
-    _write(root, _decision("D-003", confidence="low", reversible="one-way",
+    _write(root, _decision("D-003", confidence="low", reversible="one-way", amends=["F01"],
                            refs=["backend#7", "https://example.org/x", "docs/a.md"]))
     _write(root, _decision("D-004", chosen="nope"))
     page = tmp_path / "page.html"
@@ -491,3 +556,114 @@ def test_close_proceeds_without_open_reviews(root, finished, capsys, with_log):
     assert "under review" not in capsys.readouterr().out
     log = (root / "events" / f"{INIT}.jsonl").read_text()
     assert '"to_state": "done"' in log and '"all_features_done"' in log
+
+
+# --- amends (#208) --------------------------------------------------------------------------
+
+GRAPH_REGISTRY = """---
+correlation_id: INIT-2026-0040
+state: in_progress
+feature_graph:
+  - id: F01
+    type: implementation
+    depends_on: []
+    assigned_repo: acme/api
+  - id: F03
+    type: implementation
+    depends_on: [F01]
+    assigned_repo: acme/api
+---
+# Pilot
+"""
+
+
+@pytest.fixture
+def graph(root):
+    (root / "features" / f"{INIT}.md").write_text(GRAPH_REGISTRY)
+    return root
+
+
+def test_amends_is_optional_and_checked_against_the_feature_graph(graph):
+    _write(graph, _decision("D-001", amends=["F03"]))
+    _write(graph, _decision("D-002", amends=["F01", "F09"]))
+    msgs = _messages(graph)
+    assert msgs == [f"features/{INIT}-decisions/D-002.json: amends F09, which is not in the registry's feature_graph"]
+
+
+@pytest.mark.parametrize("amends", [["F3"], ["feature:F03#brief"], [], ["F03", "F03"], "F03"])
+def test_amends_shape(graph, amends):
+    _write(graph, _decision(amends=amends))
+    assert any("amends" in m for m in _messages(graph))
+
+
+def test_amends_is_not_checked_when_the_registry_has_no_feature_graph(root):
+    _write(root, _decision(amends=["F07"]))
+    assert _messages(root) == []
+
+
+def test_amending_lists_current_decisions_oldest_first(graph):
+    _write(graph, _decision("D-012", date="2026-12-26", amends=["F03"], status="superseded",
+                            superseded_by="D-013"))
+    _write(graph, _decision("D-013", date="2026-12-26", amends=["F03"], supersedes="D-012",
+                            topic="No regen in F03"))
+    _write(graph, _decision("D-011", date="2026-12-25", amends=["F01", "F03"]))
+    _write(graph, _decision("D-014", date="2026-12-27", amends=["F01"]))
+    _write(graph, _decision("D-015", amends=["F03"], chosen="nope"))  # fails the check
+    assert [d["id"] for d in decisions.amending(graph, INIT, "F03")] == ["D-011", "D-013"]
+    assert decisions.amendments(graph, INIT) == {"F01": ["D-011", "D-014"], "F03": ["D-011", "D-013"]}
+
+
+def test_cli_amending_text_and_json(graph, capsys):
+    _write(graph, _decision("D-001", amends=["F03"], status="superseded", superseded_by="D-002"))
+    _write(graph, _decision("D-002", amends=["F03"], supersedes="D-001", chosen="self",
+                            basis="human-answer", decided_by="human"))
+    assert cli.main(["decisions", "amending", "--initiative", INIT, "--feature", "F03",
+                     "--state-root", str(graph)]) == 0
+    out = capsys.readouterr().out
+    chosen = next(o["summary"] for o in EXAMPLE["options"] if o["key"] == "self")
+    assert out.startswith(f"Decisions that amend F03's brief ({INIT})")
+    assert f"D-002 ({EXAMPLE['date']}): {EXAMPLE['topic']}" in out
+    assert f"  Question: {EXAMPLE['question']}" in out
+    assert f"  Chosen: {chosen} (self)" in out
+    assert f"  Rationale: {EXAMPLE['rationale']}" in out and "  Replaces: D-001" in out
+    assert "D-001 (" not in out
+    assert decisions.main(["amending", "--initiative", INIT, "--feature", "F03", "--json",
+                           "--state-root", str(graph)]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert [d["id"] for d in data["decisions"]] == ["D-002"]
+    assert data["decisions"][0]["chosen_summary"] == chosen
+    assert data["decisions"][0]["file"] == f"features/{INIT}-decisions/D-002.json"
+
+
+def test_cli_amending_with_nothing_to_say(graph, capsys):
+    assert decisions.main(["amending", "--initiative", INIT, "--feature", "F01",
+                           "--state-root", str(graph)]) == 0
+    assert capsys.readouterr().out == f"No current decision amends F01's brief ({INIT}).\n"
+    import shutil
+
+    shutil.rmtree(graph / "features" / f"{INIT}-decisions")
+    assert decisions.main(["amending", "--initiative", INIT, "--feature", "F01",
+                           "--state-root", str(graph)]) == 0
+
+
+@pytest.mark.parametrize("feature, initiative", [("F09", INIT), ("3", INIT), ("F01", "INIT-2026-0041")])
+def test_cli_amending_usage_errors(graph, feature, initiative):
+    assert decisions.main(["amending", "--initiative", initiative, "--feature", feature,
+                           "--state-root", str(graph)]) == 2
+
+
+def test_the_page_shows_amends(graph):
+    _write(graph, _decision("D-001", amends=["F03"]))
+    page = decisions.render(graph, INIT, None)
+    assert _page_data(page)["decisions"][0]["amends"] == ["F03"]
+    assert "<div>Amends</div>" in page
+
+
+def test_the_qa_dispatch_prompt_carries_the_amending_decisions(graph):
+    from specfuse.orchestrator import qa_dispatcher
+
+    _write(graph, _decision("D-001", amends=["F03"]))
+    note = qa_dispatcher.amending_note(graph, f"{INIT}/F03")
+    assert note.startswith("\n\nDecisions that amend F03's brief") and "D-001" in note
+    assert qa_dispatcher.amending_note(graph, f"{INIT}/F01") == ""
+    assert qa_dispatcher.amending_note(graph, "FEAT-2026-0001/T01") == ""

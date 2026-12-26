@@ -1,12 +1,14 @@
 # Copyright 2026 Specfuse Contributors
 # Licensed under the Apache License, Version 2.0. See LICENSE.
-"""The decision log page: one self-contained HTML file, rendered on demand (#164).
+"""The decision log page: one self-contained HTML file, committed next to the log (#164, #210).
 
 Adapted from the INIT-2026-0036 pilot's renderer. The data is embedded, so the page opens
 offline; nothing is fetched. Default order puts the decisions no human saw first, least
 confident first, because the human took the agent's recommendation in almost every case they
 answered themselves. "Ask about this" copies a request for the PM session, or opens a
 prefilled `decision-review` issue in the orchestration repo when its GitHub slug is known.
+A decision's `amends` shows as a badge and an "Amends" row (#208). The output depends only on
+its arguments, so `specfuse pm decisions render --check` can compare it byte for byte.
 """
 from __future__ import annotations
 
@@ -98,7 +100,7 @@ function refUrl(r) {
 const ref = (r) => { const u = refUrl(r); return u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(r)}</a>` : `<code>${esc(r)}</code>`; };
 const feat = (scope) => (scope.match(/^F\d+/) || ["initiative"])[0];
 const F = { conf:new Set(), who:new Set(), scope:"", status:"live", q:"", sort:"agent" };
-const scopes = [...new Set(LOG.decisions.map((d) => feat(d.scope)))].sort();
+const scopes = [...new Set(LOG.decisions.flatMap((d) => [feat(d.scope), ...(d.amends || [])]))].sort();
 const live = () => LOG.decisions.filter((d) => d.status !== "superseded");
 
 function bar() {
@@ -127,7 +129,7 @@ function bar() {
 function visible() {
   const ds = LOG.decisions.filter((d) =>
     (!F.conf.size || F.conf.has(conf(d))) && (!F.who.size || F.who.has(d.decided_by)) &&
-    (!F.scope || feat(d.scope) === F.scope) &&
+    (!F.scope || feat(d.scope) === F.scope || (d.amends || []).includes(F.scope)) &&
     (F.status === "all" || (F.status === "review" ? (d.status === "under-review" || local.asked[d.id]) : d.status !== "superseded")) &&
     (!F.q || JSON.stringify(d).toLowerCase().includes(F.q)));
   const date = (a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id);
@@ -150,6 +152,7 @@ function card(d) {
   return `<section class="d ${c} ${d.status}${open ? " open" : ""}" id="${d.id}">
   <div class="dh" data-id="${d.id}"><span class="id">${d.id}</span><span class="t">${md(d.topic)}</span>
     ${d.status !== "active" ? `<span class="badge b-st">${esc(d.status)}</span>` : ""}${asked ? `<span class="pending">asked ${esc(asked)}</span>` : ""}
+    ${(d.amends || []).length ? `<span class="badge b-st">amends ${d.amends.map(esc).join(", ")}</span>` : ""}
     ${d.reversible !== "easy" ? `<span class="badge b-rev">${esc(d.reversible)}</span>` : ""}
     <span class="badge b-${c}">${c === "you" ? "you decided" : c}</span><span class="meta">${esc(d.scope)} · ${esc(WHO[d.decided_by] || d.decided_by)} · ${esc(d.date)}</span></div>
   <div class="db">
@@ -163,6 +166,7 @@ function card(d) {
       <div>Reversible</div><div>${esc(d.reversible)}</div>
       ${d.phase ? `<div>Phase</div><div>${esc(d.phase)}</div>` : ""}
       ${(d.refs || []).length ? `<div>Links</div><div>${d.refs.map(ref).join(", ")}</div>` : ""}
+      ${(d.amends || []).length ? `<div>Amends</div><div>the brief of ${d.amends.map(esc).join(", ")}</div>` : ""}
       ${d.supersedes ? `<div>Replaces</div><div><a href="#${esc(d.supersedes)}">${esc(d.supersedes)}</a></div>` : ""}
       ${d.superseded_by ? `<div>Replaced by</div><div><a href="#${esc(d.superseded_by)}">${esc(d.superseded_by)}</a></div>` : ""}
     </div>

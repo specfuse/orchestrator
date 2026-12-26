@@ -145,7 +145,8 @@ def repo(tmp_path, monkeypatch):
     log.mkdir()
     example = json.loads((Path(__file__).resolve().parent.parent / "shared" / "schemas" / "examples"
                           / "decision.json").read_text())
-    (log / "D-001.json").write_text(json.dumps({**example, "id": "D-001", "confidence": "low"}))
+    (log / "D-001.json").write_text(json.dumps({**example, "id": "D-001", "confidence": "low",
+                                                "amends": ["F02"]}))
     (log / "D-002.json").write_text(json.dumps({**example, "id": "D-002", "basis": "human-answer",
                                                 "decided_by": "human"}))
     (log / "D-003.json").write_text(json.dumps({**example, "id": "D-003", "chosen": "nope"}))
@@ -355,3 +356,21 @@ def test_decision_counts(repo, capsys):
 def test_decision_counts_in_the_text_view(repo, capsys):
     _, out = _status(repo, capsys=capsys)
     assert "decisions: 2 current, 1 taken by agents (1 low confidence), 1 failing the check" in out
+
+
+# --------------------------------------------------------------------------- #
+# amended briefs (#208)
+# --------------------------------------------------------------------------- #
+
+def test_amended_briefs(repo, capsys):
+    log = repo / "features" / "INIT-2026-0036-decisions"
+    d4 = {**json.loads((log / "D-001.json").read_text()), "id": "D-004", "amends": ["F02"]}
+    (log / "D-004.json").write_text(json.dumps(d4))
+    (log / "D-005.json").write_text(json.dumps({**d4, "id": "D-005", "chosen": "nope"}))  # invalid
+    out = _json(repo, capsys, "--initiative", "INIT-2026-0036")
+    amended = {f["id"]: f["amended_by"] for f in out["initiatives"][0]["features"]}
+    assert amended == {"F01": [], "F02": ["D-001", "D-004"], "F03": []}
+    _, text = _status(repo, capsys=capsys)
+    f02 = next(line for line in text.splitlines() if line.strip().startswith("F02 "))
+    assert f02.endswith("brief amended by D-001, D-004")
+    assert "amended" not in next(line for line in text.splitlines() if line.strip().startswith("F01 "))

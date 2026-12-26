@@ -38,6 +38,19 @@ field may appear, and readers must ignore fields they do not know. Removing or r
 field, or changing its meaning or type, bumps `schema_version`. Fields marked
 *informational* describe the run, not the orchestrator's state, and may change format.
 
+## Downstream goal and status panels
+
+A coordinator that shows where an initiative stands (a goal file in a hub repo, a status
+panel, a dashboard) derives it from this command's output or from the registry it reads,
+and never keeps a hand-copied version: `next_step` (summary, owner, blocking on,
+`needs_human`), `state`, the features' labels and `amended_by`, and the decision counts all
+come from here. A copy kept by hand needs its own pull request on every status change and
+drifts from the registry; regenerate the panel from `specfuse pm status --json` instead (on
+a schedule, or in the PM's status change, `specfuse pm update`, see
+[`pm-update.md`](pm-update.md)). Where the two disagree, the registry wins. Link a decision
+by id (`D-014`) or to the committed page `features/INIT-YYYY-NNNN-decisions.html`; never
+restate it.
+
 ## Fields
 
 `[]` marks a list element. A value that may be `null` says so.
@@ -81,7 +94,8 @@ field, or changing its meaning or type, bumps `schema_version`. Fields marked
 | `initiatives[].features[].location.branch` | string | stable | The feature branch, `feat/INIT-YYYY-NNNN-FNN-<slug>`. |
 | `initiatives[].features[].location.source` | string | stable | `event` (`feature_dispatched`) or `git_worktree` (found in `git worktree list`). |
 | `initiatives[].features[].location.exists` | boolean | stable | Whether the worktree exists on this machine now. |
-| `initiatives[].decisions` | object or null | stable | The initiative's decision log in counts ([`decision-log.md`](decision-log.md)); null when it has none. Open the page with `specfuse pm decisions render`. |
+| `initiatives[].features[].amended_by` | list of strings | stable | Ids of the current decisions (valid, not superseded) whose `amends` names this feature, oldest first: the feature's brief in the plan no longer says all that was decided. Empty when none. Their text: `specfuse pm decisions amending --initiative ID --feature FNN` ([`decision-log.md`](decision-log.md)). |
+| `initiatives[].decisions` | object or null | stable | The initiative's decision log in counts ([`decision-log.md`](decision-log.md)); null when it has none. The page is committed next to the log, `features/INIT-YYYY-NNNN-decisions.html` (`specfuse pm decisions render`). |
 | `initiatives[].decisions.log` | string | stable | The log folder, relative to the state root (`features/INIT-YYYY-NNNN-decisions`). |
 | `initiatives[].decisions.total` | integer | stable | Decision files in the log, superseded and invalid ones included. |
 | `initiatives[].decisions.current` | integer | stable | Valid decisions not superseded. |

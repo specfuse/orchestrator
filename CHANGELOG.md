@@ -26,6 +26,20 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- `specfuse pm update`: one command for a PM status change. It rewrites the registry's `next_step` (summary, owner, owner repo, blocking on, `updated`) as text, leaving the rest of the frontmatter, its comments, `needs_human` and any other key untouched; appends a dated line to the plan's progress log (`## Progress log`, created when missing); copies decision files into the log and checks it; renders the decision page in place; validates the registry; and makes one commit, `chore(<INIT>): <summary>`. Nothing is written when a check fails; `--dry-run` and `--no-commit` are available. See `docs/pm-update.md` (#210)
+- `specfuse pm decisions render --check` exits 1, naming the file, when the committed decision page differs from a fresh render or is missing while the log holds a decision (#210)
+- `specfuse pm validate-changes`, and so the managed `specfuse-validate` workflow, checks every decision log a pull request touches: `decisions check` on the log and `render --check` on its page, so an invalid decision (such as a `decided_by` outside the enum) or a stale page fails the pull request. The workflow itself is unchanged apart from its comments (#210)
+- Decisions can list the features whose brief they change, `amends: ["F03"]` (optional; `decision.schema.json` stays additive). `specfuse pm decisions check` verifies each is in the registry's `feature_graph` (#208)
+- `specfuse pm decisions amending --initiative ID --feature FNN [--json]` lists the current decisions that amend a feature's brief, oldest first, with question, chosen option and rationale, to paste into a drafting or dispatch prompt; the QA dispatcher appends it to its prompt (#208)
+- `specfuse pm status` marks each feature whose brief a current decision amends ("brief amended by D-012, D-013"); the JSON contract gains `initiatives[].features[].amended_by` (additive, `schema_version` stays 1). The decision page shows `amends` and lists such a decision under the amended feature too (#208)
+
+### Changed
+
+- `specfuse pm decisions render` writes the page next to the log, `features/<INIT>-decisions.html`, to be committed with it, instead of a file in the temp directory; `--out PATH` and `--out -` still work. The first pull request that touches a decision log after upgrading must commit its page (`specfuse pm decisions render --initiative ID`), or `specfuse-validate` fails it (#210)
+- The PM skills record status changes with `specfuse pm update` and commit the rendered decision page; `decision-log` (v1.1) also sets `supersedes` / `superseded_by` whenever a decision replaces another and `amends` when it changes a brief, and `task-decomposition` (v1.4), `issue-drafting` (v1.5) and `plan-review` (v1.3) include `decisions amending` with a feature's brief. `docs/status-json.md` says a downstream goal or status panel is derived from the registry, not hand-copied (#210, #208)
+
 ## [0.14.1] - 2026-12-22
 
 ### Fixed

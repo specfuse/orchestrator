@@ -28,6 +28,13 @@ other check reads (#191). On every PR:
    (schema, then the tracks and themes in `project/`). Companions such as
    `INIT-2026-0001-plan.md` and the `-decisions/` folders are skipped, as `pm status` skips
    them. Warnings (a missing `needs_human`, `track` or `theme`) are printed and never fail.
+3. Each **decision log** the PR touches, a file under `features/<INIT>-decisions/` or the
+   page `features/<INIT>-decisions.html` (#210): `specfuse pm decisions check` runs on the
+   whole log, then the committed page is compared with a fresh render, as
+   `specfuse pm decisions render --check` does. An invalid decision (a `decided_by` outside
+   the enum, a broken supersede link, an unknown feature in `amends`) or a page nobody
+   re-rendered fails the PR. Logs the PR does not touch are not read. Both are read from git
+   at the PR's head.
 
 The work is `specfuse pm validate-changes --base <ref>` (module
 `specfuse.orchestrator.validate_changes`), which the workflow runs on GitHub's merge commit
