@@ -53,7 +53,8 @@ feature_graph:
 The field is optional in
 [`feature-frontmatter.schema.json`](../shared/schemas/feature-frontmatter.schema.json), which
 checks its shape only: a registry written before the field existed validates as before. QA
-entries carry none.
+entries carry none; a `qa_execution` entry carries `environment` instead
+([`environment-and-preflight.md`](environment-and-preflight.md)).
 
 ## Validate-and-pin instead of build
 
@@ -131,6 +132,11 @@ The PM may add prose under the generated lines (what exists to build on, overlap
 work). The `main_evidence` fields are canonical; the section is their rendering. A plan
 written earlier with a bold paragraph lead (`**How the graph was derived.**`) instead of a
 heading is read the same way.
+
+The same command also checks the environment of QA-execution and live-host features
+(`environment` on the graph entry) and prints the plan's "Environment" section after this
+one (#224): see [`environment-and-preflight.md`](environment-and-preflight.md). Its `--json`
+report gains `environment`, and a `qa_execution` entry without one is a finding of `--check`.
 
 Code: `specfuse/orchestrator/evidence.py`. Skills: `agents/pm/skills/task-decomposition`
 (Step 3a) and `agents/pm/skills/plan-review` (§"How the graph was derived").

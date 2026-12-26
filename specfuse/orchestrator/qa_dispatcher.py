@@ -23,6 +23,13 @@ the resource's check command in `project/resources.yml` reports). It keeps `stat
 the next pass retries; while its session runs, its resources are claimed. See
 `specfuse.orchestrator.resources`.
 
+Preflight (#224): a QA feature whose registry entry names `preflight:` checks (declared in
+`project/preflight.yml`) has them run before the issue is claimed. When one fails, no session
+is started: the issue keeps `state:ready`, the check's name and output are printed, and the
+feature is recorded as "could not run" under `.specfuse-run/could-not-run/`. That is not a QA
+run: no `qa_execution_failed` is emitted and nothing is written to the event log. A one-pass
+run then exits 1. In a dry run no check command is run. See `specfuse.orchestrator.preflight`.
+
 Requires the `gh` CLI authenticated and `claude` available (for non-dry runs).
 """
 from __future__ import annotations
@@ -35,7 +42,7 @@ import sys
 import time
 from pathlib import Path
 
-from specfuse.orchestrator import decisions, ids, paths, resources
+from specfuse.orchestrator import decisions, ids, paths, preflight, resources
 
 try:
     import yaml
@@ -45,6 +52,12 @@ except ImportError:
 
 QA_LABEL = "specfuse:qa-feature"
 QA_CLAUDE = "agents/qa/CLAUDE.md"
+# What `dispatch_one` did with an issue.
+DISPATCHED = "dispatched"
+WAITING = "waiting"              # a resource it needs is held (#209)
+COULD_NOT_RUN = "could_not_run"  # a preflight check failed (#224)
+DRY_RUN = "dry_run"
+
 TITLE_ID_RE = re.compile(rf"\[({ids.ROOT_ID}(?:/F\d{{2}})?)\]")
 
 
@@ -121,19 +134,45 @@ def resource_grant(cid: str, slug: str, dry: bool) -> resources.Grant | None:
     return grant
 
 
-def dispatch_one(issue: dict, dry: bool) -> None:
+def preflight_ok(cid: str, dry: bool) -> bool:
+    """Run the QA feature's preflight checks (#224). False, with each failed check's name and
+    output printed and the feature recorded as could not run, when one fails."""
+    entry = registry_entry(cid)
+    if not entry or "/" not in cid:
+        return True
+    initiative, fid = cid.split("/", 1)
+    report = preflight.guard(paths.state_root(), initiative, fid, entry, dry_run=dry)
+    if report is None:
+        return True
+    if report.ok:
+        print(f"    [preflight] {cid}: {report.passed_line()}")
+        return True
+    print(f"    [could not run] {cid}: no QA session started, left state:ready; this is not a "
+          f"failed QA run")
+    for line in report.message().splitlines():
+        print(f"        {line}")
+    print(f"        fix it, confirm with `specfuse pm preflight --initiative {initiative} "
+          f"--feature {fid}`; the next pass retries")
+    return False
+
+
+def dispatch_one(issue: dict, dry: bool) -> str:
+    """Dispatch one ready QA issue; returns DISPATCHED, WAITING, COULD_NOT_RUN or DRY_RUN."""
     slug = issue["_repo"]
     num = issue["number"]
     m = TITLE_ID_RE.search(issue["title"])
     cid = m.group(1) if m else f"{slug}#{num}"
     grant = resource_grant(cid, slug, dry)
     if grant is None:
-        return
-    if dry:
-        print(f"    would dispatch QA agent on {slug}#{num} ({cid}): {issue['title']}")
-        return
+        return WAITING
     try:
+        if not preflight_ok(cid, dry):
+            return COULD_NOT_RUN
+        if dry:
+            print(f"    would dispatch QA agent on {slug}#{num} ({cid}): {issue['title']}")
+            return DRY_RUN
         _dispatch(issue, slug, num, cid)
+        return DISPATCHED
     finally:
         grant.release()
 
@@ -158,8 +197,10 @@ def _dispatch(issue: dict, slug: str, num: int, cid: str) -> None:
     print(f"    dispatched {cid} ({slug}#{num}) -> QA agent (exit {proc.returncode})")
 
 
-def run_pass(repos: list[str], dry: bool) -> None:
+def run_pass(repos: list[str], dry: bool) -> int:
+    """One pass over *repos*; returns how many ready features could not run (#224)."""
     total = 0
+    could_not_run = 0
     for slug in repos:
         try:
             issues = ready_qa_issues(slug)
@@ -169,10 +210,12 @@ def run_pass(repos: list[str], dry: bool) -> None:
         if issues:
             print(f"  {slug}: {len(issues)} ready {QA_LABEL}")
         for issue in issues:
-            dispatch_one(issue, dry)
+            if dispatch_one(issue, dry) == COULD_NOT_RUN:
+                could_not_run += 1
             total += 1
     if total == 0:
         print(f"  no ready {QA_LABEL} issues")
+    return could_not_run
 
 
 def main() -> int:
@@ -194,9 +237,9 @@ def main() -> int:
             sys.stderr.write(f"error: no involved_repos in {reg}\n")
             return 2
 
-    def one() -> None:
+    def one() -> int:
         print(f"qa-feature-dispatcher{' [dry-run]' if args.dry_run else ''} — repos: {', '.join(repos)}")
-        run_pass(repos, args.dry_run)
+        return run_pass(repos, args.dry_run)
 
     if args.interval > 0:
         print(f"polling every {args.interval}s — Ctrl-C to stop")
@@ -204,7 +247,8 @@ def main() -> int:
             one()
             time.sleep(args.interval)
     else:
-        one()
+        if one():
+            return 1  # a ready feature could not run: a preflight check failed (#224)
     return 0
 
 

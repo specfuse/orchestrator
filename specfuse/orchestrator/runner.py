@@ -28,6 +28,14 @@ When none is, the runner claims the feature's resources for as long as its loop 
 one runner, features run one after the other, so the guard matters across runners (one per
 initiative) and against sessions the orchestrator did not start.
 
+Preflight (#224): a feature whose registry entry names `preflight:` checks (declared in
+`project/preflight.yml`) has them run just before its loop, after its resources are claimed.
+When one fails the loop is not started: the feature's pass status is `could_not_run` (not
+`blocked`: no work unit ran, no attempt was made), the check's name and output are printed,
+its resources are released, a record is written under `.specfuse-run/could-not-run/`, the
+runner moves on to the next feature and exits 3 at the end of the pass. In a dry run no check
+command is run. See `specfuse.orchestrator.preflight`.
+
 Verification cadence (#211): before it starts a feature's loop, the runner prints whether the
 feature's close runs the full suite or the area subset (`specfuse pm verification`). Display
 only; the PM stamps the close unit.
@@ -41,7 +49,8 @@ Exit codes:
   0  clean stop: gate awaiting_review OR all impl features done.
   1  work unit blocked (spinning / agent escalation) — human attention needed.
   2  gate not armed — use --approve or flip draft WUs to pending then re-run.
-  3  poller / adopt error or missing prerequisite.
+  3  poller / adopt error or missing prerequisite (including a failed preflight check:
+     a feature could not run).
 
 Usage:
     specfuse runner                              # newest INIT-*.md
@@ -58,7 +67,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from specfuse.orchestrator import herdr, locate, paths, poller, resources, verification
+from specfuse.orchestrator import herdr, locate, paths, poller, preflight, resources, verification
 from specfuse.orchestrator.cli import self_provision_if_stale
 
 try:
@@ -319,13 +328,15 @@ STATUS_LABELS = {
     "dry_run": "would dispatch (dry-run)",
     "repo_missing": "component repo checkout missing",
     "waiting_resource": "waiting on a shared resource (retried next pass)",
+    "could_not_run": "could not run — a preflight check failed (no attempt made)",
 }
 
 
 def emit_summary(correlation_id: str, impl_entries: list[dict],
                  feature_status: dict[str, str], qa_ready: list[dict],
                  all_impl_done: bool, any_ran: bool,
-                 waits: dict[str, str] | None = None) -> None:
+                 waits: dict[str, str] | None = None,
+                 stops: dict[str, str] | None = None) -> None:
     """Final status block + recommended-next-action line.
 
     Replaces the old `[idle] ... QA features ready ...` blob with a grouped
@@ -350,7 +361,7 @@ def emit_summary(correlation_id: str, impl_entries: list[dict],
         print(f"  IMPL: {len(impl_entries)} features total")
         # Order: done first, then live-progress, then problems.
         order = ["done", "complete_now", "awaiting_review", "awaiting_review_now",
-                 "unarmed", "unarmed_now", "pending", "waiting_resource", "main", "blocked",
+                 "unarmed", "unarmed_now", "pending", "waiting_resource", "could_not_run", "main", "blocked",
                  "dispatch_failed", "unclear", "loop_error", "not_adopted",
                  "loop_missing", "dry_run", "repo_missing"]
         for s in order:
@@ -371,7 +382,7 @@ def emit_summary(correlation_id: str, impl_entries: list[dict],
     print("RECOMMENDED NEXT")
     print("-" * 60)
     actions = _recommended_actions(impl_entries, feature_status, qa_ready,
-                                   all_impl_done, any_ran, waits)
+                                   all_impl_done, any_ran, waits, stops, correlation_id)
     if not actions:
         print("  Nothing to do — every feature is done or awaiting a downstream actor.")
     else:
@@ -382,7 +393,9 @@ def emit_summary(correlation_id: str, impl_entries: list[dict],
 
 def _recommended_actions(impl_entries: list[dict], feature_status: dict[str, str],
                          qa_ready: list[dict], all_impl_done: bool,
-                         any_ran: bool, waits: dict[str, str] | None = None) -> list[str]:
+                         any_ran: bool, waits: dict[str, str] | None = None,
+                         stops: dict[str, str] | None = None,
+                         correlation_id: str = "<INIT>") -> list[str]:
     """Compose a prioritized list of concrete next-action strings.
 
     Each string starts with a verb and ends with the exact command or pointer
@@ -399,6 +412,14 @@ def _recommended_actions(impl_entries: list[dict], feature_status: dict[str, str
         actions.append(
             f"UNBLOCK {fid}: read the feature's events.jsonl + work/ for failure detail; "
             f"resolve the blocker, then re-run `specfuse runner`."
+        )
+    # Could not run (#224): a preflight check failed, so the loop was not started.
+    for fid in sorted(by_status.get("could_not_run", [])):
+        actions.append(
+            f"FIX ENVIRONMENT {fid}: {(stops or {}).get(fid, 'a preflight check failed')}. "
+            f"Nothing ran and no attempt was counted. Fix it, confirm with "
+            f"`specfuse pm preflight --initiative {correlation_id} --feature {fid}`, "
+            f"then re-run `specfuse runner`."
         )
     # Awaiting human gate review.
     review_fids = sorted(by_status.get("awaiting_review_now", []) + by_status.get("awaiting_review", []))
@@ -581,7 +602,7 @@ def close_notes(state_root: Path, fm: dict) -> dict[str, str]:
 # (it owns the terminal), so it shows what each would have reported: `blocked` for every
 # stop but completion. Once seen, a stop keeps the initiative blocked until the runner exits.
 STOPPED_STATUSES = {"blocked", "awaiting_review", "awaiting_review_now",
-                    "unarmed", "unarmed_now", "loop_error"}
+                    "unarmed", "unarmed_now", "loop_error", "could_not_run"}
 
 
 class HerdrLine:
@@ -706,6 +727,7 @@ def drive(args: argparse.Namespace, registry: Path, repos_root: Path, correlatio
         #   blocked, loop_missing, not_adopted, dispatch_failed.
         feature_status: dict[str, str] = {}
         waits: dict[str, str] = {}  # fid -> who holds the resource it waits for (#209)
+        stops: dict[str, str] = {}  # fid -> the preflight check that stopped its dispatch (#224)
         for repo_slug in involved_repos:
             main_path = repo_checkout(repos_root, repo_slug)
             if poller.loop_command(main_path, "loop") is None:
@@ -753,6 +775,19 @@ def drive(args: argparse.Namespace, registry: Path, repos_root: Path, correlatio
                     print(f"[wait] {correlation_id}/{fid}: {waits[fid]} — left waiting; "
                           f"the next pass retries")
                     continue
+                # Preflight (#224): could not run, not blocked, when a check it declares fails.
+                checks = preflight.guard(state_root, correlation_id, fid, entry, dry_run=args.dry_run)
+                if checks is not None and not checks.ok:
+                    grant.release()
+                    stops[fid] = checks.summary()
+                    feature_status[fid] = "could_not_run"
+                    print(f"[could not run] {correlation_id}/{fid}: loop not started, no attempt "
+                          f"counted")
+                    for message_line in checks.message().splitlines():
+                        print(f"    {message_line}")
+                    continue
+                if checks is not None:
+                    print(f"    [preflight] {correlation_id}/{fid}: {checks.passed_line()}")
                 if fid in notes:
                     print(f"    [verification] {correlation_id}/{fid}: {notes[fid]}")
 
@@ -831,8 +866,9 @@ def drive(args: argparse.Namespace, registry: Path, repos_root: Path, correlatio
         done_total = sum(1 for s in feature_status.values() if s in ("done", "complete_now"))
         all_impl_done = bool(impl_entries) and done_total == len(impl_entries)
         emit_summary(correlation_id, impl_entries, feature_status, qa_ready,
-                     all_impl_done, any_ran, waits)
-        return 0
+                     all_impl_done, any_ran, waits, stops)
+        # A feature that could not run is a missing prerequisite (exit 3), not a clean stop.
+        return 3 if stops else 0
 
 
 if __name__ == "__main__":
