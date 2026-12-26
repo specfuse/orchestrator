@@ -14,8 +14,9 @@ writes `project/NEXT_STEPS.md` — the remainder of the
 `scripts/setup.sh` replacement. It also seeds `project/README.md` and the two
 specs-seam contracts the authoring kit reads, `project/specs-handoff-contract.md`
 and `project/coordination-conventions.md`, from the packaged templates under
-`paths.substrate("templates")` (#173), and `project/readiness.yml`, which
-`specfuse pm readiness` reads (#213). `gh repo create` and the interactive
+`paths.substrate("templates")` (#173), `project/readiness.yml`, which
+`specfuse pm readiness` reads (#213), and `project/resources.yml`, the shared execution
+resources the runner serializes features on (#209). `gh repo create` and the interactive
 org/repo prompts stay out of scope (operator-run or a later flag).
 
 `init` is local-first (FEAT-2026-0001/T01): it does NOT run `git init` unless
@@ -358,6 +359,8 @@ _PROJECT_SEEDS: tuple[tuple[str, str], ...] = (
     ("coordination-conventions.md", "coordination-conventions.md"),
     # What `specfuse pm readiness` reads: generator repo, areas, component repos (#213).
     ("readiness.yml", "readiness.yml"),
+    # The shared execution resources the runner serializes features on (#209).
+    ("resources.yml", "resources.yml"),
 )
 
 
@@ -693,6 +696,12 @@ def build_parser() -> argparse.ArgumentParser:
         add_help=False,
     )
     subparsers.add_parser(
+        "verification",
+        help="which feature closes of an initiative run the full suite and which run the "
+             "gate's tests plus nearby areas, per its registry `verification` policy (read only)",
+        add_help=False,
+    )
+    subparsers.add_parser(
         "validate-changes",
         help="validate the event lines a branch appends and the registry frontmatter it "
              "changes, against --base (what the specfuse-validate workflow runs)",
@@ -739,6 +748,10 @@ def main(argv: list[str] | None = None) -> int:
         from specfuse.orchestrator import answer
 
         return answer.main([*argv[1:], *remainder])
+    if args.command == "verification":
+        from specfuse.orchestrator import verification
+
+        return verification.main([*argv[1:], *remainder])
     if args.command == "validate-changes":
         from specfuse.orchestrator import validate_changes
 

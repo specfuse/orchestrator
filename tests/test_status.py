@@ -8,7 +8,9 @@ output must name the same fields. The command writes nothing and calls no networ
 from __future__ import annotations
 
 import json
+import os
 import re
+import socket
 import subprocess
 from pathlib import Path
 
@@ -33,6 +35,8 @@ feature_graph:
     type: implementation
     depends_on: [F01]
     assigned_repo: acme/Backend
+    resources:
+      - {name: bench, mode: exclusive}
   - id: F03
     type: qa_authoring
     depends_on: []
@@ -174,6 +178,17 @@ def repo(tmp_path, monkeypatch):
     (log / "D-002.json").write_text(json.dumps({**example, "id": "D-002", "basis": "human-answer",
                                                 "decided_by": "human"}))
     (log / "D-003.json").write_text(json.dumps({**example, "id": "D-003", "chosen": "nope"}))
+    # Shared resources (#209): F02's loop is running (a live claim) and holds the bench; the
+    # bench's check command reports a holder the orchestrator did not start.
+    (root / "project" / "resources.yml").write_text(
+        "resources:\n  bench:\n    description: The functional-test bench.\n"
+        "    check: echo nightly-run\n  e2e-users:\n    description: Standing test users.\n")
+    claims = root / ".specfuse-run" / "claims"
+    claims.mkdir(parents=True)
+    (claims / "INIT-2026-0036-F02.json").write_text(json.dumps({
+        "feature": "INIT-2026-0036/F02", "initiative": "INIT-2026-0036", "id": "F02",
+        "repo": "acme/Backend", "resources": [{"name": "bench", "mode": "exclusive"}],
+        "pid": os.getppid(), "host": socket.gethostname(), "started": "2026-12-14T11:00:00Z"}))
     return root
 
 
@@ -213,7 +228,7 @@ def _documented() -> set[str]:
 
 
 def test_doc_and_output_name_the_same_fields(repo, capsys):
-    produced = _paths(_json(repo, capsys, "--all"))
+    produced = _paths(_json(repo, capsys, "--all")) | _paths(_json(repo, capsys, "--all", "--check-resources"))
     # an initiative's escalations have the top-level escalations' shape (documented once)
     produced = {p.replace("initiatives[].escalations[]", "escalations[]") for p in produced}
     documented = _documented()
@@ -401,3 +416,49 @@ def test_amended_briefs(repo, capsys):
     f02 = next(line for line in text.splitlines() if line.strip().startswith("F02 "))
     assert f02.endswith("brief amended by D-001, D-004")
     assert "amended" not in next(line for line in text.splitlines() if line.strip().startswith("F01 "))
+
+
+# --------------------------------------------------------------------------- #
+# shared execution resources (#209)
+# --------------------------------------------------------------------------- #
+
+
+def test_running_features_and_the_resources_they_hold(repo, capsys):
+    out = _json(repo, capsys)
+    f01, f02, f03 = out["initiatives"][0]["features"]
+    assert f02["resources"] == [{"name": "bench", "mode": "exclusive"}]
+    assert f02["running"]["since"] == "2026-12-14T11:00:00Z" and f02["running"]["pid"] == os.getppid()
+    assert f01["running"] is None and f01["resources"] == []
+    assert out["resources_checked"] is False
+    by_name = {r["name"]: r for r in out["resources"]}
+    assert by_name["bench"] == {"name": "bench", "description": "The functional-test bench.",
+                                "declared": True,
+                                "held_by": [{"feature": "INIT-2026-0036/F02", "mode": "exclusive"}],
+                                "external": None}
+    assert by_name["e2e-users"]["held_by"] == [] and by_name["e2e-users"]["external"] is None
+
+
+def test_check_resources_runs_the_check_commands(repo, capsys):
+    out = _json(repo, capsys, "--check-resources")
+    assert out["resources_checked"] is True
+    by_name = {r["name"]: r for r in out["resources"]}
+    assert by_name["bench"]["external"] == {"holder": "nightly-run", "error": None}
+    assert by_name["e2e-users"]["external"] is None  # no check command
+
+
+def test_a_dead_drivers_claim_is_not_running(repo, capsys):
+    proc = subprocess.Popen(["true"])
+    proc.wait()
+    claim = repo / ".specfuse-run" / "claims" / "INIT-2026-0036-F02.json"
+    claim.write_text(claim.read_text().replace(str(os.getppid()), str(proc.pid)))
+    out = _json(repo, capsys)
+    assert out["initiatives"][0]["features"][1]["running"] is None
+    assert claim.exists()  # status writes nothing, stale claims included
+
+
+def test_resources_in_the_text_view(repo, capsys):
+    _, out = _status(repo, capsys=capsys)
+    assert "running (pid" in out and "holds bench (exclusive)" in out
+    assert "  bench: INIT-2026-0036/F02 (exclusive)" in out
+    _, out = _status(repo, "--check-resources", capsys=capsys)
+    assert "bench: INIT-2026-0036/F02 (exclusive); outside the orchestrator: nightly-run" in out

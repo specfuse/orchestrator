@@ -4,14 +4,16 @@ This directory holds the orchestration repo's **project-level coordination artif
 
 ## What `specfuse pm init` writes here
 
-`specfuse pm init` seeds this directory with four files. `specfuse pm upgrade` creates any of the last three that is missing and never overwrites one that exists: from then on they are yours.
+`specfuse pm init` seeds this directory with six files. `specfuse pm upgrade` creates any of the last five that is missing and never overwrites one that exists: from then on they are yours.
 
 - **`NEXT_STEPS.md`**: your next commands after `init`.
 - **`README.md`**: this file.
 - **`specs-handoff-contract.md`**: the consumer contract for the specs handoff. It says what a handoff manifest from the specs repo must contain: its eleven sections and their formats, the freshness rule, and hard constraints HC-1 to HC-8. The specs repo's `specfuse-authoring` kit (`/prepare-handoff` and its `handoff-composer` agent) reads it from here and stops when it is absent. The PM agent's `receive-handoff` holds manifests to it.
-- **`coordination-conventions.md`**: the project's coordination rules at the specs seam, §1 to §10: operation classification (§2), `spec_level_blocker` (§4), async classification (§7), direction of reference (§10) and the rest. The authoring kit cites it by section number.
+- **`coordination-conventions.md`**: the project's coordination rules at the specs seam, §1 to §11: operation classification (§2), `spec_level_blocker` (§4), async classification (§7), direction of reference (§10), verification cadence (§11) and the rest. The authoring kit cites it by section number.
+- **`readiness.yml`**: what `specfuse pm readiness` reads to rate whether an initiative can be delivered smoothly: the generator repo and its changelog, the areas an initiative can need, the component repos and their blocking label (`docs/readiness.md` in the orchestrator repo). It works partly filled in.
+- **`resources.yml`**: the shared execution resources features hold while their loops run (a local bench, a database pool, standing end-to-end users): a description of each, and an optional `check` command that prints who holds it when that is a session the orchestrator did not start. A registry entry names what it needs (`resources: [{name, mode: exclusive|shared}]`), and `specfuse runner` will not start a feature while a resource it needs is held. Seeded empty, with a commented example.
 
-Both contracts are seeded from the orchestrator's templates with `TODO(project):` markers where the project must decide something. `/onboard` walks those markers with you. The current templates ship in `shared/templates/` after `specfuse pm upgrade`: diff them against your copies to pick up revisions.
+Both contracts are seeded from the orchestrator's templates with `TODO(project):` markers where the project must decide something. `/onboard` walks those markers with you. The current templates ship in `shared/templates/` after `specfuse pm upgrade`: diff them against your copies to pick up revisions. `resources.yml` carries a `TODO(project):` marker too: list your resources when features start sharing one.
 
 ## What the onboarding agent adds
 

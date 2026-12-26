@@ -193,6 +193,13 @@ A single feature can have several concurrent sessions: one specs (during draftin
 
 The rules are the loop's (see its `running-under-herdr` guide): on when `HC_TERMINAL_ID` is set (`SPECFUSE_HERDR=1` forces it on, `0` off), written to `/dev/tty` and never stdout, nothing without a controlling terminal. Reporting is a view only: it never fails a pass and nothing reads it back. Code: `specfuse/orchestrator/herdr.py`.
 
+## Shared resources and verification cadence
+
+Two registry fields shape how features run once dispatched.
+
+- **Shared execution resources** (#209). A `feature_graph` entry may list `resources: [{name, mode: exclusive|shared}]`, the bench, database pools or standing test users its loop holds; `project/resources.yml` describes each name and may give a `check` command for holders the orchestrator did not start. `specfuse runner` does not start a feature while a resource it needs is held, by a running feature of any initiative or by what the check reports: it prints who holds it, leaves the feature `waiting_resource` and retries on the next pass. A check that fails or times out is a warning, not a block. `specfuse pm status` shows the holders (`--check-resources` runs the checks). Details: [`execution-resources.md`](execution-resources.md).
+- **Verification cadence** (#211). `verification: {full_suite: last-close-per-component}` in the registry runs a component's full suite only at its last close in the initiative; the other closes run the gate's tests plus nearby areas. `specfuse pm verification --initiative <INIT>` says which close is which, the PM stamps it into each close unit, and the runner prints it before starting a loop. The default, `every-close`, is unchanged behaviour. Details: [`verification-cadence.md`](verification-cadence.md).
+
 ## Known carry items affecting operations
 
 These are documented friction points carried into Phase 5+ that you may encounter on a real project. None block the pipeline; each has a named home.

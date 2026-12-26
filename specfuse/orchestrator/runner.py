@@ -17,6 +17,21 @@ Drives a full INIT-YYYY-NNNN initiative end-to-end:
   4. After each feature completes, re-poll to unblock newly-unblocked deps then
      continue to the next feature.
 
+Shared execution resources (#209): this is the one place an implementation feature's loop is
+started, so it is where the resource guard sits. Before it runs a feature's loop, the runner
+asks `resources.acquire` whether a resource the feature needs (`resources:` on its registry
+entry) is held, by another running feature of any initiative in this orchestration repo (their
+drivers' claims under `.specfuse-run/claims/`) or by whatever the resource's check command in
+`project/resources.yml` reports. When one is, the feature is left waiting (status
+`waiting_resource`, not failed), the summary says who holds what, and the next pass retries.
+When none is, the runner claims the feature's resources for as long as its loop runs. Within
+one runner, features run one after the other, so the guard matters across runners (one per
+initiative) and against sessions the orchestrator did not start.
+
+Verification cadence (#211): before it starts a feature's loop, the runner prints whether the
+feature's close runs the full suite or the area subset (`specfuse pm verification`). Display
+only; the PM stamps the close unit.
+
 QA features (qa_authoring / qa_execution / qa_curation / qa_regression) are NOT
 driven here — loop.py is single-repo + edit-and-commit; QA is cross-repo and
 edit-free. When QA features become ready the runner lists them and exits cleanly
@@ -43,7 +58,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from specfuse.orchestrator import herdr, locate, paths, poller
+from specfuse.orchestrator import herdr, locate, paths, poller, resources, verification
 from specfuse.orchestrator.cli import self_provision_if_stale
 
 try:
@@ -303,12 +318,14 @@ STATUS_LABELS = {
     "loop_error": "loop crashed (rc!=0,1,2)",
     "dry_run": "would dispatch (dry-run)",
     "repo_missing": "component repo checkout missing",
+    "waiting_resource": "waiting on a shared resource (retried next pass)",
 }
 
 
 def emit_summary(correlation_id: str, impl_entries: list[dict],
                  feature_status: dict[str, str], qa_ready: list[dict],
-                 all_impl_done: bool, any_ran: bool) -> None:
+                 all_impl_done: bool, any_ran: bool,
+                 waits: dict[str, str] | None = None) -> None:
     """Final status block + recommended-next-action line.
 
     Replaces the old `[idle] ... QA features ready ...` blob with a grouped
@@ -333,7 +350,7 @@ def emit_summary(correlation_id: str, impl_entries: list[dict],
         print(f"  IMPL: {len(impl_entries)} features total")
         # Order: done first, then live-progress, then problems.
         order = ["done", "complete_now", "awaiting_review", "awaiting_review_now",
-                 "unarmed", "unarmed_now", "pending", "main", "blocked",
+                 "unarmed", "unarmed_now", "pending", "waiting_resource", "main", "blocked",
                  "dispatch_failed", "unclear", "loop_error", "not_adopted",
                  "loop_missing", "dry_run", "repo_missing"]
         for s in order:
@@ -354,7 +371,7 @@ def emit_summary(correlation_id: str, impl_entries: list[dict],
     print("RECOMMENDED NEXT")
     print("-" * 60)
     actions = _recommended_actions(impl_entries, feature_status, qa_ready,
-                                   all_impl_done, any_ran)
+                                   all_impl_done, any_ran, waits)
     if not actions:
         print("  Nothing to do — every feature is done or awaiting a downstream actor.")
     else:
@@ -365,7 +382,7 @@ def emit_summary(correlation_id: str, impl_entries: list[dict],
 
 def _recommended_actions(impl_entries: list[dict], feature_status: dict[str, str],
                          qa_ready: list[dict], all_impl_done: bool,
-                         any_ran: bool) -> list[str]:
+                         any_ran: bool, waits: dict[str, str] | None = None) -> list[str]:
     """Compose a prioritized list of concrete next-action strings.
 
     Each string starts with a verb and ends with the exact command or pointer
@@ -418,6 +435,12 @@ def _recommended_actions(impl_entries: list[dict], feature_status: dict[str, str
         actions.append(
             f"INSTALL LOOP: features {', '.join(loop_missing)} are in a component repo whose "
             f"loop install is missing: {poller.LOOP_MISSING_HINT}."
+        )
+    # Waiting on a shared resource (#209): nothing to fix, only to wait for the holder.
+    for fid in sorted(by_status.get("waiting_resource", [])):
+        actions.append(
+            f"WAIT {fid}: {(waits or {}).get(fid, 'a resource it needs is held')}. "
+            f"Re-run `specfuse runner` once it is free; every pass retries."
         )
     # In-progress (gates not all passed) — runner just needs to keep going.
     pending = sorted(by_status.get("pending", []))
@@ -523,6 +546,34 @@ def run_loop(repo_path: Path, feature_dir_name: str, dry_run: bool) -> int:
 
 
 # --------------------------------------------------------------------------- #
+# Shared resources (#209) and verification cadence (#211)
+# --------------------------------------------------------------------------- #
+
+def resource_guard(state_root: Path, correlation_id: str, entry: dict, repo_slug: str,
+                   dry_run: bool) -> resources.Grant:
+    """May this feature start now? Claims its resources when it may (see the module notes)."""
+    fid = entry["id"]
+    grant = resources.acquire(state_root, correlation_id, fid, repo_slug,
+                              resources.feature_needs(entry), dry_run=dry_run)
+    for warning in grant.warnings():
+        print(f"    [warn] {correlation_id}/{fid}: {warning}")
+    return grant
+
+
+def close_notes(state_root: Path, fm: dict) -> dict[str, str]:
+    """`{fid: "close runs the full suite (<reason>)" | "close runs the gate's tests plus nearby
+    areas (<reason>)"}` for the open implementation features (`specfuse pm verification`).
+    Display only: never raises, empty when the plan cannot be computed."""
+    try:
+        plan = verification.compute(fm, verification.closed_features(state_root, fm))
+    except Exception:  # noqa: BLE001 — a display line never fails a pass
+        return {}
+    labels = {verification.FULL: "full suite", verification.AREA: "gate's tests plus nearby areas"}
+    return {f["id"]: f"close runs the {labels[f['close']]} ({f['reason']})"
+            for f in plan["features"] if f.get("close")}
+
+
+# --------------------------------------------------------------------------- #
 # Herdr (#175)
 # --------------------------------------------------------------------------- #
 
@@ -610,6 +661,7 @@ def main() -> int:
 def drive(args: argparse.Namespace, registry: Path, repos_root: Path, correlation_id: str,
           involved_repos: list[str], line: HerdrLine) -> int:
     """Poller pass + one loop pass per cycle; returns the runner's exit code."""
+    state_root = paths.state_root()
     # Outer loop: poller + one loop pass per cycle.
     # Exits on any non-clean state; re-run after human intervention.
     while True:
@@ -622,6 +674,7 @@ def drive(args: argparse.Namespace, registry: Path, repos_root: Path, correlatio
 
         # 2. Re-read registry to get current graph (poller may have changed labels).
         fm = parse_frontmatter(registry)
+        notes = close_notes(state_root, fm)
 
         # Partition features by type and collect impl features per repo.
         impl_by_repo: dict[str, list[dict]] = {r: [] for r in involved_repos}
@@ -652,6 +705,7 @@ def drive(args: argparse.Namespace, registry: Path, repos_root: Path, correlatio
         #   done, complete_now, awaiting_review, awaiting_review_now, unarmed, unarmed_now,
         #   blocked, loop_missing, not_adopted, dispatch_failed.
         feature_status: dict[str, str] = {}
+        waits: dict[str, str] = {}  # fid -> who holds the resource it waits for (#209)
         for repo_slug in involved_repos:
             main_path = repo_checkout(repos_root, repo_slug)
             if poller.loop_command(main_path, "loop") is None:
@@ -691,10 +745,24 @@ def drive(args: argparse.Namespace, registry: Path, repos_root: Path, correlatio
                     feature_status[fid] = "loop_missing"
                     continue
 
+                # Shared resources (#209): wait, not fail, while one it needs is held.
+                grant = resource_guard(state_root, correlation_id, entry, repo_slug, args.dry_run)
+                if not grant.ok:
+                    waits[fid] = grant.message()
+                    feature_status[fid] = "waiting_resource"
+                    print(f"[wait] {correlation_id}/{fid}: {waits[fid]} — left waiting; "
+                          f"the next pass retries")
+                    continue
+                if fid in notes:
+                    print(f"    [verification] {correlation_id}/{fid}: {notes[fid]}")
+
                 # Run the loop for this feature inside its worktree (or main, when wt_status == "main").
                 any_ran = True
-                record_dispatch(correlation_id, repo_slug, fid, wt_path, feature_dir, args.dry_run)
-                rc = run_loop(wt_path, feature_dir.name, args.dry_run)
+                try:
+                    record_dispatch(correlation_id, repo_slug, fid, wt_path, feature_dir, args.dry_run)
+                    rc = run_loop(wt_path, feature_dir.name, args.dry_run)
+                finally:
+                    grant.release()
 
                 if rc == 0:
                     if args.dry_run:
@@ -763,7 +831,7 @@ def drive(args: argparse.Namespace, registry: Path, repos_root: Path, correlatio
         done_total = sum(1 for s in feature_status.values() if s in ("done", "complete_now"))
         all_impl_done = bool(impl_entries) and done_total == len(impl_entries)
         emit_summary(correlation_id, impl_entries, feature_status, qa_ready,
-                     all_impl_done, any_ran)
+                     all_impl_done, any_ran, waits)
         return 0
 
 

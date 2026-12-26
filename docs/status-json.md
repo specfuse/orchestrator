@@ -1,12 +1,13 @@
 # `specfuse pm status --json`
 
 Where each initiative stands, for coordinators (the hub's Needs-you panel, a flow
-line, a script). The command is **read only**: it writes nothing, and makes no
-network call unless `--github` is passed.
+line, a script). The command is **read only**: it writes nothing, makes no
+network call unless `--github` is passed, and runs no project command unless
+`--check-resources` is passed.
 
 ```
 specfuse pm status [--json | --feature-table] [--initiative ID] [--all] [--github]
-                   [--state-root PATH] [--repos-root PATH]
+                   [--check-resources] [--state-root PATH] [--repos-root PATH]
 ```
 
 | Flag | Effect |
@@ -16,6 +17,7 @@ specfuse pm status [--json | --feature-table] [--initiative ID] [--all] [--githu
 | `--all` | Include `done` and `abandoned` initiatives (default: open ones only). |
 | `--github` | Also read each feature's live `state:*` label and issue from GitHub, and evaluate the step's external blockers (`blockers[]`). |
 | `--feature-table` | Print each initiative's generated feature-states table (markdown) instead; see below. |
+| `--check-resources` | Also run the `check` command of each resource in `project/resources.yml`, to report holders the orchestrator did not start (`resources[].external`). Off by default: these are project shell commands, run with a short timeout each. |
 | `--state-root PATH` | The orchestration repo. Default: `$SPECFUSE_ORCH_STATE`, else the nearest ancestor of the working directory holding `project/` and `features/`. |
 | `--repos-root PATH` | Parent of the component checkouts, used to find worktrees. Default: the state root's parent. |
 
@@ -29,6 +31,9 @@ Nothing here is kept by hand for this command. Each field is read from:
 - the inbox `inbox/human-escalation/*.md` (answered escalations move to `processed/` and are not listed);
 - `git worktree list` of each component checkout, for feature locations
   ([`feature-locations.md`](feature-locations.md));
+- the live resource claims under `.specfuse-run/claims/` and `project/resources.yml`, for
+  running features and the resources they hold ([`execution-resources.md`](execution-resources.md));
+  the resources' check commands only with `--check-resources`;
 - GitHub, only with `--github`.
 
 ## Stability
@@ -125,6 +130,13 @@ restate it.
 | `initiatives[].features[].location.source` | string | stable | `event` (`feature_dispatched`) or `git_worktree` (found in `git worktree list`). |
 | `initiatives[].features[].location.exists` | boolean | stable | Whether the worktree exists on this machine now. |
 | `initiatives[].features[].amended_by` | list of strings | stable | Ids of the current decisions (valid, not superseded) whose `amends` names this feature, oldest first: the feature's brief in the plan no longer says all that was decided. Empty when none. Their text: `specfuse pm decisions amending --initiative ID --feature FNN` ([`decision-log.md`](decision-log.md)). |
+| `initiatives[].features[].resources` | list | stable | The shared execution resources the registry entry declares (`resources:`); empty when none. A running feature holds them. |
+| `initiatives[].features[].resources[].name` | string | stable | Resource name, as in `project/resources.yml`. |
+| `initiatives[].features[].resources[].mode` | string | stable | `exclusive` or `shared`. |
+| `initiatives[].features[].running` | object or null | stable | The driver running the feature's loop (or QA session) now, from its live resource claim; null when none runs it. |
+| `initiatives[].features[].running.pid` | integer | stable | Process id of the driver (`specfuse runner`, the QA dispatcher). |
+| `initiatives[].features[].running.host` | string | stable | Host the driver runs on. |
+| `initiatives[].features[].running.since` | string | stable | When the run started, `YYYY-MM-DDTHH:MM:SSZ`. |
 | `initiatives[].decisions` | object or null | stable | The initiative's decision log in counts ([`decision-log.md`](decision-log.md)); null when it has none. The page is committed next to the log, `features/INIT-YYYY-NNNN-decisions.html` (`specfuse pm decisions render`). |
 | `initiatives[].decisions.log` | string | stable | The log folder, relative to the state root (`features/INIT-YYYY-NNNN-decisions`). |
 | `initiatives[].decisions.total` | integer | stable | Decision files in the log, superseded and invalid ones included. |
@@ -139,6 +151,17 @@ restate it.
 | `escalations[].correlation_id` | string or null | stable | From the file's `## Correlation ID` section. |
 | `escalations[].reason` | string or null | stable | From the file's `## Reason` section (`spec_level_blocker`, …). |
 | `escalations[].since` | string or null | stable | Timestamp of the `human_escalation` event naming the file; null when none does. |
+| `resources_checked` | boolean | stable | Whether `--check-resources` was passed (whether `resources[].external` was read). |
+| `resources` | list | stable | Every resource declared in `project/resources.yml`, held by a running feature of any initiative, or needed by a feature shown; ordered by name. |
+| `resources[].name` | string | stable | Resource name. |
+| `resources[].description` | string or null | stable | Its description in `project/resources.yml`; null when it is not declared there. |
+| `resources[].declared` | boolean | stable | Whether `project/resources.yml` declares it. |
+| `resources[].held_by` | list | stable | The running features holding it now, from any initiative of this orchestration repo. |
+| `resources[].held_by[].feature` | string | stable | The holder's correlation id, `INIT-YYYY-NNNN/FNN`. |
+| `resources[].held_by[].mode` | string | stable | `exclusive` or `shared`. |
+| `resources[].external` | object or null | stable | What the resource's check command reported; null without `--check-resources` or when it has no check command. |
+| `resources[].external.holder` | string or null | stable | The holder it printed; null when the resource is free or the check failed. |
+| `resources[].external.error` | string or null | stable | Why the check failed (non-zero exit, timeout); null when it ran. A failed check is unknown, not held. |
 
 ## External blockers
 
