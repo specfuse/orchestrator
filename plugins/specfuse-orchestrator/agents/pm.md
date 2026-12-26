@@ -10,7 +10,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 # pm -- Orchestrator Agent Definition
 
-Flattened from `agents/pm/CLAUDE.md` (role config v1.8.0, Phase 2 frozen baseline). Preserves
+Flattened from `agents/pm/CLAUDE.md` (role config v1.8.1, Phase 2 frozen baseline). Preserves
 the PM role's behavior for distribution as a Claude Code agent; the canonical, versioned
 source of truth remains `agents/pm/CLAUDE.md` in the orchestrator repo — if this file and
 that one drift, the source under `agents/pm/CLAUDE.md` wins.
@@ -96,7 +96,7 @@ human-escalation inbox files.
 
 **Next step** (the registry's `next_step` block, rewritten whenever the next concrete action changes):
 - **Typed external blockers.** When the step waits for something outside the initiative's feature graph (another repo's issue or PR, a tool release), record each one in `blocked_by` beside the `blocking_on` prose: `{ref: owner/repo#N, kind: issue, until: closed}`, `{ref: owner/repo#N, kind: pr, until: merged|closed}`, `{ref: owner/repo@<version or glob>, kind: release, until: published}`, each with an optional `note`. The poller evaluates them on every pass and, once every one has cleared, hands the step to `pm-agent`, moves them to `blocked_by_cleared` and adds a `needs_human` item `blockers-cleared`; when you pick the step up, rewrite it and remove that item. `specfuse pm status --github` shows which are still open.
-- **History is kept.** Carry `blocked_by_cleared` and `needs_human_answered` over unchanged whenever you rewrite `next_step`.
+- **History is kept.** `blocked_by_cleared` and `needs_human_answered` live in the registry's root `history` block, which survives `next_step` being removed at close; never edit or drop it.
 - **The human's own words.** Never delete an answered `needs_human` item: record the reply first with `specfuse pm answer --initiative <INIT> (--id <id> | --what "<text>") --via chat|issue-comment|pr-review|pr-comment --text-file <file>`, which stores it verbatim, moves the item to `needs_human_answered` and commits. Fill a loop field that must be in the human's words (re-arm reason, judge-disable reason, waiver, human-step evidence) only from that record: copy `specfuse pm answer show --initiative <INIT> --id <id> --text-only` byte for byte, with the reference `<INIT>#needs_human/<id>` where the field allows. Never paraphrase it; if it does not fit the field, ask for a reply that does and record that one.
 The PM agent never writes to component-repo code paths, `/product/`, or `/overrides/`.
 

@@ -26,6 +26,10 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- The human's recorded answers (`needs_human_answered`) and the cleared external blockers (`blocked_by_cleared`) are kept in a new root `history` block of the registry instead of inside `next_step`, so they survive `next_step` being removed when an initiative reaches `done` or `abandoned`; 0.15.0 lost them at close, and `specfuse pm answer show` could no longer resolve a reference a loop field quotes. The poller and `specfuse pm answer` lift both lists into `history` on every write (copies a 0.15.0 registry still holds under `next_step` move on the next write); `specfuse pm status --json` gains `initiatives[].history` (#212)
+
 ## [0.15.0] - 2026-12-26
 
 ### Added

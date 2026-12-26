@@ -34,7 +34,7 @@ from pathlib import Path
 
 import yaml
 
-from specfuse.orchestrator import blockers, decisions, herdr, locate, paths, resources
+from specfuse.orchestrator import blockers, decisions, herdr, locate, paths, registry_history, resources
 
 SCHEMA_VERSION = 1
 TERMINAL_STATES = {"done", "abandoned"}
@@ -289,7 +289,10 @@ def initiative_view(path: Path, state_root: Path, repos_root: Path, *,
         "registry": _relative(path, state_root),
         "state": state,
         "state_since": state_since(events, init_id, state),
-        "next_step": _jsonable(fm.get("next_step")),
+        "next_step": _jsonable({k: v for k, v in fm["next_step"].items()
+                                if k not in registry_history.KEYS}
+                               if isinstance(fm.get("next_step"), dict) else fm.get("next_step")),
+        "history": _jsonable(registry_history.lift(fm, None) or None),
         "blockers": blocker_views(fm.get("next_step"), github=github),
         "features": features,
         "decisions": decisions.summary(state_root, init_id),

@@ -1,7 +1,7 @@
 """The human's verbatim answer on `needs_human` (#212).
 
 `specfuse pm answer` records a person's reply to a `needs_human` item exactly as given,
-moves the item to `next_step.needs_human_answered` (never deletes it), and commits.
+moves the item to the root `history.needs_human_answered` (never deletes it), and commits.
 `specfuse pm answer show` prints the stored text and its reference
 `<INIT>#needs_human/<id>`, which a loop field cites. Answered items stop showing as owed.
 """
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from specfuse.orchestrator import answer, cli, herdr, status, validate_frontmatter
+from specfuse.orchestrator import answer, cli, herdr, poller, status, validate_frontmatter
 
 REGISTRY = """---
 correlation_id: INIT-2026-0042
@@ -83,8 +83,10 @@ def _registry(root: Path) -> Path:
 
 
 def _step(root: Path) -> dict:
+    """next_step with the root `history` merged in (answers are kept in `history`)."""
     path = _registry(root)
-    return validate_frontmatter.extract_frontmatter(path.read_text(encoding="utf-8"), str(path))["next_step"]
+    return poller.history_view(
+        validate_frontmatter.extract_frontmatter(path.read_text(encoding="utf-8"), str(path)))
 
 
 def _answer(root: Path, *args: str) -> int:
@@ -340,3 +342,44 @@ def test_status_and_herdr_stop_showing_an_answered_item(answered, capsys):
     assert "Say why F02/T01 may be re-armed" not in out
     view = herdr.initiative_view(_registry(answered), answered)
     assert herdr.rollup(view) == herdr.WORKING  # only the `call` item is still owed
+
+
+def test_an_answer_is_kept_in_the_root_history(answered):
+    fm = validate_frontmatter.extract_frontmatter(_registry(answered).read_text(encoding="utf-8"), "r")
+    assert "needs_human_answered" not in fm["next_step"]
+    assert fm["history"]["needs_human_answered"][0]["answer"]["text"] == VERBATIM
+
+
+def test_an_answer_still_resolves_after_the_initiative_closes(answered, capsysbinary, monkeypatch):
+    """Closing removes next_step; the reference a loop field quotes must still resolve."""
+    monkeypatch.setattr(poller, "emit_event", lambda init, event, dry_run: None)
+    init = poller.load_initiative(_registry(answered))
+    poller.transition_initiative(init, init.state, "done", "all_tasks_done", dry_run=False,
+                                 version="1.0.0")
+    assert "next_step" not in validate_frontmatter.extract_frontmatter(
+        _registry(answered).read_text(encoding="utf-8"), "r")
+    capsysbinary.readouterr()
+    assert _show(answered, "--ref", "INIT-2026-0042#needs_human/nh-1", "--text-only") == 0
+    assert capsysbinary.readouterr().out == VERBATIM.encode("utf-8")
+
+
+def test_an_answer_in_the_0_15_0_location_moves_to_history_on_the_next_write(repo):
+    """0.15.0 kept answers under next_step: they stay readable, and the next write lifts them."""
+    path = _registry(repo)
+    fm = validate_frontmatter.extract_frontmatter(path.read_text(encoding="utf-8"), "r")
+    step = fm["next_step"]
+    step["needs_human_answered"] = [{"id": "old-1", "what": "Old question", "level": "call",
+                                     "since": "2026-12-01T00:00:00Z",
+                                     "answer": {"text": "Old answer", "at": "2026-12-02T00:00:00Z",
+                                                "via": "chat"}}]
+    text = path.read_text(encoding="utf-8")
+    import yaml
+    body = text.split("---\n", 2)[2]
+    path.write_text("---\n" + yaml.safe_dump(fm, sort_keys=False, allow_unicode=True) + "---\n" + body,
+                    encoding="utf-8")
+    assert _show(repo, "--initiative", "INIT-2026-0042", "--id", "old-1") == 0
+    poller.write_next_step(path, poller.history_view(
+        validate_frontmatter.extract_frontmatter(path.read_text(encoding="utf-8"), "r")))
+    fm = validate_frontmatter.extract_frontmatter(path.read_text(encoding="utf-8"), "r")
+    assert "needs_human_answered" not in fm["next_step"]
+    assert [i["id"] for i in fm["history"]["needs_human_answered"]] == ["old-1"]

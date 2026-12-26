@@ -184,19 +184,22 @@ def errors_for(validator: Draft202012Validator, frontmatter: dict, source: str) 
 def needs_human_id_errors(frontmatter: dict, source: str) -> list[str]:
     """Errors for a `needs_human` id used twice across `needs_human` and `needs_human_answered`:
     a reference `<INIT>#needs_human/<id>` must name one answer (#212)."""
-    step = frontmatter.get("next_step") if isinstance(frontmatter, dict) else None
-    if not isinstance(step, dict):
+    if not isinstance(frontmatter, dict):
         return []
+    step = frontmatter.get("next_step") if isinstance(frontmatter.get("next_step"), dict) else {}
+    history = frontmatter.get("history") if isinstance(frontmatter.get("history"), dict) else {}
     seen: set[str] = set()
     errors = []
-    for key in ("needs_human", "needs_human_answered"):
-        items = step.get(key)
+    places = [("next_step", step, "needs_human"), ("next_step", step, "needs_human_answered"),
+              ("history", history, "needs_human_answered")]
+    for where, block, key in places:
+        items = block.get(key)
         for i, item in enumerate(items if isinstance(items, list) else []):
             nid = item.get("id") if isinstance(item, dict) else None
             if not isinstance(nid, str):
                 continue
             if nid in seen:
-                errors.append(f"{source} at next_step/{key}/{i}/id: id {nid!r} is used more than "
+                errors.append(f"{source} at {where}/{key}/{i}/id: id {nid!r} is used more than "
                               "once across needs_human and needs_human_answered")
             seen.add(nid)
     return errors

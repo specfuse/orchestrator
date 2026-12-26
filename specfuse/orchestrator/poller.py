@@ -65,7 +65,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from specfuse.orchestrator import blockers, herdr, ids, paths
+from specfuse.orchestrator import blockers, herdr, ids, paths, registry_history
 from specfuse.orchestrator._version import resolve_agent_version
 from specfuse.orchestrator.cli import self_provision_if_stale
 from specfuse.orchestrator.validate_event import validate as validate_event
@@ -372,6 +372,14 @@ def _yaml_lines(key: str, val: object, indent: int) -> list[str]:
     return [f"{pad}{key}: {_yaml_scalar(val)}"]
 
 
+def _yaml_history_block(history: dict) -> str:
+    out_lines = ["history:"]
+    for key in NEXT_STEP_HISTORY:
+        if history.get(key):
+            out_lines += _yaml_lines(key, history[key], 2)
+    return "\n".join(out_lines) + "\n"
+
+
 def _yaml_dump_block(data: dict) -> str:
     """Dump a next_step block as YAML, every string double-quoted (else PyYAML would read an
     unquoted `updated` or `since` back as a date, which fails the JSON-schema string type).
@@ -400,18 +408,28 @@ def _rewrite_registry(path: Path, new_state: str, next_step: dict | None) -> Non
         raise RuntimeError(f"registry state line not found in {path.name}")
     new_fm = re.sub(r"^state: .*$", f"state: {new_state}", fm, count=1, flags=re.MULTILINE)
 
-    # 2. strip any existing next_step block (next_step: followed by indented lines)
-    new_fm = re.sub(
-        r"^next_step:\n(?:[ \t]+.*\n)*",
-        "",
-        new_fm,
-        count=1,
-        flags=re.MULTILINE,
-    )
-
-    # 3. insert new block before feature_graph: (or task_graph:) if required
+    # 2. lift the history lists out of the old and the new next_step into the root `history`
+    #    block, which nothing strips: next_step goes at done/abandoned, the history must not.
+    current = yaml.safe_load(fm) or {}
+    history = lift_history(current, next_step)
     if next_step is not None:
-        block = _yaml_dump_block(next_step)
+        next_step = {k: v for k, v in next_step.items() if k not in NEXT_STEP_HISTORY}
+
+    # 3. strip any existing next_step and history blocks (key: followed by indented lines)
+    for key in ("next_step", "history"):
+        new_fm = re.sub(
+            rf"^{key}:\n(?:[ \t]+.*\n)*",
+            "",
+            new_fm,
+            count=1,
+            flags=re.MULTILINE,
+        )
+
+    # 4. insert the new blocks before feature_graph: (or task_graph:)
+    block = _yaml_dump_block(next_step) if next_step is not None else ""
+    if history:
+        block += _yaml_history_block(history)
+    if block:
         anchor = re.search(r"^(feature_graph|task_graph):", new_fm, flags=re.MULTILINE)
         if not anchor:
             # no graph field: append at end of frontmatter
@@ -437,7 +455,9 @@ def write_next_step(path: Path, next_step: dict) -> None:
 
 # Lists on next_step that record what already happened (#206, #212). They outlive the step
 # they were written on: every rewrite of next_step carries them over.
-NEXT_STEP_HISTORY = ("blocked_by_cleared", "needs_human_answered")
+NEXT_STEP_HISTORY = registry_history.KEYS
+lift_history = registry_history.lift
+history_view = registry_history.view
 
 
 def carry_history(old_step: dict | None, new_step: dict) -> dict:
@@ -883,7 +903,8 @@ def watch_blockers(init: Initiative, dry_run: bool, run: blockers.Gh | None = No
     if path is None or not path.is_file():
         print("    (no registry)")
         return False
-    step = parse_frontmatter(path).get("next_step") or {}
+    # next_step with the root history merged in, so a new id never repeats one already kept there
+    step = history_view(parse_frontmatter(path))
     declared = step.get("blocked_by") or []
     if not declared:
         print("    (none declared)")

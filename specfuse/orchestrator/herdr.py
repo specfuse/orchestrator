@@ -109,7 +109,7 @@ def hold_requested(env: Mapping[str, str] | None = None) -> bool:
 
 def owed(next_step: dict | None) -> list[dict]:
     """The `needs_human` items a person still owes: an item carrying an `answer` (#212) is
-    answered, even before `specfuse pm answer` moves it to `needs_human_answered`."""
+    answered, even before `specfuse pm answer` moves it to `history.needs_human_answered`."""
     needs = (next_step or {}).get("needs_human") or []
     return [item for item in needs if isinstance(item, dict) and not item.get("answer")]
 

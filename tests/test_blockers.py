@@ -333,7 +333,8 @@ def test_poller_hands_the_step_back_once_every_blocker_cleared(registry, capsys)
     assert "owner_repo" not in step and "blocking_on" not in step and "blocked_by" not in step
     assert step["summary"].startswith("Blockers cleared (acme/generator#4025, acme/generator#4031, "
                                       "acme/generator@0.32.*); PM to pick up: Regenerate F03")
-    cleared = step["blocked_by_cleared"]
+    assert "blocked_by_cleared" not in step  # kept in the root history block
+    cleared = _fm(registry)["history"]["blocked_by_cleared"]
     assert [c["ref"] for c in cleared] == ["acme/generator#4025", "acme/generator#4031",
                                            "acme/generator@0.32.*"]
     assert all(c["cleared_at"].endswith("Z") for c in cleared)
@@ -424,7 +425,24 @@ def test_a_transition_keeps_the_history(registry, monkeypatch):
     poller.transition_initiative(init, "in_progress", "blocked", "t", dry_run=False, version="1.0.0")
     new = _fm(registry)["next_step"]
     assert new["owner"] == "human"
-    assert new["blocked_by_cleared"] == step["blocked_by_cleared"]
+    assert _fm(registry)["history"]["blocked_by_cleared"] == step["blocked_by_cleared"]
+
+
+def test_closing_the_initiative_keeps_the_history(registry, monkeypatch):
+    """next_step is removed at done; the cleared blockers it recorded are not (#212 follow-up)."""
+    step = _fm(registry)["next_step"]
+    step.pop("blocked_by")
+    step["blocked_by_cleared"] = [{"ref": "acme/old#1", "kind": "issue", "until": "closed",
+                                   "cleared_at": "2026-12-01T00:00:00Z"}]
+    poller.write_next_step(registry, step)
+    init = poller.load_initiative(registry)
+    monkeypatch.setattr(poller, "emit_event", lambda init, event, dry_run: None)
+    poller.transition_initiative(init, "in_progress", "done", "all_tasks_done", dry_run=False,
+                                 version="1.0.0")
+    fm = _fm(registry)
+    assert "next_step" not in fm
+    assert fm["history"]["blocked_by_cleared"] == step["blocked_by_cleared"]
+    assert validate_frontmatter.check(registry) == ([], [])
 
 
 def test_next_step_writer_keeps_every_field_and_reads_back_unchanged():
