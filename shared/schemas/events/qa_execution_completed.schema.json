@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://specfuse.dev/orchestrator/schemas/events/qa_execution_completed.schema.json",
   "title": "qa_execution_completed event payload",
-  "$comment": "Provenance: authored 2026-04-23 in WU 3.3 as the QA execution success signal. Pairs with qa_execution_failed.schema.json. Idempotence key is (task_correlation_id, commit_sha) — or (task_correlation_id, manifest_hash) when a manifest is present (rule authored in FEAT-2026-0003 gate 2): the qa-execution skill refuses to emit a second event with the same pair. Downstream consumers (qa-regression in WU 3.4, qa-curation in WU 3.5) key off this event to confirm a plan has been exercised against a specific commit without regression.",
+  "$comment": "Provenance: authored 2026-04-23 in WU 3.3 as the QA execution success signal. Pairs with qa_execution_failed.schema.json. Idempotence key is (task_correlation_id, commit_sha) — or (task_correlation_id, manifest_hash) when a manifest is present (rule authored in FEAT-2026-0003 gate 2): the qa-execution skill refuses to emit a second event with the same pair. From qa-execution v1.3 (#244) the key also carries `plan_hash`, the plan file's blob hash, so a re-run after a plan-only fix is a new run; an event without `plan_hash` never matches. Downstream consumers (qa-regression in WU 3.4, qa-curation in WU 3.5) key off this event to confirm a plan has been exercised against a specific commit without regression.",
   "description": "Payload shape for the `qa_execution_completed` event emitted by the QA agent on an all-pass qa-execution run. The event's envelope carries a feature-level correlation_id; the payload's `task_correlation_id` narrows to the specific qa_execution task that produced the signal, and `commit_sha` (or `stack_manifest` for a cross-component run) pins the state the plan was run against.",
   "type": "object",
   "additionalProperties": false,
@@ -36,6 +36,11 @@
       "type": "string",
       "description": "Optional stable hash of `stack_manifest`, used with `task_correlation_id` as the idempotence key when a manifest is present in place of `commit_sha`.",
       "pattern": "^[0-9a-f]{64}$"
+    },
+    "plan_hash": {
+      "type": "string",
+      "description": "Git blob hash of the test plan file at `plan_path` as this run read it (`git hash-object <plan file>`: 40 hex characters, or 64 in a SHA-256 repository). Part of the idempotence key, so a run after a plan-only fix at an unchanged commit or manifest is a new run (#244). Optional so events recorded before it validate; the qa-execution skill emits it from v1.3, and a prior event without it never matches the key.",
+      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
     },
     "plan_path": {
       "type": "string",

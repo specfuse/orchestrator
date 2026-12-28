@@ -8,6 +8,7 @@
     "task_correlation_id": "FEAT-2026-0061/T04",
     "commit_sha": "def56789abcdef0123456789abcdef0123456789",
     "plan_path": "/product/test-plans/FEAT-2026-0061.md",
+    "plan_hash": "2222222222222222222222222222222222222222",
     "test_count": 3,
     "failed_tests": [
       {
