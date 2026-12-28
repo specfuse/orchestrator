@@ -44,6 +44,14 @@ running check. Such a feature is left waiting (status `waiting_regen`, not faile
 made) and the summary names the regen entry, where a failure is reported. See
 `specfuse.orchestrator.regen`.
 
+Limits and the stop switch (#249): before it starts each feature's loop, the runner reads
+`project/limits.yml` and the initiative's recorded agent spend, and the stop records of
+`specfuse pm stop`. At or over a limit, or while a stop covers the initiative, it starts nothing
+more for it: the feature's pass status is `over_budget` or `stopped` (no attempt is made), the
+summary names the limit and the measured value or the stop, and the runner exits 4.
+`running.max_features` is enforced with the resource claims: a feature over the cap is left
+waiting (`waiting_resource`) and the next pass retries. See `specfuse.orchestrator.limits`.
+
 Verification cadence (#211): before it starts a feature's loop, the runner prints whether the
 feature's close runs the full suite or the area subset (`specfuse pm verification`). Display
 only; the PM stamps the close unit.
@@ -59,6 +67,8 @@ Exit codes:
   2  gate not armed — use --approve or flip draft WUs to pending then re-run.
   3  poller / adopt error or missing prerequisite (including a failed preflight check:
      a feature could not run).
+  4  a limit of project/limits.yml was reached, or `specfuse pm stop` is in place: nothing
+     more was started (#249).
 
 Usage:
     specfuse runner                              # newest INIT-*.md
@@ -75,7 +85,17 @@ import subprocess
 import sys
 from pathlib import Path
 
-from specfuse.orchestrator import herdr, locate, paths, poller, preflight, regen, resources, verification
+from specfuse.orchestrator import (
+    herdr,
+    limits,
+    locate,
+    paths,
+    poller,
+    preflight,
+    regen,
+    resources,
+    verification,
+)
 from specfuse.orchestrator.cli import self_provision_if_stale
 
 try:
@@ -338,6 +358,8 @@ STATUS_LABELS = {
     "waiting_resource": "waiting on a shared resource (retried next pass)",
     "waiting_regen": "waiting for a regeneration to be green (retried next pass)",
     "could_not_run": "could not run — a preflight check failed (no attempt made)",
+    "over_budget": "not started — a limit of project/limits.yml was reached",
+    "stopped": "not started — `specfuse pm stop` is in place",
 }
 
 
@@ -346,7 +368,8 @@ def emit_summary(correlation_id: str, impl_entries: list[dict],
                  all_impl_done: bool, any_ran: bool,
                  waits: dict[str, str] | None = None,
                  stops: dict[str, str] | None = None,
-                 regens: list[dict] | None = None) -> None:
+                 regens: list[dict] | None = None,
+                 halts: dict[str, str] | None = None) -> None:
     """Final status block + recommended-next-action line.
 
     Replaces the old `[idle] ... QA features ready ...` blob with a grouped
@@ -372,7 +395,7 @@ def emit_summary(correlation_id: str, impl_entries: list[dict],
         # Order: done first, then live-progress, then problems.
         order = ["done", "complete_now", "awaiting_review", "awaiting_review_now",
                  "unarmed", "unarmed_now", "pending", "waiting_resource", "waiting_regen",
-                 "could_not_run", "main", "blocked",
+                 "could_not_run", "over_budget", "stopped", "main", "blocked",
                  "dispatch_failed", "unclear", "loop_error", "not_adopted",
                  "loop_missing", "dry_run", "repo_missing"]
         for s in order:
@@ -398,7 +421,8 @@ def emit_summary(correlation_id: str, impl_entries: list[dict],
     print("RECOMMENDED NEXT")
     print("-" * 60)
     actions = _recommended_actions(impl_entries, feature_status, qa_ready,
-                                   all_impl_done, any_ran, waits, stops, correlation_id, regens)
+                                   all_impl_done, any_ran, waits, stops, correlation_id, regens,
+                                   halts)
     if not actions:
         print("  Nothing to do — every feature is done or awaiting a downstream actor.")
     else:
@@ -412,7 +436,8 @@ def _recommended_actions(impl_entries: list[dict], feature_status: dict[str, str
                          any_ran: bool, waits: dict[str, str] | None = None,
                          stops: dict[str, str] | None = None,
                          correlation_id: str = "<INIT>",
-                         regens: list[dict] | None = None) -> list[str]:
+                         regens: list[dict] | None = None,
+                         halts: dict[str, str] | None = None) -> list[str]:
     """Compose a prioritized list of concrete next-action strings.
 
     Each string starts with a verb and ends with the exact command or pointer
@@ -445,6 +470,24 @@ def _recommended_actions(impl_entries: list[dict], feature_status: dict[str, str
             f"failure is reported against {r['fid']}, {whose}: record the generator issue in "
             f"`next_step.blocked_by` (`kind: issue`, `feature: {r['fid']}`). `specfuse pm status "
             f"--github --initiative {correlation_id}` shows its checks."
+        )
+    # Limits and the stop switch (#249): nothing more was started for the initiative.
+    stopped_fids = sorted(by_status.get("stopped", []))
+    if stopped_fids:
+        why = (halts or {}).get(stopped_fids[0], "a stop is in place")
+        actions.append(
+            f"STOPPED {', '.join(stopped_fids)}: {why}. Nothing more is started; "
+            f"`specfuse pm resume --initiative {correlation_id}` (or `specfuse pm resume` for a "
+            f"stop on every initiative) lifts it."
+        )
+    budget_fids = sorted(by_status.get("over_budget", []))
+    if budget_fids:
+        why = (halts or {}).get(budget_fids[0], "a limit was reached")
+        actions.append(
+            f"OVER BUDGET {', '.join(budget_fids)}: {why}. Nothing more is started for "
+            f"{correlation_id}. Raise the limit in project/limits.yml (`initiatives.{correlation_id}`) "
+            f"if the spend is expected, then re-run `specfuse runner`; `specfuse pm limits "
+            f"--initiative {correlation_id}` shows the spend per feature."
         )
     # Could not run (#224): a preflight check failed, so the loop was not started.
     for fid in sorted(by_status.get("could_not_run", [])):
@@ -611,11 +654,12 @@ def run_loop(repo_path: Path, feature_dir_name: str, dry_run: bool) -> int:
 # --------------------------------------------------------------------------- #
 
 def resource_guard(state_root: Path, correlation_id: str, entry: dict, repo_slug: str,
-                   dry_run: bool) -> resources.Grant:
+                   dry_run: bool, max_running: int | None = None) -> resources.Grant:
     """May this feature start now? Claims its resources when it may (see the module notes)."""
     fid = entry["id"]
     grant = resources.acquire(state_root, correlation_id, fid, repo_slug,
-                              resources.feature_needs(entry), dry_run=dry_run)
+                              resources.feature_needs(entry), dry_run=dry_run,
+                              max_running=max_running)
     for warning in grant.warnings():
         print(f"    [warn] {correlation_id}/{fid}: {warning}")
     return grant
@@ -683,7 +727,8 @@ def close_notes(state_root: Path, fm: dict) -> dict[str, str]:
 # (it owns the terminal), so it shows what each would have reported: `blocked` for every
 # stop but completion. Once seen, a stop keeps the initiative blocked until the runner exits.
 STOPPED_STATUSES = {"blocked", "awaiting_review", "awaiting_review_now",
-                    "unarmed", "unarmed_now", "loop_error", "could_not_run"}
+                    "unarmed", "unarmed_now", "loop_error", "could_not_run",
+                    "over_budget", "stopped"}
 
 
 class HerdrLine:
@@ -823,6 +868,10 @@ def drive(args: argparse.Namespace, registry: Path, repos_root: Path, correlatio
         feature_status: dict[str, str] = {}
         waits: dict[str, str] = {}  # fid -> who holds the resource it waits for (#209)
         stops: dict[str, str] = {}  # fid -> the preflight check that stopped its dispatch (#224)
+        halts: dict[str, str] = {}  # fid -> the limit or stop that kept it from starting (#249)
+        caps, cap_problems = limits.load_config(state_root)
+        for problem in cap_problems:
+            print(f"[warn] {problem}")
         for repo_slug in involved_repos:
             main_path = repo_checkout(repos_root, repo_slug)
             if poller.loop_command(main_path, "loop") is None:
@@ -876,8 +925,17 @@ def drive(args: argparse.Namespace, registry: Path, repos_root: Path, correlatio
                     feature_status[fid] = "loop_missing"
                     continue
 
+                # Limits and the stop switch (#249): start nothing more once one applies.
+                held = limits.halt(state_root, repos_root, correlation_id, graph, limits=caps)
+                if held is not None:
+                    halts[fid] = held.reason
+                    feature_status[fid] = held.status
+                    print(f"[{held.status.replace('_', ' ')}] {correlation_id}/{fid}: loop not "
+                          f"started — {held.reason}")
+                    continue
                 # Shared resources (#209): wait, not fail, while one it needs is held.
-                grant = resource_guard(state_root, correlation_id, entry, repo_slug, args.dry_run)
+                grant = resource_guard(state_root, correlation_id, entry, repo_slug, args.dry_run,
+                                       caps.max_running)
                 if not grant.ok:
                     waits[fid] = grant.message()
                     feature_status[fid] = "waiting_resource"
@@ -975,8 +1033,11 @@ def drive(args: argparse.Namespace, registry: Path, repos_root: Path, correlatio
         done_total = sum(1 for s in feature_status.values() if s in ("done", "complete_now"))
         all_impl_done = bool(impl_entries) and done_total == len(impl_entries)
         emit_summary(correlation_id, impl_entries, feature_status, qa_ready,
-                     all_impl_done, any_ran, waits, stops, regens)
-        # A feature that could not run is a missing prerequisite (exit 3), not a clean stop.
+                     all_impl_done, any_ran, waits, stops, regens, halts)
+        # A limit or a stop (exit 4) outranks a feature that could not run (exit 3, a missing
+        # prerequisite): both are not clean stops.
+        if halts:
+            return limits.EXIT_HALTED
         return 3 if stops else 0
 
 
