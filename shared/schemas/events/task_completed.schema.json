@@ -9,7 +9,7 @@
   "properties": {
     "to_state": {
       "const": "done",
-      "description": "Present only on the closure of a task with no PR to watch (`source: human`, or `source: pm` on the human's explicit instruction). Marks the event as the `in_review → done` transition, as distinct from the `task_completed` an agent emits when it moves its task to `in_review`. Requires `issue`."
+      "description": "Present only on the closure of a task with no PR to watch (`source: human`; `source: pm` on the human's explicit instruction, or by the poller on an all-pass `qa_execution` under `qa_execution_close: auto-on-pass` in `project/autonomy.yml`, #254). Marks the event as the `in_review → done` transition, as distinct from the `task_completed` an agent emits when it moves its task to `in_review`. Requires `issue`."
     },
     "issue": {
       "type": "string",

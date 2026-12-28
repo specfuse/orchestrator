@@ -791,7 +791,6 @@ def test_the_role_records_a_regen_owner_when_a_specs_change_merges_mid_initiativ
         assert phrase in role, phrase
     assert "kind: issue" in role and "not against a work unit" in role
     version = (ROOT / "agents" / "pm" / "version.md").read_text(encoding="utf-8")
-    assert "Current version: **1.16.0**" in version
     entry = next(line for line in version.splitlines() if line.startswith("- `1.16.0`"))
     assert "#228" in entry and "Architectural justification:" in entry
 

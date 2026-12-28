@@ -1,0 +1,24 @@
+# Autonomy dials
+#
+# Seeded by `specfuse pm init` (or `specfuse pm upgrade`, when absent) from the orchestrator's
+# template `shared/templates/autonomy.yml` (template version 1). This file is yours once
+# written: `upgrade` never overwrites it.
+#
+# Some transitions belong to you by default because nothing else could take them, not because
+# each one needs a judgment. This file is where you hand such a transition to the orchestrator,
+# for the whole project or for one initiative (docs/autonomous-operation.md in the orchestrator
+# repo). As seeded, every dial is at its human default: nothing changes until you change it.
+# An unknown dial or value is reported and ignored, so a mistake here keeps you on the path.
+
+# Who moves a reviewed `qa_execution` task to `done` (it has no pull request to watch).
+#   human         you do (shared/rules/state-vocabulary.md, "Closing a task with no PR to watch").
+#   auto-on-pass  the poller does, when the task's latest run is a `qa_execution_completed`
+#                 and no regression is open; a failed run stays yours. It records
+#                 `task_completed` with `source: pm` naming the event it relied on.
+qa_execution_close: human
+
+# Per-initiative values, over the ones above. For example:
+#
+#   initiatives:
+#     INIT-2026-0040: {qa_execution_close: auto-on-pass}
+initiatives: {}

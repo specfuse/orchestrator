@@ -23,6 +23,11 @@ and a `needs_human` notice, which Herdr shows as `blocked`):
   1. Parse the registry frontmatter (feature_graph or legacy task_graph).
   2. Read live GitHub state of every feature issue (state:* label + open/closed),
      matched by the [INIT-YYYY-NNNN/FNN] title prefix across involved_repos.
+  2b. QA closure (#254), only with `qa_execution_close: auto-on-pass` in
+     `project/autonomy.yml`: a `qa_execution` feature in `state:in-review` whose latest
+     run passed, with no regression open, is moved to `state:done`, its issue closed and a
+     `task_completed` (`to_state: done`) recorded, so recomputation releases its dependants
+     in the same pass. See `specfuse.orchestrator.qa_close`.
   3. Dependency recomputation: flip every `state:pending` feature whose
      depends_on targets are all `state:done` to `state:ready`, emitting one
      `task_ready` event per flip. Idempotent under replay; malformed graph state
@@ -40,8 +45,9 @@ Explicitly NOT in this MVP (owned elsewhere / later):
   - feature_state_changed / feature close on last feature done.
 
 State writers respected: this poller is the single writer of the feature-level
-`pending -> ready` transition (acting as the PM agent; source: pm). It does not
-perform any transition it does not own.
+`pending -> ready` transition (acting as the PM agent; source: pm), and, when the operator
+hands it over in `project/autonomy.yml`, of `in_review -> done` on an all-pass
+`qa_execution` task (#254). It does not perform any transition it does not own.
 
 Invocation:
     specfuse poller                      # newest INIT-*.md registry, one pass
@@ -65,7 +71,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from specfuse.orchestrator import blockers, herdr, ids, paths, regen, registry_history
+from specfuse.orchestrator import blockers, herdr, ids, paths, qa_close, regen, registry_history
 from specfuse.orchestrator._version import resolve_agent_version
 from specfuse.orchestrator.cli import self_provision_if_stale
 from specfuse.orchestrator.validate_event import validate as validate_event
@@ -686,6 +692,19 @@ def set_state_label(feat: Feature, new_state: str, dry_run: bool) -> None:
     feat.state_label = new_state
 
 
+def close_issue(feat: Feature, dry_run: bool) -> None:
+    """Close *feat*'s issue as completed (the `in_review -> done` of a task with no PR, #254)."""
+    assert feat.issue_repo and feat.issue_number
+    if dry_run:
+        print(f"    [dry-run] would close {feat.issue_repo}#{feat.issue_number} as completed")
+        return
+    proc = subprocess.run(["gh", "issue", "close", str(feat.issue_number), "--repo",
+                           feat.issue_repo, "--reason", "completed"], capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"issue close failed: {proc.stderr.strip()}")
+    feat.gh_state = "CLOSED"
+
+
 # --------------------------------------------------------------------------- #
 # feature label history (#155)
 # --------------------------------------------------------------------------- #
@@ -1013,6 +1032,16 @@ def run_pass(init: Initiative, backend: DispatchBackend, dry_run: bool) -> None:
 
     # 0b. Regeneration entries (#228): is each regen branch green, is its pull request merged.
     evaluate_regens(init)
+
+    # 0c. QA closure (#254): an all-pass qa_execution in review, when the operator opted in.
+    if any(f.ftype == "qa_execution" and f.state_label == "state:in-review"
+           for f in init.features.values()):
+        print("  qa closure:")
+        closed = qa_close.close_passed(init, read_event_log(init), paths.state_root(), dry_run,
+                                       version, flip=flip_state_label, close_issue=close_issue,
+                                       emit=emit_event, skeleton=event_skeleton)
+        if not closed:
+            print("    (none closed)")
 
     # 1. Dependency recomputation (single-writer pending -> ready)
     print("  recompute:")

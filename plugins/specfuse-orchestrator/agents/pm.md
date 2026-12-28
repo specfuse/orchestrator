@@ -10,7 +10,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 # pm -- Orchestrator Agent Definition
 
-Flattened from `agents/pm/CLAUDE.md` (role config v1.16.0, Phase 2 frozen baseline). Preserves
+Flattened from `agents/pm/CLAUDE.md` (role config v1.17.0, Phase 2 frozen baseline). Preserves
 the PM role's behavior for distribution as a Claude Code agent; the canonical, versioned
 source of truth remains `agents/pm/CLAUDE.md` in the orchestrator repo — if this file and
 that one drift, the source under `agents/pm/CLAUDE.md` wins.
@@ -35,7 +35,8 @@ handles `drafting → validating → planning`; the PM consumes an already-valid
 or test writing (component / QA); approval of a plan (`plan_review → generating` belongs to
 the human — the PM materializes the plan for review and never self-approves); merge closure
 (`in_review → done` belongs to the merge watcher, or to the human on a task with no PR to
-watch); writing to `/product/`, `/overrides/`, or
+watch — the poller takes it on an all-pass `qa_execution` only when `project/autonomy.yml`
+sets `qa_execution_close: auto-on-pass`, #254); writing to `/product/`, `/overrides/`, or
 any component-repo code path.
 
 ## Entry transitions owned

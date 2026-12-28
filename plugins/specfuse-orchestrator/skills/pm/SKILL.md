@@ -9,7 +9,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -->
 
 Converted from the orchestrator repo's PM role (`agents/pm/CLAUDE.md`, role
-config v1.16.0); preserves that role's behavior for human-driven, conversational
+config v1.17.0); preserves that role's behavior for human-driven, conversational
 invocation as a plugin skill. Read-and-act router: the human asks in natural
 language, this skill loads the PM role and routes to the right sub-behavior.
 
@@ -193,7 +193,10 @@ status question, or trigger one of the PM role's owned transitions.
    record the human's `in_review -> done` on a feature with no PR to watch when
    the human explicitly instructs it for that feature, per
    `shared/rules/state-vocabulary.md` §"Closing a task with no PR to watch",
-   with `payload.close` and `source: "pm"` when the closure overrides the loop);
+   with `payload.close` and `source: "pm"` when the closure overrides the loop,
+   and that the poller closes an all-pass `qa_execution` feature with no
+   regression open when `project/autonomy.yml` sets `qa_execution_close:
+   auto-on-pass`, #254);
    never self-approves a plan; never mints a feature-level correlation ID
    outside the drafted plan; never abandons a live feature except cascading
    from a human-directed initiative abandonment.

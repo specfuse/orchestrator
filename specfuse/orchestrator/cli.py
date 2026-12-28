@@ -19,7 +19,8 @@ and `project/coordination-conventions.md`, from the packaged templates under
 resources the runner serializes features on (#209), `project/preflight.yml`, the checks
 the runner and the QA dispatcher run before starting a feature that needs a host (#224), and
 `project/planning.yml`, the size bound of an implementation feature (#226), and
-`project/limits.yml`, what one initiative may spend and how many features run at once (#249).
+`project/limits.yml`, what one initiative may spend and how many features run at once (#249),
+and `project/autonomy.yml`, the transitions the orchestrator may take alone (#254).
 `gh repo create` and the interactive
 org/repo prompts stay out of scope (operator-run or a later flag).
 
@@ -371,6 +372,8 @@ _PROJECT_SEEDS: tuple[tuple[str, str], ...] = (
     ("planning.yml", "planning.yml"),
     # What one initiative may spend and how many features run at once (#249).
     ("limits.yml", "limits.yml"),
+    # The transitions the operator lets the orchestrator take alone (#248, #254).
+    ("autonomy.yml", "autonomy.yml"),
 )
 
 
