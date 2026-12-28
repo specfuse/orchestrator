@@ -15,6 +15,7 @@ Human-readable document shapes that ride on top of the machine contracts in `/sh
 - `resources.yml` — the `project/resources.yml` seed, seeded and kept the same way: the shared execution resources features hold while their loops run, each with a description and an optional `check` command, that `specfuse runner` serializes features on (`docs/execution-resources.md`). Seeded empty. Not installed into component repos.
 - `preflight.yml` — the `project/preflight.yml` seed, seeded and kept the same way: the named checks (a command, the exit code expected of it, an optional timeout and description) that `specfuse runner` and the QA dispatcher run before starting a feature whose registry entry names them, and that `specfuse pm preflight` runs on request (`docs/environment-and-preflight.md`). Seeded empty. Not installed into component repos.
 - `planning.yml` — the `project/planning.yml` seed, seeded and kept the same way: the bounds the PM measures a plan against, today `feature_size` (`max_work_units`, `max_gates`), the largest implementation feature planned without the human's acceptance, read by `specfuse pm evidence` (`docs/feature-size.md`). Seeded with the defaults (12 work units, 2 gates). Not installed into component repos.
+- `limits.yml` — the `project/limits.yml` seed, seeded and kept the same way: per-initiative spend and agent-time limits and the cap on features running at once, enforced by `specfuse runner` and the QA dispatcher (`docs/limits.md`). Seeded with no limits. Not installed into component repos.
 
 ## Revision
 

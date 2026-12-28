@@ -30,6 +30,12 @@ feature is recorded as "could not run" under `.specfuse-run/could-not-run/`. Tha
 run: no `qa_execution_failed` is emitted and nothing is written to the event log. A one-pass
 run then exits 1. In a dry run no check command is run. See `specfuse.orchestrator.preflight`.
 
+Limits and the stop switch (#249): no QA session is started for an initiative that a
+`specfuse pm stop` covers or that has reached a limit of `project/limits.yml`; the issue keeps
+`state:ready`. With `running.max_features`, a QA session counts as a running feature: it is
+claimed like one, and is left waiting while the cap is reached. A one-pass run that left a
+feature halted this way exits 4. See `specfuse.orchestrator.limits`.
+
 Requires the `gh` CLI authenticated and `claude` available (for non-dry runs).
 """
 from __future__ import annotations
@@ -42,7 +48,7 @@ import sys
 import time
 from pathlib import Path
 
-from specfuse.orchestrator import decisions, ids, paths, preflight, resources
+from specfuse.orchestrator import decisions, ids, limits, paths, preflight, resources
 
 try:
     import yaml
@@ -56,6 +62,7 @@ QA_CLAUDE = "agents/qa/CLAUDE.md"
 DISPATCHED = "dispatched"
 WAITING = "waiting"              # a resource it needs is held (#209)
 COULD_NOT_RUN = "could_not_run"  # a preflight check failed (#224)
+HALTED = "halted"                # a stop or a limit of project/limits.yml (#249)
 DRY_RUN = "dry_run"
 
 TITLE_ID_RE = re.compile(rf"\[({ids.ROOT_ID}(?:/F\d{{2}})?)\]")
@@ -122,10 +129,12 @@ def resource_grant(cid: str, slug: str, dry: bool) -> resources.Grant | None:
     """Claim the QA feature's resources, or None (with the reason printed) while one is held."""
     entry = registry_entry(cid)
     needs = resources.feature_needs(entry) if entry else []
-    if not needs:
+    caps, _problems = limits.load_config(paths.state_root())
+    if (not needs and not caps.max_running) or "/" not in cid:
         return resources.Grant(cid, True)
     initiative, fid = cid.split("/", 1)
-    grant = resources.acquire(paths.state_root(), initiative, fid, slug, needs, dry_run=dry)
+    grant = resources.acquire(paths.state_root(), initiative, fid, slug, needs, dry_run=dry,
+                              max_running=caps.max_running)
     for warning in grant.warnings():
         print(f"    [warn] {cid}: {warning}")
     if not grant.ok:
@@ -156,12 +165,30 @@ def preflight_ok(cid: str, dry: bool) -> bool:
     return False
 
 
+def halted(cid: str) -> bool:
+    """True, with the reason printed, when a stop or a limit keeps *cid*'s initiative from
+    starting anything (#249)."""
+    if "/" not in cid:
+        return False
+    initiative = cid.split("/", 1)[0]
+    state_root = paths.state_root()
+    held = limits.halt(state_root, state_root.parent, initiative)
+    if held is None:
+        return False
+    print(f"    [{held.status.replace('_', ' ')}] {cid}: no QA session started, left "
+          f"state:ready — {held.reason}")
+    return True
+
+
 def dispatch_one(issue: dict, dry: bool) -> str:
-    """Dispatch one ready QA issue; returns DISPATCHED, WAITING, COULD_NOT_RUN or DRY_RUN."""
+    """Dispatch one ready QA issue; returns DISPATCHED, WAITING, COULD_NOT_RUN, HALTED or
+    DRY_RUN."""
     slug = issue["_repo"]
     num = issue["number"]
     m = TITLE_ID_RE.search(issue["title"])
     cid = m.group(1) if m else f"{slug}#{num}"
+    if halted(cid):
+        return HALTED
     grant = resource_grant(cid, slug, dry)
     if grant is None:
         return WAITING
@@ -198,9 +225,11 @@ def _dispatch(issue: dict, slug: str, num: int, cid: str) -> None:
 
 
 def run_pass(repos: list[str], dry: bool) -> int:
-    """One pass over *repos*; returns how many ready features could not run (#224)."""
+    """One pass over *repos*; returns the pass's exit code: 4 when a stop or a limit held a
+    feature back (#249), 1 when a ready feature could not run (#224), else 0."""
     total = 0
     could_not_run = 0
+    held_back = 0
     for slug in repos:
         try:
             issues = ready_qa_issues(slug)
@@ -210,12 +239,15 @@ def run_pass(repos: list[str], dry: bool) -> int:
         if issues:
             print(f"  {slug}: {len(issues)} ready {QA_LABEL}")
         for issue in issues:
-            if dispatch_one(issue, dry) == COULD_NOT_RUN:
-                could_not_run += 1
+            outcome = dispatch_one(issue, dry)
+            could_not_run += outcome == COULD_NOT_RUN
+            held_back += outcome == HALTED
             total += 1
     if total == 0:
         print(f"  no ready {QA_LABEL} issues")
-    return could_not_run
+    if held_back:
+        return limits.EXIT_HALTED
+    return 1 if could_not_run else 0
 
 
 def main() -> int:
@@ -247,8 +279,8 @@ def main() -> int:
             one()
             time.sleep(args.interval)
     else:
-        if one():
-            return 1  # a ready feature could not run: a preflight check failed (#224)
+        # 1: a ready feature could not run (#224); 4: a stop or a limit held one back (#249).
+        return one()
     return 0
 
 

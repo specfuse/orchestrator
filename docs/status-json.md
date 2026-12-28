@@ -180,6 +180,13 @@ restate it.
 | `initiatives[].decisions.low_confidence` | integer | stable | Current agent-taken decisions with `confidence: low`. |
 | `initiatives[].decisions.under_review` | integer | stable | Current decisions with an open review. |
 | `initiatives[].decisions.invalid` | integer | stable | Files that fail `specfuse pm decisions check`; not counted above. |
+| `initiatives[].limits` | object | stable | The initiative's agent spend against `project/limits.yml`, and any stop ([`limits.md`](limits.md), #249). |
+| `initiatives[].limits.cost_usd` | number | stable | Agent spend recorded in the loop folders of its implementation features (attempts and terminal judge), in USD. QA sessions are not counted. |
+| `initiatives[].limits.agent_hours` | number | stable | Agent time summed over those attempts, in hours (not time since approval). |
+| `initiatives[].limits.max_cost_usd` | number or null | stable | The limit that applies to this initiative; null when none. |
+| `initiatives[].limits.max_agent_hours` | number or null | stable | Same, for agent time. |
+| `initiatives[].limits.over` | list | stable | One line per limit reached, naming the limit and the measured value; empty when none. While it is not empty the runner and the QA dispatcher start nothing more for the initiative. |
+| `initiatives[].limits.stopped` | object or null | stable | The `specfuse pm stop` record that covers the initiative (its own, else the one for every initiative): `{initiative, reason, by, at}`, `initiative` null for a stop on every initiative. Null when none. |
 | `initiatives[].escalations` | list | stable | The unanswered escalations of this initiative (same shape as `escalations[]`). |
 | `escalations` | list | stable | Every unanswered escalation in `inbox/human-escalation/`, whatever its initiative. |
 | `escalations[].file` | string | stable | Inbox file, relative to the state root. |

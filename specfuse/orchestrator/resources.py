@@ -323,6 +323,10 @@ def external_conflicts(needs: list[dict], external: dict[str, dict]) -> tuple[li
 
 def describe(conflict: dict) -> str:
     """One line naming who holds what."""
+    if conflict["kind"] == "capacity":
+        return (f"{conflict['running']} features already running "
+                f"({', '.join(conflict['holders'])}); running.max_features in "
+                f"project/limits.yml is {conflict['max']}")
     if conflict["kind"] == "internal":
         where = f"pid {conflict.get('pid')}" + (f" on {conflict['host']}" if conflict.get("host") != _host() else "")
         return (f"{conflict['resource']} ({conflict['mode']}) is held by {conflict['holder']} "
@@ -358,14 +362,28 @@ class Grant:
             self.claim_path = None
 
 
+def capacity_conflicts(claims: list[dict], feature: str, max_running: int | None) -> list[dict]:
+    """A `capacity` conflict when *max_running* features other than *feature* already run (#249)."""
+    if not max_running:
+        return []
+    others = [c.get("feature", "?") for c in claims if c.get("feature") != feature]
+    if len(others) < max_running:
+        return []
+    return [{"kind": "capacity", "resource": "running.max_features", "max": max_running,
+             "running": len(others), "holders": sorted(others)}]
+
+
 def acquire(state_root: Path, initiative: str, fid: str, repo: str, needs: list[dict], *,
-            dry_run: bool = False, config: dict[str, dict] | None = None) -> Grant:
+            dry_run: bool = False, config: dict[str, dict] | None = None,
+            max_running: int | None = None) -> Grant:
     """Decide whether `initiative/fid` may start now, and when it may, claim its resources.
 
     Check commands run first; then, under the claims lock, the live claims of every
-    initiative are read and, when nothing conflicts, this feature's claim is written. In a
-    dry run nothing is written (the verdict is still computed). Call `Grant.release()` when
-    the run ends; a claim left by a crashed driver goes stale with its process.
+    initiative are read and, when nothing conflicts, this feature's claim is written. With
+    *max_running* (`running.max_features` of `project/limits.yml`, #249), a feature is also
+    refused while that many other features hold a claim. In a dry run nothing is written
+    (the verdict is still computed). Call `Grant.release()` when the run ends; a claim left
+    by a crashed driver goes stale with its process.
     """
     feature = f"{initiative}/{fid}"
     if config is None:
@@ -374,11 +392,15 @@ def acquire(state_root: Path, initiative: str, fid: str, repo: str, needs: list[
     undeclared = [n for n in names if n not in config]
     conflicts, unknown = external_conflicts(needs, external_holders(state_root, names, config))
     if dry_run:
-        conflicts += internal_conflicts(needs, read_claims(state_root), feature)
+        claims = read_claims(state_root)
+        conflicts += internal_conflicts(needs, claims, feature)
+        conflicts += capacity_conflicts(claims, feature, max_running)
         return Grant(feature, not conflicts, conflicts, unknown, undeclared)
     with _locked(state_root):
         _prune(state_root)
-        conflicts += internal_conflicts(needs, read_claims(state_root), feature)
+        claims = read_claims(state_root)
+        conflicts += internal_conflicts(needs, claims, feature)
+        conflicts += capacity_conflicts(claims, feature, max_running)
         if conflicts:
             return Grant(feature, False, conflicts, unknown, undeclared)
         path = _claim_path(state_root, initiative, fid)

@@ -18,7 +18,9 @@ and `project/coordination-conventions.md`, from the packaged templates under
 `specfuse pm readiness` reads (#213), `project/resources.yml`, the shared execution
 resources the runner serializes features on (#209), `project/preflight.yml`, the checks
 the runner and the QA dispatcher run before starting a feature that needs a host (#224), and
-`project/planning.yml`, the size bound of an implementation feature (#226). `gh repo create` and the interactive
+`project/planning.yml`, the size bound of an implementation feature (#226), and
+`project/limits.yml`, what one initiative may spend and how many features run at once (#249).
+`gh repo create` and the interactive
 org/repo prompts stay out of scope (operator-run or a later flag).
 
 `init` is local-first (FEAT-2026-0001/T01): it does NOT run `git init` unless
@@ -367,6 +369,8 @@ _PROJECT_SEEDS: tuple[tuple[str, str], ...] = (
     ("preflight.yml", "preflight.yml"),
     # The bounds the PM measures a plan against: the size of an implementation feature (#226).
     ("planning.yml", "planning.yml"),
+    # What one initiative may spend and how many features run at once (#249).
+    ("limits.yml", "limits.yml"),
 )
 
 
@@ -728,6 +732,22 @@ def build_parser() -> argparse.ArgumentParser:
         add_help=False,
     )
     subparsers.add_parser(
+        "limits",
+        help="each initiative's agent spend against project/limits.yml, and any stop (read only)",
+        add_help=False,
+    )
+    subparsers.add_parser(
+        "stop",
+        help="stop every driver from starting anything more, for one initiative (--initiative) "
+             "or all; a running work unit finishes (undo with `resume`)",
+        add_help=False,
+    )
+    subparsers.add_parser(
+        "resume",
+        help="remove a `stop` (one initiative with --initiative, else every stop)",
+        add_help=False,
+    )
+    subparsers.add_parser(
         "validate-changes",
         help="validate the event lines a branch appends and the registry frontmatter it "
              "changes, against --base (what the specfuse-validate workflow runs)",
@@ -796,6 +816,10 @@ def main(argv: list[str] | None = None) -> int:
         from specfuse.orchestrator import preflight
 
         return preflight.main([*argv[1:], *remainder])
+    if args.command in ("limits", "stop", "resume"):
+        from specfuse.orchestrator import limits
+
+        return limits.main([args.command, *argv[1:], *remainder])
     if args.command == "validate-changes":
         from specfuse.orchestrator import validate_changes
 

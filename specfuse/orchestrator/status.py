@@ -39,6 +39,7 @@ from specfuse.orchestrator import (
     blockers,
     decisions,
     herdr,
+    limits,
     locate,
     paths,
     regen,
@@ -402,6 +403,8 @@ def initiative_view(path: Path, state_root: Path, repos_root: Path, *,
         "blockers": blocker_views(fm.get("next_step"), github=github),
         "features": features,
         "decisions": decisions.summary(state_root, init_id),
+        "limits": limits.view(state_root, repos_root, init_id,
+                              fm.get("feature_graph") or fm.get("task_graph") or [], events),
         "escalations": [e for e in (escalations or [])
                         if e["correlation_id"] and e["correlation_id"].split("/")[0] == init_id],
     }
@@ -540,6 +543,16 @@ def render_text(status: dict) -> str:
                                                              (dec["invalid"], "failing the check")) if n)
             lines.append(f"  decisions: {dec['current']} current, {dec['agent_taken']} taken by agents "
                          f"({dec['low_confidence']} low confidence){extra}")
+        cap = init.get("limits") or {}
+        if cap.get("max_cost_usd") or cap.get("max_agent_hours") or cap.get("cost_usd"):
+            of_cost = f" of ${cap['max_cost_usd']:.2f}" if cap.get("max_cost_usd") else ""
+            of_hours = f" of {cap['max_agent_hours']:g} h" if cap.get("max_agent_hours") else ""
+            lines.append(f"  spend: ${cap['cost_usd']:.2f}{of_cost}, agent time "
+                         f"{cap['agent_hours']:.1f} h{of_hours}")
+        for reason in cap.get("over") or []:
+            lines.append(f"  over budget: {reason} — nothing more is started")
+        if cap.get("stopped"):
+            lines.append(f"  {limits.describe_stop(cap['stopped'])} — `specfuse pm resume` lifts it")
         lines.append("")
     shown = [r for r in status.get("resources") or [] if r["held_by"] or r["external"]]
     if shown:

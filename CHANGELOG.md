@@ -26,6 +26,11 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- `project/limits.yml` (seeded by `specfuse pm init` / `upgrade`, never overwritten; seeded with no limits): `initiative.max_cost_usd` and `initiative.max_agent_hours`, per-initiative values under `initiatives.<INIT>`, and `running.max_features`. `specfuse runner` reads the initiative's recorded agent spend (attempt cost and duration, terminal judge cost, from its implementation features' loop folders) before starting each feature; at a limit it starts nothing more for the initiative, gives the feature the new pass status `over_budget`, and exits 4. The QA dispatcher starts no QA session for such an initiative (a one-pass run exits 4). Over `running.max_features` a feature or QA session is left waiting like one whose resource is held. `specfuse.orchestrator.resources.acquire` gains `max_running`. See `docs/limits.md` (#249)
+- `specfuse pm stop [--initiative ID] [--reason TEXT]` / `specfuse pm resume [--initiative ID]`: a stop record under `.specfuse-run/stop/` that every driver reads before starting a feature; the runner gives the feature the pass status `stopped` and exits 4. `specfuse pm limits [--initiative ID] [--json]` prints spend against limits and any stop; `specfuse pm status` gains `initiatives[].limits` (#249)
+
 ### Fixed
 
 - `qa-execution` no longer skips a re-run after a plan-only fix: its idempotence key carries `plan_hash`, the plan file's git blob hash, beside the commit or manifest hash, so a changed plan at an unchanged commit is a new run; an unchanged plan at an unchanged commit still skips. `qa_execution_completed` and `qa_execution_failed` gain the optional `plan_hash` (additive: events without it validate, and never match the key) (#244)
