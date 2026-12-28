@@ -188,6 +188,38 @@ confirmed, so no answer is a "no".
 
 Keep checks fast and free of side effects: they run before every dispatch that names them.
 
+### Remedies
+
+A check may name one command that fixes what it finds (#253): applying pending database
+migrations, starting a container, refreshing a test token.
+
+```yaml
+checks:
+  db-migrated:
+    description: Every functional database is at the latest migration.
+    command: "scripts/db-at-latest-migration.sh"
+    remedy: "scripts/db-migrate-all.sh"
+    remedy_timeout_seconds: 600   # optional, default 300, at most 900
+```
+
+When the check fails, the remedy runs once, the same way a check does (`sh -c`, from the
+orchestration repo's root, your environment), and then **the check runs again. Only the
+re-check decides**: a remedy that exits 0 but leaves the check failing is a failed check. A
+remedy that exits non-zero, cannot start or times out is a failed check too, and the check is
+not re-run.
+
+The drivers (`specfuse runner`, the QA dispatcher) always apply remedies; `specfuse pm
+preflight` applies them only with `--remedy`. A driver prints `[remedied] <feature>: …` for
+each check its remedy fixed, and keeps what it applied for the feature's latest dispatch in
+`.specfuse-run/remedied/<INIT>-<FNN>.json` (`{feature, ok, remedies: [{check, remedied, ok,
+exit_code, seconds, output, output_truncated, error}], at}`, runtime state, never committed;
+removed by a dispatch that needed no remedy). A failed check's result carries its `remedy`
+too, in the "could not run" record and in `--json`. In a dry run no remedy runs.
+
+A remedy changes the environment, so it is where side effects belong, not in the check. Make
+it safe to run when nothing is wrong (idempotent): it runs whenever the check fails, for
+whichever feature names the check. The same secrets rule applies to its output.
+
 ### Secrets
 
 The orchestrator **never prints environment values**. It does print a failed check's output
@@ -226,16 +258,19 @@ checks it would run.
 ### Running them yourself: `specfuse pm preflight`
 
 ```sh
-specfuse pm preflight [--initiative ID [--feature FNN] | --check NAME ...] [--list] [--json] [--state-root PATH]
+specfuse pm preflight [--initiative ID [--feature FNN] | --check NAME ...] [--remedy] [--list] [--json] [--state-root PATH]
 ```
 
 - `--initiative ID --feature FNN`: the checks that feature declares. Without `--feature`:
   those of every feature of the initiative.
 - `--check NAME` (repeatable): the named checks.
 - Neither: every declared check.
+- `--remedy`: run a failing check's `remedy` once, then the check again.
 - `--list`: print the declared checks and run nothing.
 - `--json`: `{feature, ok, failed, results[], problems[]}`; each result is
-  `{name, description, ok, exit_code, expected_exit, seconds, output, output_truncated, error}`.
+  `{name, description, ok, exit_code, expected_exit, seconds, output, output_truncated, error}`,
+  plus `remedy` (`{ok, exit_code, seconds, output, output_truncated, error}`) and `remedied`
+  when a remedy ran.
 
 Exit `0` when every check passed (or there was none to run), `1` when one failed, with
 `error: <feature> could not run:` and each failed check's name and output on stderr, `2` on a

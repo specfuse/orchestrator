@@ -42,6 +42,21 @@ Unlike a resource's `check` command (`resources.py`), a preflight check that can
 answer **does** stop the dispatch: its whole purpose is to keep a session from starting
 against an environment nobody confirmed.
 
+**Remedies (#253).** A check may name one command that fixes what it finds, run once when the
+check fails, after which the check runs again:
+
+      db-migrated:
+        command: "scripts/db-at-latest-migration.sh"
+        remedy: "scripts/db-migrate-all.sh"
+        remedy_timeout_seconds: 600   # optional, default 300, at most 900
+
+Only the re-check decides: a remedy that exits 0 but leaves the check failing is a failed
+check, and so is one that fails, cannot start or times out (the check is then not re-run).
+The drivers (`specfuse runner`, the QA dispatcher) apply remedies; `specfuse pm preflight`
+applies them only with `--remedy`. Each remedy's output is printed with the check's, and the
+remedies a driver applied are kept in `.specfuse-run/remedied/<INIT>-<FNN>.json` (the latest
+dispatch's; runtime state, never committed). A dry run runs neither.
+
 **Secrets.** The command's output (standard output and error together, the last part of it)
 is printed and kept in the "could not run" record. Environment values are never printed by
 this module; a check must not echo a secret either (no `set -x`, no `curl -v` with an
@@ -79,6 +94,8 @@ RECORDS_DIR = resources.RUN_DIR / "could-not-run"
 COULD_NOT_RUN = "could_not_run"
 DEFAULT_TIMEOUT = 60.0
 MAX_TIMEOUT = 900.0
+DEFAULT_REMEDY_TIMEOUT = 300.0
+REMEDIED_DIR = resources.RUN_DIR / "remedied"
 # The tail of a check's output that is printed and recorded.
 MAX_OUTPUT_CHARS = 4000
 
@@ -128,6 +145,15 @@ def load_config(state_root: Path) -> tuple[dict[str, dict], list[str]]:
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
             problems.append(f"{where}: {name}.timeout_seconds must be a positive number")
             continue
+        remedy = spec.get("remedy")
+        if remedy is not None and (not isinstance(remedy, str) or not remedy.strip()):
+            problems.append(f"{where}: {name}.remedy must be a shell command")
+            continue
+        remedy_timeout = spec.get("remedy_timeout_seconds", DEFAULT_REMEDY_TIMEOUT)
+        if isinstance(remedy_timeout, bool) or not isinstance(remedy_timeout, (int, float)) \
+                or remedy_timeout <= 0:
+            problems.append(f"{where}: {name}.remedy_timeout_seconds must be a positive number")
+            continue
         description = spec.get("description")
         out[name] = {
             "description": str(description).strip() if description else None,
@@ -135,6 +161,9 @@ def load_config(state_root: Path) -> tuple[dict[str, dict], list[str]]:
             "expected_exit": expected,
             "timeout": min(float(timeout), MAX_TIMEOUT),
         }
+        if remedy is not None:
+            out[name]["remedy"] = remedy
+            out[name]["remedy_timeout"] = min(float(remedy_timeout), MAX_TIMEOUT)
     return out, problems
 
 
@@ -201,7 +230,34 @@ def run_check(name: str, spec: dict, state_root: Path) -> dict:
     return result
 
 
+def run_with_remedy(name: str, spec: dict, state_root: Path) -> dict:
+    """Run a check; when it fails and declares a `remedy`, run the remedy once and the check
+    again. The result is the re-check's (the first run's when the remedy did not succeed),
+    with `remedy`: `{ok, exit_code, seconds, output, output_truncated, error}` and
+    `remedied`: whether the re-check passed. Only the re-check decides."""
+    first = run_check(name, spec, state_root)
+    if first["ok"] or not spec.get("remedy"):
+        return first
+    fix = run_check(name, {"command": spec["remedy"], "expected_exit": 0,
+                           "timeout": spec.get("remedy_timeout", DEFAULT_REMEDY_TIMEOUT)},
+                    state_root)
+    remedy = {k: fix[k] for k in ("ok", "exit_code", "seconds", "output", "output_truncated",
+                                  "error")}
+    result = run_check(name, spec, state_root) if fix["ok"] else first
+    return {**result, "remedy": remedy, "remedied": bool(fix["ok"] and result["ok"])}
+
+
 def _why(result: dict) -> str:
+    remedy = result.get("remedy")
+    if remedy and not remedy["ok"]:
+        failed = remedy["error"] or f"exited {remedy['exit_code']}"
+        return f"{_check_why(result)}; its remedy failed ({failed})"
+    if remedy:
+        return f"{_check_why(result)} after its remedy"
+    return _check_why(result)
+
+
+def _check_why(result: dict) -> str:
     if result["error"]:
         return result["error"]
     return f"exited {result['exit_code']}, expected {result['expected_exit']}"
@@ -222,7 +278,11 @@ class Report:
         return [r["name"] for r in self.results if not r["ok"]]
 
     def passed_line(self) -> str:
-        return ", ".join(f"{r['name']} ok" for r in self.results)
+        return ", ".join(f"{r['name']} ok" + (" (remedied)" if r.get("remedied") else "")
+                         for r in self.results)
+
+    def remedied(self) -> list[str]:
+        return [r["name"] for r in self.results if r.get("remedied")]
 
     def summary(self) -> str:
         """One line naming each failed check and why, without its output."""
@@ -241,6 +301,12 @@ class Report:
                 if r["output_truncated"]:
                     lines.append("    | (earlier output cut)")
                 lines.extend(f"    | {line}" for line in r["output"].splitlines())
+            remedy = r.get("remedy")
+            if remedy and remedy["output"]:
+                lines.append("    remedy output:")
+                if remedy["output_truncated"]:
+                    lines.append("    | (earlier output cut)")
+                lines.extend(f"    | {line}" for line in remedy["output"].splitlines())
         lines.extend(self.problems)
         return "\n".join(lines)
 
@@ -249,10 +315,12 @@ class Report:
                 "problems": self.problems}
 
 
-def run(state_root: Path, names: list[str], config: dict[str, dict] | None = None) -> Report:
+def run(state_root: Path, names: list[str], config: dict[str, dict] | None = None, *,
+        remedy: bool = False) -> Report:
     """Run the checks named, in order, all of them. A name `project/preflight.yml` does not
     declare is a failed check; so is every check when the file is malformed. No names runs
-    nothing and is ok."""
+    nothing and is ok. With *remedy*, a failing check's remedy runs once before the check
+    is final (`run_with_remedy`)."""
     names = list(dict.fromkeys(names))
     if not names:
         return Report()
@@ -268,7 +336,8 @@ def run(state_root: Path, names: list[str], config: dict[str, dict] | None = Non
                 "expected_exit": None, "seconds": 0.0, "output": "", "output_truncated": False,
                 "error": f"not declared in {PREFLIGHT_FILE.as_posix()}"})
             continue
-        report.results.append(run_check(name, spec, state_root))
+        report.results.append(run_with_remedy(name, spec, state_root) if remedy
+                              else run_check(name, spec, state_root))
     return report
 
 
@@ -291,6 +360,26 @@ def record_could_not_run(state_root: Path, initiative: str, fid: str, report: Re
         "feature": f"{initiative}/{fid}", "initiative": initiative, "id": fid,
         "outcome": COULD_NOT_RUN, "failed": report.failed(), "problems": report.problems,
         "results": [r for r in report.results if not r["ok"]],
+        "at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def record_remedied(state_root: Path, initiative: str, fid: str, report: Report) -> Path | None:
+    """Keep the remedies a driver applied for a feature's latest dispatch (#253), or remove
+    the record when none was needed. Runtime state under `.specfuse-run/`, never committed."""
+    path = state_root / REMEDIED_DIR / f"{initiative}-{fid}.json"
+    applied = [r for r in report.results if r.get("remedy")]
+    if not applied:
+        with contextlib.suppress(OSError):
+            path.unlink()
+        return None
+    resources.ensure_run_root(state_root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({
+        "feature": f"{initiative}/{fid}", "ok": report.ok,
+        "remedies": [{"check": r["name"], "remedied": r.get("remedied", False), **r["remedy"]}
+                     for r in applied],
         "at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }, indent=2) + "\n", encoding="utf-8")
     return path
@@ -331,7 +420,12 @@ def guard(state_root: Path, initiative: str, fid: str, entry: dict | None, *,
     if dry_run:
         print(f"    [dry] {initiative}/{fid}: would run preflight checks: {', '.join(names)}")
         return None
-    report = run(state_root, names)
+    report = run(state_root, names, remedy=True)
+    record_remedied(state_root, initiative, fid, report)
+    for r in report.results:
+        if r.get("remedied"):
+            print(f"    [remedied] {initiative}/{fid}: preflight check {r['name']} failed, its "
+                  f"remedy ran ({r['remedy']['seconds']:g}s) and the check now passes")
     if report.ok:
         clear_could_not_run(state_root, initiative, fid)
     else:
@@ -349,7 +443,8 @@ def _render(report: Report, title: str) -> str:
     width = max((len(r["name"]) for r in report.results), default=0)
     for r in report.results:
         mark = "ok" if r["ok"] else "FAILED"
-        detail = f"({r['seconds']:g}s)" if r["ok"] else _why(r)
+        detail = (f"({r['seconds']:g}s{', remedied' if r.get('remedied') else ''})" if r["ok"]
+                  else _why(r))
         described = f"  {r['description']}" if r["description"] else ""
         lines.append(f"  {r['name']:{width}}  {mark:6}  {detail}{described}")
     return "\n".join(lines) + "\n"
@@ -361,6 +456,7 @@ def _render_list(config: dict[str, dict]) -> str:
     width = max(len(n) for n in config)
     return "".join(
         f"{name:{width}}  expects exit {spec['expected_exit']}, timeout {spec['timeout']:g}s"
+        f"{', has a remedy' if spec.get('remedy') else ''}"
         f"{'  ' + spec['description'] if spec['description'] else ''}\n"
         for name, spec in config.items())
 
@@ -381,6 +477,9 @@ def main(argv: list[str] | None = None) -> int:
                          "(without it: those of every feature of the initiative)")
     ap.add_argument("--check", metavar="NAME", action="append", default=[],
                     help="run this declared check (repeatable)")
+    ap.add_argument("--remedy", action="store_true",
+                    help="run a failing check's `remedy` once, then the check again (#253); "
+                         "the drivers always do")
     ap.add_argument("--list", action="store_true", help="print the declared checks and run nothing")
     ap.add_argument("--json", action="store_true", help="print the report as JSON")
     ap.add_argument("--state-root", metavar="PATH", help="orchestration repo (default: discovered)")
@@ -445,7 +544,7 @@ def main(argv: list[str] | None = None) -> int:
                 sys.stdout.write(_render_list(config))
             return 0
 
-    report = run(state_root, names, config)
+    report = run(state_root, names, config, remedy=args.remedy)
     if args.json:
         sys.stdout.write(json.dumps({"feature": subject, **report.as_dict()}, indent=2) + "\n")
     else:
