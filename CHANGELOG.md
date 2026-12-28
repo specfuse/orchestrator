@@ -26,6 +26,10 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- `qa-execution` no longer skips a re-run after a plan-only fix: its idempotence key carries `plan_hash`, the plan file's git blob hash, beside the commit or manifest hash, so a changed plan at an unchanged commit is a new run; an unchanged plan at an unchanged commit still skips. `qa_execution_completed` and `qa_execution_failed` gain the optional `plan_hash` (additive: events without it validate, and never match the key) (#244)
+
 ## [0.16.0] - 2026-12-26
 
 ### Added

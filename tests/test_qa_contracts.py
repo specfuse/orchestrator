@@ -221,3 +221,58 @@ def test_regression_inbox_file_takes_the_dashed_feature_id():
     assert pattern.match("inbox/qa-regression/INIT-2026-0001-login-fails.md")
     assert pattern.match("inbox/qa-regression/FEAT-2026-0061-export-429.md")
     assert not pattern.match("inbox/qa-regression/INIT-2026-0001/F02-login-fails.md")
+
+
+# --- #244: the qa-execution idempotence key carries the plan's identity ----------------------
+
+PLAN_HASH = "a" * 40
+
+
+@pytest.mark.parametrize("schema_path,example_path", [
+    (COMPLETED_SCHEMA_PATH, COMPLETED_EXAMPLE_PATH),
+    (FAILED_SCHEMA_PATH, FAILED_EXAMPLE_PATH),
+    (COMPLETED_SCHEMA_PATH, COMPLETED_MANIFEST_EXAMPLE_PATH),
+])
+def test_event_plan_hash_validates(schema_path, example_path):
+    """A run records the blob hash of the plan it executed, so a changed plan is a new run (#244)."""
+    payload = copy.deepcopy(json.loads(example_path.read_text())["payload"])
+    payload["plan_hash"] = PLAN_HASH
+    _event_validator(schema_path).validate(payload)
+
+
+@pytest.mark.parametrize("schema_path,example_path", [
+    (COMPLETED_SCHEMA_PATH, COMPLETED_EXAMPLE_PATH),
+    (FAILED_SCHEMA_PATH, FAILED_EXAMPLE_PATH),
+])
+@pytest.mark.parametrize("bad", ["abc123", PLAN_HASH.upper(), PLAN_HASH + "0"])
+def test_event_malformed_plan_hash_rejected(schema_path, example_path, bad):
+    payload = copy.deepcopy(json.loads(example_path.read_text())["payload"])
+    payload["plan_hash"] = bad
+    with pytest.raises(jsonschema.ValidationError):
+        _event_validator(schema_path).validate(payload)
+
+
+@pytest.mark.parametrize("schema_path", [COMPLETED_SCHEMA_PATH, FAILED_SCHEMA_PATH])
+def test_event_plan_hash_stays_optional(schema_path):
+    """Events recorded before #244 carry no plan_hash and must still validate."""
+    schema = json.loads(schema_path.read_text())
+    assert "plan_hash" not in schema["required"]
+
+
+def test_qa_execution_idempotence_key_names_the_plan():
+    """Step 3's key includes plan_hash; a prior event without one never matches (#244)."""
+    text = (REPO_ROOT / "agents/qa/skills/qa-execution/SKILL.md").read_text(encoding="utf-8")
+    step3 = text.split("### Step 3", 1)[1].split("### Step 4", 1)[0]
+    assert "plan_hash" in step3
+    assert "git hash-object" in text
+    assert "no `plan_hash`" in step3
+
+
+@pytest.mark.parametrize("schema_path,example_path", [
+    (COMPLETED_SCHEMA_PATH, COMPLETED_EXAMPLE_PATH),
+    (FAILED_SCHEMA_PATH, FAILED_EXAMPLE_PATH),
+])
+def test_event_recorded_before_plan_hash_still_validates(schema_path, example_path):
+    payload = copy.deepcopy(json.loads(example_path.read_text())["payload"])
+    del payload["plan_hash"]
+    _event_validator(schema_path).validate(payload)

@@ -1,5 +1,7 @@
-# QA agent — qa-execution skill (v1.2)
+# QA agent — qa-execution skill (v1.3)
 
+> v1.3 (#244): the idempotence key carries the plan's identity. Step 2 records `plan_hash`, the plan file's git blob hash; step 3 matches a prior event only when its `plan_hash` is equal too, so a re-run after a plan-only fix at an unchanged commit or manifest runs again. A prior event with no `plan_hash` never matches. Both `qa_execution_*` payloads gain the optional `plan_hash`.
+>
 > v1.2 (#122): a Model B QA feature (`INIT-YYYY-NNNN/FNN`, labelled `specfuse:qa-feature`) is dispatched whole, with no work units; its `task_correlation_id` is the feature ID itself, with no task segment. The `qa_execution_*` schemas accept that shape.
 >
 > v1.1 (FEAT-2026-0003/T03): idempotence rule keys on `(task_correlation_id, manifest_hash)` for manifest-carrying (cross-component E2E) runs, falling back to `(task_correlation_id, commit_sha)` for single-repo runs — no schema change, consumption-layer only.
@@ -37,7 +39,7 @@ The skill reads, in order:
 
 1. The `qa_execution` task issue assigned to it. The issue title's task-level correlation ID (`FEAT-YYYY-NNNN/TNN`) carries the feature correlation ID. **Model B:** when the issue is a QA feature (`INIT-YYYY-NNNN/FNN`, labelled `specfuse:qa-feature`) it has no work units — that feature ID is both the feature correlation ID and this run's `task_correlation_id`. Do not invent a `/TNN` segment.
 2. The feature registry at `/features/<feature_correlation_id>.md` — its frontmatter (task graph, `involved_repos`, `assigned_repo` of the qa_execution task).
-3. The feature's event log at `/events/<root_correlation_id>.jsonl` — scanned end-to-end for prior `qa_execution_completed` or `qa_execution_failed` entries matching `(task_correlation_id, manifest_hash)` (falling back to `(task_correlation_id, commit_sha)` when this run has no `stack_manifest`) (step 3 below).
+3. The feature's event log at `/events/<root_correlation_id>.jsonl` — scanned end-to-end for prior `qa_execution_completed` or `qa_execution_failed` entries matching `(task_correlation_id, manifest_hash, plan_hash)` (falling back to `(task_correlation_id, commit_sha, plan_hash)` when this run has no `stack_manifest`) (step 3 below).
 4. The test plan at `/product/test-plans/<plan-file>.md` in the product specs repo (path derived in step 2) — its YAML frontmatter validated against [`test-plan.schema.json`](../../../../shared/schemas/test-plan.schema.json) before the per-test loop begins.
 5. The assigned component repo — its `main` HEAD commit SHA (for the idempotence key and the emitted event), and its current working state (for running the plan's `commands`).
 6. This skill's own file and [`../../CLAUDE.md`](../../CLAUDE.md) — reloaded per [`/shared/rules/role-switch-hygiene.md`](../../../../shared/rules/role-switch-hygiene.md).
@@ -66,22 +68,27 @@ Determine `commit_sha`: the `main` HEAD SHA of `<assigned_repo>` at execution ti
 
 Derive the plan path: `/product/test-plans/<plan-file>.md` in the product specs repo, where `<plan-file>` is the feature correlation ID with every `/` replaced by `-` — the name `qa-authoring` writes the plan under ([`../qa-authoring/SKILL.md`](../qa-authoring/SKILL.md) §"Plan file name"): `INIT-2026-0001/F02` → `INIT-2026-0001-F02.md`, an initiative-wide plan `INIT-2026-0001` → `INIT-2026-0001.md`, a legacy `FEAT-2026-0001` → `FEAT-2026-0001.md`. Never a nested `INIT-2026-0001/F02.md`. Do not search for the plan under another name: if no file exists at the derived path, escalate `spec_level_blocker` with reason "no test plan at `<plan_path>`" (#192).
 
+Determine `plan_hash`: the git blob hash of the plan file as this run reads it, `git hash-object <specs repo>/product/test-plans/<plan-file>.md` (40 hex characters; 64 in a SHA-256 repository). It names the plan's content, not its path or a commit, so an amended plan is a different plan and an unchanged one hashes the same in any clone (#244).
+
 Read the plan file. Parse the YAML frontmatter and round-trip it against [`test-plan.schema.json`](../../../../shared/schemas/test-plan.schema.json) using `ajv`, Python `jsonschema`, or equivalent. A plan that fails validation is a skill-level contract break — escalate `spec_level_blocker` with reason "plan file at `<plan_path>` fails `test-plan.schema.json` validation"; do **not** attempt to run a malformed plan.
 
 ### Step 3 — Idempotence check
 
 Read `/events/<root_correlation_id>.jsonl` end-to-end. Determine which key this run uses:
 
-- **Manifest key** — when this run carries a `stack_manifest` (a cross-component E2E run, `stack_manifest`/`manifest_hash` per [`events/qa_execution_completed.schema.json`](../../../../shared/schemas/events/qa_execution_completed.schema.json)), the key is `(task_correlation_id, manifest_hash)`.
-- **Commit key** — when this run has no `stack_manifest` (single-repo), the key is `(task_correlation_id, commit_sha)`, unchanged from v1.0.
+- **Manifest key** — when this run carries a `stack_manifest` (a cross-component E2E run, `stack_manifest`/`manifest_hash` per [`events/qa_execution_completed.schema.json`](../../../../shared/schemas/events/qa_execution_completed.schema.json)), the key is `(task_correlation_id, manifest_hash, plan_hash)`.
+- **Commit key** — when this run has no `stack_manifest` (single-repo), the key is `(task_correlation_id, commit_sha, plan_hash)`.
+
+`plan_hash` is in both keys (v1.3, #244). A run that failed on plan, fixture or environment defects is fixed in the plan, not in the component, so the commit or manifest is unchanged; without the plan in the key the re-run would be skipped as already recorded. An unchanged plan at an unchanged commit or manifest still skips.
 
 Search for any entry where:
 
 - `event_type` is `qa_execution_completed` or `qa_execution_failed`, **and**
 - `payload.task_correlation_id` equals this task's correlation ID, **and**
-- if this run carries a `stack_manifest`: `payload.manifest_hash` equals this run's **emitted** `manifest_hash` (compared for equality — the skill does not recompute the hash from `stack_manifest`); **otherwise**: `payload.commit_sha` equals the resolved `commit_sha`.
+- if this run carries a `stack_manifest`: `payload.manifest_hash` equals this run's **emitted** `manifest_hash` (compared for equality — the skill does not recompute the hash from `stack_manifest`); **otherwise**: `payload.commit_sha` equals the resolved `commit_sha`, **and**
+- `payload.plan_hash` equals the `plan_hash` resolved in step 2. An event with no `plan_hash` (recorded before v1.3) never matches: the plan it ran cannot be known, so this run proceeds.
 
-If a match is found, the qa-execution for this key has already been recorded. **Do not emit a second event.** Report "idempotent skip: existing event at line `<N>` of events log for `(task_correlation_id, manifest_hash)` pair" (or "... for `(task_correlation_id, commit_sha)` pair" on the commit-key path) and proceed directly to step 7's task-completion path. The prior event remains the authoritative signal; re-emitting would corrupt the audit trail and risk cascading duplicate regression artifacts downstream.
+If a match is found, the qa-execution for this key has already been recorded. **Do not emit a second event.** Report "idempotent skip: existing event at line `<N>` of events log for `(task_correlation_id, manifest_hash, plan_hash)`" (or "... for `(task_correlation_id, commit_sha, plan_hash)`" on the commit-key path) and proceed directly to step 7's task-completion path. The prior event remains the authoritative signal; re-emitting would corrupt the audit trail and risk cascading duplicate regression artifacts downstream.
 
 If no match is found, proceed to step 4. The event-log read must be **fresh** — do not cache a prior snapshot across pickups; concurrent emissions elsewhere on the feature may have appended after a cached read, and an idempotence decision based on stale data can miss a collision.
 
@@ -117,6 +124,7 @@ Partition `per_test_results` into passing and failing sets.
   - `task_correlation_id`: this task's full task-level ID (e.g., `FEAT-2026-0061/T04`), or — for a Model B QA feature — the bare feature ID (e.g., `INIT-2026-0012/F14`), which then equals the envelope `correlation_id`.
   - `commit_sha`: the 40-char SHA resolved in step 2.
   - `plan_path`: the plan path resolved in step 2.
+  - `plan_hash`: the plan file's blob hash resolved in step 2. Always emitted from v1.3; step 3's key depends on it.
   - `test_count`: `len(plan.tests)`.
   - `total_duration_seconds`: optional — include if the loop's duration was captured cleanly.
 
@@ -148,7 +156,7 @@ The skill stops at `in_review`. A qa_execution task has no PR for the merge watc
 Before emitting any `qa_execution_*` event, the skill confirms:
 
 - The plan file validated cleanly against [`test-plan.schema.json`](../../../../shared/schemas/test-plan.schema.json) in step 2.
-- The idempotence check in step 3 produced a fresh read of the event log (not a cached snapshot) and returned no match for the `(task_correlation_id, manifest_hash)` pair (manifest-carrying runs) or the `(task_correlation_id, commit_sha)` pair (single-repo runs).
+- The idempotence check in step 3 produced a fresh read of the event log (not a cached snapshot) and returned no match for `(task_correlation_id, manifest_hash, plan_hash)` (manifest-carrying runs) or `(task_correlation_id, commit_sha, plan_hash)` (single-repo runs).
 - Every declared command in every test was invoked — no test was skipped for convenience.
 - Each test in `per_test_results` has a definite `status` of `pass` or `fail` — no `unknown` or `indeterminate` entries. A command whose output the skill cannot interpret against the `expected` predicate is a failure, not a skipped test; when in doubt, the skill escalates `spec_level_blocker` with reason "predicate ambiguity on test_id `<id>`" rather than silently passing.
 - The aggregated event round-trips through `specfuse validate-event` with exit `0` (envelope + per-type payload).
@@ -176,8 +184,8 @@ Fictional feature `FEAT-2026-0061 — Widgets export rate-limit`, used for illus
 ### Run 1 — clean execution against commit `abc12345…`
 
 1. Task flipped `ready → in-progress`. `task_started` emitted.
-2. Plan file resolved, round-trips cleanly against `test-plan.schema.json`. `commit_sha = abc1234567890abcdef1234567890abcdef12345` (main HEAD of `acme/api-sample`).
-3. Idempotence check: no prior `qa_execution_*` event in `/events/FEAT-2026-0061.jsonl` with matching `(task_correlation_id, commit_sha)`. Proceed.
+2. Plan file resolved, round-trips cleanly against `test-plan.schema.json`. `commit_sha = abc1234567890abcdef1234567890abcdef12345` (main HEAD of `acme/api-sample`). `plan_hash = 2222222222222222222222222222222222222222` (`git hash-object` of the plan file).
+3. Idempotence check: no prior `qa_execution_*` event in `/events/FEAT-2026-0061.jsonl` with matching `(task_correlation_id, commit_sha, plan_hash)`. Proceed.
 4. Per-test loop:
    - `widgets-export-happy-path-200ok`: `curl` returns HTTP 200, body parses as 50 widgets. `expected` matches. → pass.
    - `widgets-export-rate-limit-enforced-429`: 100 requests succeed, 101st returns HTTP 429. `expected` matches. → pass.
@@ -194,6 +202,7 @@ Fictional feature `FEAT-2026-0061 — Widgets export rate-limit`, used for illus
        "task_correlation_id": "FEAT-2026-0061/T04",
        "commit_sha": "abc1234567890abcdef1234567890abcdef12345",
        "plan_path": "/product/test-plans/FEAT-2026-0061.md",
+       "plan_hash": "2222222222222222222222222222222222222222",
        "test_count": 3,
        "total_duration_seconds": 4.2
      }
@@ -209,8 +218,8 @@ Fixture: [`/shared/schemas/examples/qa_execution_completed.json`](../../../../sh
 A hypothetical merge on `main` weakened the rate-limit check. `commit_sha = def56789abcdef0123456789abcdef0123456789`. A new `qa_execution` task `FEAT-2026-0061/T08` was opened via the WU 3.4 regression pipeline after T04 closed; T08 is the one picking up here. (Alternatively — and in the worked example the WU 3.3 run prototypes — the same T04 task can be re-opened as a new cycle if the PM agent's lifecycle supports it; WU 3.4 formalizes the spawning contract.)
 
 1. Task flipped `ready → in-progress`. `task_started` emitted.
-2. Plan resolved (unchanged). `commit_sha` = new SHA.
-3. Idempotence check: no prior event for `(task_correlation_id, def567…)` — proceed. (The completed event from Run 1 carries `commit_sha = abc1234…`, which does not match.)
+2. Plan resolved (unchanged, same `plan_hash`). `commit_sha` = new SHA.
+3. Idempotence check: no prior event for `(task_correlation_id, def567…, 2222…)` — proceed. (The completed event from Run 1 carries `commit_sha = abc1234…`, which does not match.)
 4. Per-test loop:
    - `widgets-export-happy-path-200ok`: → pass.
    - `widgets-export-rate-limit-enforced-429`: 100 requests succeed, 101st **also returns HTTP 200** (regression). `expected` does not match. → **fail**. Capture `first_signal = "HTTP 200 returned on 101st request; expected 429 Too Many Requests."`; command exit code was `0`.
@@ -223,6 +232,7 @@ A hypothetical merge on `main` weakened the rate-limit check. `commit_sha = def5
        "task_correlation_id": "FEAT-2026-0061/T04",
        "commit_sha": "def56789abcdef0123456789abcdef0123456789",
        "plan_path": "/product/test-plans/FEAT-2026-0061.md",
+       "plan_hash": "2222222222222222222222222222222222222222",
        "test_count": 3,
        "failed_tests": [
          {"test_id": "widgets-export-rate-limit-enforced-429", "first_signal": "HTTP 200 returned on 101st request; expected 429 Too Many Requests.", "exit_code": 0}
@@ -238,29 +248,31 @@ Downstream: the `qa_execution_failed` event is what WU 3.4 (qa-regression) consu
 
 ### Run 3 — replay against the same commit `def56789…` (idempotence)
 
-A poller picks up the task again before the first run's close has propagated. Same `commit_sha`, same `task_correlation_id`.
+A poller picks up the task again before the first run's close has propagated. Same `commit_sha`, same `task_correlation_id`, same plan.
 
 1. Task flip attempted `ready → in-progress`, but the task is already `in-review` from Run 2 — the pickup itself is the idempotence guard at the task level. If the task *is* still `ready` (e.g. the Run 2 flip was rolled back by a concurrent action), proceed to step 3.
-2. Plan resolved.
-3. Idempotence check: **match found** on line `N` of `/events/FEAT-2026-0061.jsonl` — the `qa_execution_failed` from Run 2 carries the same `(task_correlation_id, commit_sha)`. **Do not emit a second event.** Report "idempotent skip: existing `qa_execution_failed` at line `N` for `(FEAT-2026-0061/T04, def56789abcdef0123456789abcdef0123456789)`".
+2. Plan resolved, `plan_hash` unchanged.
+3. Idempotence check: **match found** on line `N` of `/events/FEAT-2026-0061.jsonl` — the `qa_execution_failed` from Run 2 carries the same `(task_correlation_id, commit_sha, plan_hash)`. **Do not emit a second event.** Report "idempotent skip: existing `qa_execution_failed` at line `N` for `(FEAT-2026-0061/T04, def56789abcdef0123456789abcdef0123456789, 2222…)`".
 4–6. Skipped.
 7. Close the task (flip label, emit `task_completed`) if not already closed. Stop.
 
-No duplicate event is written. The audit trail remains `task_started`, `qa_execution_failed`, `task_completed` for this `(task, commit)` pair — the idempotence guarantee the schema key encodes.
+No duplicate event is written. The audit trail remains `task_started`, `qa_execution_failed`, `task_completed` for this `(task, commit, plan)` — the idempotence guarantee the schema key encodes.
+
+**Variant — the plan is fixed, the commit is not (#244).** Suppose Run 2's failures had been plan defects (a wrong expected status, a missing fixture) rather than a product regression. The plan is amended in the specs repo; `acme/api-sample` is untouched, so `commit_sha` is still `def56789…`. Step 2 now resolves a different `plan_hash`, step 3 finds no event with it, and the run proceeds and records its own event. Before v1.3 the key held no plan identity, and this re-run was skipped as already recorded.
 
 ### Run 4 — cross-component E2E replay (manifest-hash key)
 
 Fictional feature `FEAT-2026-0061` again, but this time the `qa_execution` task is a cross-component E2E run spanning two component repos (`acme/api-sample` and `acme/web-sample`) with no single primary `commit_sha` — the run carries `stack_manifest` instead. Fixture: [`/shared/schemas/examples/qa_execution_completed_manifest.json`](../../../../shared/schemas/examples/qa_execution_completed_manifest.json).
 
 1. Task flipped `ready → in-progress`. `task_started` emitted.
-2. Plan resolved. Step 2's `commit_sha` resolution is not applicable — this run's provenance is a `stack_manifest`, `{"backend": "0000000000000000000000000000000000000abc", "web": "2.1.0"}`, with a derived `manifest_hash` of `1111111111111111111111111111111111111111111111111111111111111111`.
-3. Idempotence check: this run carries a `stack_manifest`, so the key is `(task_correlation_id, manifest_hash)` = `(FEAT-2026-0061/T04, 1111111111111111111111111111111111111111111111111111111111111111)`. No prior event in `/events/FEAT-2026-0061.jsonl` matches. Proceed.
+2. Plan resolved. Step 2's `commit_sha` resolution is not applicable — this run's provenance is a `stack_manifest`, `{"backend": "0000000000000000000000000000000000000abc", "web": "2.1.0"}`, with a derived `manifest_hash` of `1111111111111111111111111111111111111111111111111111111111111111`. `plan_hash = 2222222222222222222222222222222222222222`.
+3. Idempotence check: this run carries a `stack_manifest`, so the key is `(task_correlation_id, manifest_hash, plan_hash)` = `(FEAT-2026-0061/T04, 1111…, 2222…)`. No prior event in `/events/FEAT-2026-0061.jsonl` matches. Proceed.
 4. Per-test loop: all three tests pass against the manifest-pinned stack.
 5. Aggregate: all pass. Construct `qa_execution_completed` with `stack_manifest` and `manifest_hash` in place of `commit_sha` (matching the gate-1 fixture referenced above).
 6. Validate via `specfuse validate-event` (exit `0`), append.
 7. Task flipped `in-progress → in-review`. `task_completed` emitted. Stop.
 
-**Replay.** A poller re-picks the task before the close propagates. Same `task_correlation_id`, same `stack_manifest`, same `manifest_hash`. Idempotence check finds the Run 4 event at line `N` matching `(task_correlation_id, manifest_hash)` — **idempotent-skipped**, no second event emitted.
+**Replay.** A poller re-picks the task before the close propagates. Same `task_correlation_id`, same `stack_manifest`, same `manifest_hash`, same plan. Idempotence check finds the Run 4 event at line `N` matching `(task_correlation_id, manifest_hash, plan_hash)` — **idempotent-skipped**, no second event emitted.
 
 **Why the commit-key alone would miss this.** This event carries no `commit_sha` at all — `stack_manifest` replaces it per the schema's `anyOf[commit_sha | stack_manifest]` relaxation. A `(task_correlation_id, commit_sha)`-only idempotence rule has no `commit_sha` field to match on and cannot detect the replay; the same task/manifest pair would emit a duplicate `qa_execution_completed` on every re-pickup, corrupting the audit trail exactly as Run 3's commit-keyed guard prevents for single-repo runs. The `manifest_hash` key is load-bearing precisely because cross-component E2E runs have no primary commit SHA to fall back on.
 

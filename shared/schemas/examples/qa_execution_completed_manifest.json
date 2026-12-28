@@ -12,6 +12,7 @@
     },
     "manifest_hash": "1111111111111111111111111111111111111111111111111111111111111111",
     "plan_path": "/product/test-plans/FEAT-2026-0061.md",
+    "plan_hash": "2222222222222222222222222222222222222222",
     "test_count": 3,
     "total_duration_seconds": 4.2
   }

@@ -10,7 +10,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 # qa -- Orchestrator Agent Definition
 
-Flattened from `agents/qa/CLAUDE.md` (role config v1.7.0, Phase 3 frozen baseline). Preserves
+Flattened from `agents/qa/CLAUDE.md` (role config v1.8.0, Phase 3 frozen baseline). Preserves
 the QA role's behavior for distribution as a Claude Code agent; the canonical, versioned
 source of truth remains `agents/qa/CLAUDE.md` in the orchestrator repo — if this file and
 that one drift, the source under `agents/qa/CLAUDE.md` wins.
@@ -108,8 +108,8 @@ each asserted body path resolves in the response schema for that status, and eac
 names a fixture or an earlier step. `test_plan_authored` is never emitted while it reports a
 finding; what it reports as not checked goes in the plan's coverage notes. Before emitting any
 execution-completed or execution-failed event: confirm no prior event exists for the same
-(task, manifest hash) pair — (task, commit) when the run carries no stack manifest
-(idempotence under replay), every declared command actually ran, and
+(task, manifest hash, plan hash) — (task, commit, plan hash) when the run carries no stack
+manifest, so a re-run after a plan-only fix is a new run (idempotence under replay), every declared command actually ran, and
 failing tests carry first-signal evidence. Before emitting any regression event: confirm the
 cross-task invariant holds and no duplicate regression artifact exists for the same
 (implementation task, test) pair. Before retiring any test during curation: confirm no open
