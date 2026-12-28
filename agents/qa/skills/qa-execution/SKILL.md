@@ -31,7 +31,7 @@ Out of scope (each belongs to a sibling skill, a later phase, or another role):
 - **Building the component under test.** The component agent's verification skill (frozen at v1.1) produced buildable artifacts before any qa_execution task became `ready`. See §"Finding 8 disposition" for the Q6 check result.
 - **Machine-evaluable `expected` predicates.** Phase 4 replaces the v1 prose predicates with a structured predicate language; see §"Deferred integration".
 - **Modifying the plan file.** Plan modifications are `qa-curation`'s concern, not `qa-execution`'s.
-- **Moving the task to `done`.** A qa_execution task produces no PR, so the merge watcher never sees it; the human owns its `in_review → done` ([`state-vocabulary.md`](../../../../shared/rules/state-vocabulary.md) §"Closing a task with no PR to watch").
+- **Moving the task to `done`.** A qa_execution task produces no PR, so the merge watcher never sees it; the human owns its `in_review → done` ([`state-vocabulary.md`](../../../../shared/rules/state-vocabulary.md) §"Closing a task with no PR to watch"), or the poller when the operator set `qa_execution_close: auto-on-pass` and the run passed with no regression open (#254). Either way, never this skill.
 
 ## Inputs
 

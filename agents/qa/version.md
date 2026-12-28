@@ -1,10 +1,12 @@
 # QA agent version
 
-Current version: **1.8.0**
+Current version: **1.8.1**
 
 **Frozen as the Phase 3 baseline on 2026-04-24 (WU 3.13).** Changes during Phase 4+ require architectural justification. Source of record: [`docs/walkthroughs/phase-3/retrospective.md`](../../docs/walkthroughs/phase-3/retrospective.md) §"Phase 3 freeze declaration".
 
 ## Changelog
+
+- `1.8.1` — #254: `skills/qa-execution/SKILL.md` §Scope names the poller as the other closer of an all-pass `qa_execution` task, under `qa_execution_close: auto-on-pass` in `project/autonomy.yml`. The QA agent still never closes its own task. Wording-only: no step, event contract or schema change for this role. Patch-level bump.
 
 - `1.8.0` — #244: `qa-execution` (v1.2 → v1.3) keys idempotence on the plan as well as the commit or manifest: `(task_correlation_id, commit_sha, plan_hash)`, or `(task_correlation_id, manifest_hash, plan_hash)` on a manifest-carrying run. Step 2 resolves `plan_hash`, the plan file's git blob hash (`git hash-object`); step 3 matches a prior event only when its `plan_hash` is equal, and an event with no `plan_hash` never matches; step 5 emits it. `qa_execution_completed` and `qa_execution_failed` gain the optional `plan_hash` (40 or 64 lowercase hex; additive, so events recorded before it validate unchanged), and the fixtures carry it. `CLAUDE.md` §"Role-specific verification" and anti-pattern #5, and the plugin's `agents/qa.md`, say the same. **Architectural justification:** a run that failed on plan, fixture or environment defects is fixed in the plan alone, so the component commit is unchanged; the re-run had the same key and was skipped as already recorded, without running anything. In a consumer initiative's QA feature, run 1 recorded 14 failures, none in the product; run 2 at the same Backend commit could only be launched by the PM waiving the skip by hand. An unchanged plan at an unchanged commit or manifest still skips. Minor bump: the skill's behaviour and an event contract change, additively.
 
