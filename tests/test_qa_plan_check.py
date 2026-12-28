@@ -533,3 +533,60 @@ def test_authoring_skill_does_not_emit_on_findings():
     text = (REPO_ROOT / "agents/qa/skills/qa-authoring/SKILL.md").read_text(encoding="utf-8")
     assert "### Step 8 — Run the plan check" in text
     assert re.search(r"exit(s)? `1`.*\n?.*(not|never) emit", text, re.IGNORECASE)
+
+
+# --- #243: an unbundled multi-file spec checks the same as its bundle ---------------------
+
+
+def _multi_file_spec(tmp_path):
+    """openapi.yaml whose operations and path items are `$ref`s into other folders."""
+    files = {
+        "openapi.yaml": {
+            "openapi": "3.0.3", "info": {"title": "t", "version": "1"},
+            "paths": {
+                "/widgets": {"get": {"$ref": "./domains/widgets/operations/list-widgets.yaml#/get"}},
+                "/things": {"$ref": "./domains/things/paths/things.yaml"},
+            },
+        },
+        "domains/widgets/operations/list-widgets.yaml": {"get": {"responses": {
+            "200": {"description": "ok", "content": {"application/json": {
+                "schema": {"$ref": "../schemas/widget-page.yaml"}}}},
+            "404": {"description": "none"}}}},
+        "domains/widgets/schemas/widget-page.yaml": {"type": "object", "properties": {
+            "data": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}}}}}},
+        "domains/things/paths/things.yaml": {"get": {"responses": {
+            "200": {"description": "ok", "content": {"application/json": {
+                "schema": {"$ref": "../schemas/thing.yaml"}}}}}}},
+        "domains/things/schemas/thing.yaml": {"type": "object", "properties": {"name": {"type": "string"}}},
+    }
+    for rel, doc in files.items():
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    return tmp_path
+
+
+def test_operation_ref_is_followed(tmp_path):
+    root = _multi_file_spec(tmp_path)
+    ok = _run(_plan(_test(steps=[_step(status=200, body=["$.data[0].id"]),
+                                 _step(status=404)])), spec=root)
+    assert ok.findings == [] and ok.warnings == []
+    bad = _run(_plan(_test(steps=[_step(status=500)])), spec=root)
+    assert _reasons(bad.findings) == [
+        "widgets-list|steps[0]|status|GET /widgets does not declare status 500 (declares 200, 404)"]
+
+
+def test_path_item_ref_resolves_nested_refs_from_its_own_file(tmp_path):
+    root = _multi_file_spec(tmp_path)
+    ok = _run(_plan(_test(steps=[_step(path="/things", body=["$.name"])])), spec=root)
+    assert ok.findings == [] and ok.warnings == []
+    bad = _run(_plan(_test(steps=[_step(path="/things", body=["$.missing"])])), spec=root)
+    assert [f.check for f in bad.findings] == ["path"]
+
+
+def test_operation_ref_that_does_not_resolve_is_a_warning(tmp_path):
+    root = _multi_file_spec(tmp_path)
+    (root / "domains/widgets/operations/list-widgets.yaml").unlink()
+    report = _run(_plan(_test(steps=[_step(status=200)])), spec=root)
+    assert report.findings == []
+    assert "list-widgets.yaml" in report.warnings[0].reason

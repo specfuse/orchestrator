@@ -70,7 +70,7 @@ tests:
 | `fixtures[].id` | A name for state the tests rely on and no step creates. `description` and `commands` are optional. |
 | `tests[].preconditions`, `steps[].preconditions` | Names of what must be in place first: a fixture `id`, or the `id` of a step that runs earlier. |
 | `steps[].id` | Optional name of the step, unique among the plan's step and fixture ids. Findings name the step by it, or by its position (`steps[0]`) when it has none. |
-| `steps[].request` | `method` and `path`. The path is the route as the spec templates it (`/widgets/{id}`) or with values (`/widgets/42`). A query string, a scheme and host, and the spec's base path (`servers[].url`, OpenAPI 2.0 `basePath`) are ignored when matching. A literal route wins over a templated one. |
+| `steps[].request` | `method` and `path`. The path is the route as the spec templates it (`/widgets/{id}`) or with values (`/widgets/42`). A query string, a scheme and host, and the spec's base path (`servers[].url`, OpenAPI 2.0 `basePath`) are ignored when matching. A literal route wins over a templated one. A path item (`paths./x: {$ref: ...}`) or an operation (`get: {$ref: ...}`) written as a `$ref` into another file is followed, relative to the file that holds it, so an unbundled multi-file spec checks the same as its bundle (#243). |
 | `steps[].expect.status` | The asserted status code, or a list of them. |
 | `steps[].expect.body` | The paths the assertion reads in the response body. |
 
@@ -123,6 +123,8 @@ warning does not fail the check, and nothing is passed silently. They are:
   `map(.id)` is reported), or text that is not a path;
 - a place where the schema does not say: `additionalProperties: true`, an empty schema, an array
   with no `items`, a `$ref` that does not resolve, is remote or is circular;
+- an operation whose `$ref` does not resolve, is remote or is circular: neither its statuses
+  nor its body paths are checked;
 - a response whose content is not JSON.
 
 Only OpenAPI is read. A test on an AsyncAPI operation or a UI outcome has no `steps` and is
