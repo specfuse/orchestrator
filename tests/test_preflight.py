@@ -476,3 +476,99 @@ def test_qa_dispatcher_one_pass_exits_1_when_a_feature_could_not_run(state, monk
     monkeypatch.setattr(qa_dispatcher, "ready_qa_issues", lambda slug: [dict(ISSUE)])
     monkeypatch.setattr(qa_dispatcher.sys, "argv", ["qa_dispatcher", "--repo", "acme/api"])
     assert qa_dispatcher.main() == 1
+
+
+# ---- remedies (#253) -------------------------------------------------------
+
+REMEDY_YML = """checks:
+  dev-cert:
+    command: "test -f cert.ok"
+    remedy: "echo renewing; touch cert.ok"
+    remedy_timeout_seconds: 20
+  test-users:
+    command: "test -f users.ok"
+"""
+
+
+def test_remedy_is_read_with_its_timeout(state):
+    _checks(state, REMEDY_YML)
+    config, problems = preflight.load_config(state)
+    assert problems == []
+    assert config["dev-cert"]["remedy"] == "echo renewing; touch cert.ok"
+    assert config["dev-cert"]["remedy_timeout"] == 20.0
+    assert "remedy" not in config["test-users"]
+
+
+@pytest.mark.parametrize("extra, needle", [
+    ("    remedy: ''\n", "dev-cert.remedy must be a shell command"),
+    ("    remedy: 'x'\n    remedy_timeout_seconds: 0\n", "remedy_timeout_seconds must be a positive"),
+])
+def test_bad_remedy_is_a_problem(state, extra, needle):
+    _checks(state, "checks:\n  dev-cert:\n    command: 'true'\n" + extra)
+    _config, problems = preflight.load_config(state)
+    assert any(needle in p for p in problems)
+
+
+def test_a_remedy_that_fixes_the_check_passes_it(state, capsys):
+    _checks(state, REMEDY_YML)
+    (state / "users.ok").write_text("")
+    report = preflight.guard(state, A, "F02", {"preflight": ["dev-cert", "test-users"]})
+    assert report.ok
+    assert report.remedied() == ["dev-cert"]
+    assert report.passed_line() == "dev-cert ok (remedied), test-users ok"
+    assert f"[remedied] {A}/F02: preflight check dev-cert failed" in capsys.readouterr().out
+    record = json.loads((state / ".specfuse-run" / "remedied" / f"{A}-F02.json").read_text())
+    assert record["ok"] is True
+    assert record["remedies"][0]["check"] == "dev-cert" and record["remedies"][0]["remedied"] is True
+    assert "renewing" in record["remedies"][0]["output"]
+    # The next dispatch needs no remedy: the record goes.
+    preflight.guard(state, A, "F02", {"preflight": ["dev-cert", "test-users"]})
+    assert not (state / ".specfuse-run" / "remedied" / f"{A}-F02.json").exists()
+
+
+def test_only_the_recheck_decides(state):
+    _checks(state, "checks:\n  dev-cert:\n    command: 'test -f cert.ok'\n    remedy: 'echo done'\n")
+    report = preflight.guard(state, A, "F01", {"preflight": ["dev-cert"]})
+    assert not report.ok
+    assert "exited 1, expected 0 after its remedy" in report.message()
+    assert "remedy output:" in report.message() and "done" in report.message()
+    (record,) = preflight.read_could_not_run(state)
+    assert record["results"][0]["remedy"]["ok"] is True
+
+
+def test_a_failing_remedy_is_a_failed_check_and_the_check_is_not_rerun(state):
+    _checks(state, "checks:\n  dev-cert:\n    command: 'echo x >> runs.log; false'\n"
+                   "    remedy: 'echo cannot reach the database; exit 3'\n")
+    report = preflight.run(state, ["dev-cert"], remedy=True)
+    assert not report.ok
+    assert "its remedy failed (exited 3)" in report.message()
+    assert "cannot reach the database" in report.message()
+    assert (state / "runs.log").read_text().count("x") == 1
+
+
+def test_the_command_runs_a_remedy_only_when_asked(state, capsys):
+    _checks(state, REMEDY_YML)
+    (state / "users.ok").write_text("")
+    assert cli.main(["preflight", "--check", "dev-cert"]) == 1
+    assert not (state / "cert.ok").exists()
+    capsys.readouterr()
+    assert cli.main(["preflight", "--check", "dev-cert", "--remedy"]) == 0
+    assert "remedied" in capsys.readouterr().out
+    assert cli.main(["preflight", "--list"]) == 0
+    assert "has a remedy" in capsys.readouterr().out
+
+
+def test_runner_starts_a_feature_once_its_remedy_fixed_the_check(drive, state, capsys):
+    run, calls = drive
+    _checks(state, REMEDY_YML)
+    assert run() == 0
+    assert calls == [f"{A}-F01-x", f"{A}-F03-x"]
+    out = capsys.readouterr().out
+    assert f"[remedied] {A}/F01" in out and "dev-cert ok (remedied)" in out
+
+
+def test_dry_run_runs_no_remedy(drive, state):
+    run, _calls = drive
+    _checks(state, "checks:\n  dev-cert:\n    command: 'false'\n    remedy: 'touch ran.marker'\n")
+    run(dry_run=True)
+    assert not (state / "ran.marker").exists()
