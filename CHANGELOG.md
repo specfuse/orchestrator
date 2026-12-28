@@ -29,6 +29,7 @@ only ever go to Unreleased.
 ### Fixed
 
 - `qa-execution` no longer skips a re-run after a plan-only fix: its idempotence key carries `plan_hash`, the plan file's git blob hash, beside the commit or manifest hash, so a changed plan at an unchanged commit is a new run; an unchanged plan at an unchanged commit still skips. `qa_execution_completed` and `qa_execution_failed` gain the optional `plan_hash` (additive: events without it validate, and never match the key) (#244)
+- `specfuse qa plan check` follows a `$ref` on an operation (`get: {$ref: ...}`) and resolves the `$ref`s inside a path item or operation read through a `$ref` relative to the file that holds it, so an unbundled multi-file spec checks the same as its bundle; before, every asserted status was reported as `does not declare status NNN (declares none)`. An operation `$ref` that does not resolve is a `not-checked` warning (#243)
 
 ## [0.16.0] - 2026-12-26
 

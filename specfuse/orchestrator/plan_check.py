@@ -149,7 +149,10 @@ class Specs:
         return node
 
     def operations(self) -> list[tuple[Path, str, re.Pattern, int, dict, list[str]]]:
-        """(file, template, pattern, literal segments, path item, base paths) per route."""
+        """(file, template, pattern, literal segments, path item, base paths) per route.
+
+        `file` is the file the path item was read from, which is not the root when the
+        item is a `$ref` (#243): relative `$ref`s inside it resolve from there."""
         if self._operations is None:
             out = []
             for root in self.roots:
@@ -159,13 +162,13 @@ class Specs:
                     if not isinstance(template, str):
                         continue
                     try:
-                        item = self.deref(Node(root, item)).value
+                        node = self.deref(Node(root, item))
                     except RefError:
                         continue
-                    if not isinstance(item, dict):
+                    if not isinstance(node.value, dict):
                         continue
                     pattern, literal = _template_pattern(template)
-                    out.append((root, template, pattern, literal, item, bases))
+                    out.append((node.file, template, pattern, literal, node.value, bases))
             self._operations = out
         return self._operations
 
@@ -258,7 +261,11 @@ def find_operation(specs: Specs, method: str, raw_path: str) -> tuple[Node | Non
     matches = [m for m in matches if m[0] == best]  # a literal route wins over a templated one
     for _literal, file, template, item in matches:
         if isinstance(item.get(method), dict):
-            return Node(file, item[method]), template, None
+            # An operation may itself be a `$ref` into another file (#243); a `$ref` that
+            # does not resolve raises RefError, for the caller to report as not checked.
+            operation = specs.deref(Node(file, item[method]))
+            if isinstance(operation.value, dict):
+                return operation, template, None
     _literal, _file, template, item = matches[0]
     declared = ", ".join(sorted(m.upper() for m in METHODS if m in item)) or "no methods"
     return None, template, f"`{template}` does not declare {method.upper()} (declares {declared})"
@@ -658,7 +665,12 @@ def _check_step(specs, step, test_id, label, report, finding, warning) -> None:
         return
     report.steps_checked += 1
     method = request["method"].strip().upper()
-    operation, route, problem = find_operation(specs, method, request["path"])
+    try:
+        operation, route, problem = find_operation(specs, method, request["path"])
+    except RefError as exc:
+        warning(test_id, label, f"{method} {request['path']}: the operation's {exc}, "
+                                "so the status and the body paths were not checked")
+        return
     if operation is None:
         finding(test_id, label, "route", f"{method} {request['path']}: {problem}")
         return
