@@ -1106,6 +1106,20 @@ def decisions_under_review(init: Initiative) -> int:
     return summary["under_review"] if summary else 0
 
 
+def assurance_owed(init: Initiative) -> list[dict]:
+    """Owed assurance items not met or waived, with this pass's view of which features are done."""
+    from specfuse.orchestrator import assurance
+
+    if init.registry_path is None or not init.registry_path.is_file():
+        return []
+    fm = parse_frontmatter(init.registry_path)
+    if not fm.get("assurance"):
+        return []
+    policy, _ = assurance.load_policy(paths.state_root())
+    done = {fid for fid, f in init.features.items() if is_done(f)}
+    return assurance.unmet(fm, policy, done)
+
+
 def progress_initiative(init: Initiative, dry_run: bool, version: str) -> None:
     print("  initiative:")
     cur = current_initiative_state(init)
@@ -1123,6 +1137,11 @@ def progress_initiative(init: Initiative, dry_run: bool, version: str) -> None:
         # The human questioned a decision and is owed an answer before the initiative closes.
         print(f"    every feature is done, but {held} decision(s) are under review — "
               f"initiative stays in_progress until each review is answered (#164)")
+    elif cur == "in_progress" and all_done and (owed := assurance_owed(init)):
+        # Every feature is done, but the initiative owes a deliverable nothing has met (#274).
+        print("    every feature is done, but the initiative still owes "
+              + ", ".join(f"{r['item']} ({r['status']})" for r in owed)
+              + " — stays in_progress until each is delivered or waived (docs/assurance.md)")
     elif cur == "in_progress" and all_done:
         transition_initiative(init, "in_progress", "done",
                               "all_features_done", dry_run, version)

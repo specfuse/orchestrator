@@ -93,6 +93,7 @@ from pathlib import Path
 import yaml
 
 from specfuse.orchestrator import (
+    assurance,
     close_judge,
     environment,
     feature_size,
@@ -228,7 +229,8 @@ def _verify(ev: dict, clone: Path) -> tuple[list[str], list[str]]:
 
 def check(fm: dict, *, plan_text: str | None = None, clones: dict[str, Path] | None = None,
           strict: bool = False, preflight_checks: set[str] | None = None,
-          approval: bool = False, size_bound: feature_size.Bound | None = None) -> dict:
+          approval: bool = False, size_bound: feature_size.Bound | None = None,
+          assurance_policy: assurance.Policy | None = None) -> dict:
     """The evidence report for a registry front matter.
 
     With *plan_text*, the graph is read from the plan file's YAML block instead of the
@@ -381,6 +383,22 @@ def check(fm: dict, *, plan_text: str | None = None, clones: dict[str, Path] | N
                     owed(row["id"], f'{row["id"]} ({row["assigned_repo"]}): the plan\'s '
                                     f'"{feature_size.SECTION}" does not name {row["id"]}; show '
                                     "its size there (`specfuse pm evidence --markdown`)")
+    # What the initiative owes before done (#274): the tier is on the registry, the closing
+    # features (`delivers`) on the graph, which may be the plan's.
+    assurance_report, a_findings, a_warnings = assurance.check_graph(
+        {**fm, "feature_graph": graph}, assurance_policy or assurance.Policy(), approval=approval)
+    for message in a_findings:
+        finding(None, message)
+    warnings.extend(a_warnings)
+    if plan_text is not None and assurance_report.get("tier"):
+        a_section = plan_section(plan_text, assurance.SECTION)
+        if a_section is None:
+            message = (f'the plan has no "{assurance.SECTION}" section: it is where the tier and each '
+                       "owed item, with what delivers it, are shown (`specfuse pm evidence --markdown`)")
+            if approval:
+                finding(None, message)
+            else:
+                warnings.append(f"{message} (required at approval: `--approval`)")
     # A regeneration gates the features that need it (#228).
     regen_rows, regen_findings, regen_warnings = regen.check_graph(graph)
     for fid, message in regen_findings:
@@ -412,6 +430,7 @@ def check(fm: dict, *, plan_text: str | None = None, clones: dict[str, Path] | N
         "size": size_rows,
         "size_bound": bound.to_json(),
         "regen": regen_rows,
+        "assurance": assurance_report,
         "findings": findings,
         "warnings": warnings,
     }
@@ -574,6 +593,7 @@ def main(argv: list[str] | None = None) -> int:
         plan_text = plan.read_text(encoding="utf-8")
 
     bound, bound_problems = feature_size.load_bound(state_root)
+    policy, policy_problems = assurance.load_policy(state_root)
     if args.markdown:
         source = fm
         if plan_text is not None:
@@ -586,6 +606,10 @@ def main(argv: list[str] | None = None) -> int:
         # "Regeneration" (#228) only when the graph regenerates; "Feature size" stays last.
         if any(regen.is_regen(e) or regen.NEEDS_FIELD in e for e in graph_of(source)):
             text += "\n" + regen.render_section(source)
+        # "Assurance" (#274) only when the initiative records a tier.
+        if isinstance(fm.get("assurance"), dict):
+            text += "\n" + assurance.render_section(
+                assurance.evaluate({**fm, "feature_graph": graph_of(source)}, policy))
         sys.stdout.write(text + "\n" + close_judge.render_section(source)
                          + "\n" + feature_size.render_section(source, bound))
         return 0
@@ -594,8 +618,10 @@ def main(argv: list[str] | None = None) -> int:
 
     declared, file_problems = preflight.load_config(state_root)
     report = check(fm, plan_text=plan_text, clones=clones, strict=args.strict,
-                   preflight_checks=set(declared), approval=args.approval, size_bound=bound)
+                   preflight_checks=set(declared), approval=args.approval, size_bound=bound,
+                   assurance_policy=policy)
     report["warnings"].extend(file_problems)
+    report["warnings"].extend(policy_problems)
     report["warnings"].extend(bound_problems)
     if args.json:
         sys.stdout.write(json.dumps(report, indent=2) + "\n")
