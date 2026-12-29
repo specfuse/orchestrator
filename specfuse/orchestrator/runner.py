@@ -52,6 +52,15 @@ summary names the limit and the measured value or the stop, and the runner exits
 `running.max_features` is enforced with the resource claims: a feature over the cap is left
 waiting (`waiting_resource`) and the next pass retries. See `specfuse.orchestrator.limits`.
 
+Arming on plan (#251): with `gate_arm: auto-on-plan` in `project/autonomy.yml` (project-wide or
+for the initiative), a gate the loop leaves awaiting review, or a next gate left drafted, is
+armed by the runner itself when the gate that just closed ran on plan (the loop's own
+off-plan signal, `specfuse.loop.gate_eval.evaluate_off_plan_signal`: no blocked unit, no
+replan, no cost overrun) and the loop's arm predicate recorded `would_arm: true` for it. The
+reason is printed and appended to the gate file. A supervised feature, an off-plan gate, a
+predicate that withheld, or a loop that cannot be read stops for the human as before. See
+`auto_arm`.
+
 Verification cadence (#211): before it starts a feature's loop, the runner prints whether the
 feature's close runs the full suite or the area subset (`specfuse pm verification`). Display
 only; the PM stamps the close unit.
@@ -86,6 +95,7 @@ import sys
 from pathlib import Path
 
 from specfuse.orchestrator import (
+    autonomy,
     herdr,
     limits,
     locate,
@@ -611,6 +621,121 @@ def approve_gate(feature_dir: Path) -> bool:
 
 
 # --------------------------------------------------------------------------- #
+# Arming on plan (#251)
+# --------------------------------------------------------------------------- #
+
+AUTO_ARM = "auto-on-plan"
+AUTO_ARMED_DIR = resources.RUN_DIR / "auto-armed"
+
+
+def _gate_number(gate_file: Path, fm: dict) -> int | None:
+    if isinstance(fm.get("gate"), int):
+        return fm["gate"]
+    m = re.match(r"GATE-(\d+)", gate_file.name)
+    return int(m.group(1)) if m else None
+
+
+def just_closed_gate(feature_dir: Path) -> tuple[int, Path] | None:
+    """The gate the loop closed last: the highest one `awaiting_review` or `passed`."""
+    found = None
+    for gate_file in sorted(feature_dir.glob("GATE-*.md")):
+        if "-" in gate_file.stem[5:]:
+            continue  # GATE-01-REVIEW.md, GATE-01-CRITERIA.md: not a gate
+        fm = parse_frontmatter(gate_file)
+        number = _gate_number(gate_file, fm)
+        if number is not None and fm.get("status") in ("awaiting_review", "passed") \
+                and (found is None or number > found[0]):
+            found = (number, gate_file)
+    return found
+
+
+def _arm_predicate(feature_dir: Path, gate: int) -> dict | None:
+    """The payload of the latest `arm_predicate_evaluated` the loop recorded for *gate*."""
+    log = feature_dir / "events.jsonl"
+    found = None
+    if log.is_file():
+        import json
+
+        for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            payload = event.get("payload") if isinstance(event, dict) else None
+            if event.get("event_type") == "arm_predicate_evaluated" and isinstance(payload, dict) \
+                    and payload.get("gate") == gate:
+                found = payload
+    return found
+
+
+def _off_plan(feature_dir: Path, gate: int) -> list[str] | None:
+    """The loop's reasons the gate went off plan (empty: on plan); None when it cannot say."""
+    try:
+        from specfuse.loop import gate_eval  # the loop's own predicate, same interpreter
+        decision = gate_eval.evaluate_off_plan_signal(feature_dir, gate)
+    except Exception:  # noqa: BLE001 - any failure to read the loop's verdict keeps the human
+        return None
+    return [] if decision.auto else list(decision.reasons)
+
+
+def arm_verdict(feature_dir: Path, gate: int) -> tuple[bool, str]:
+    """`(may arm, why)` for the gate the loop just closed."""
+    predicate = _arm_predicate(feature_dir, gate)
+    if predicate is None:
+        return False, f"the loop recorded no arm predicate for gate {gate}"
+    if predicate.get("would_arm") is not True:
+        fired = [f"{name}: {v.get('reason')}" for name, v in (predicate.get("classes") or {}).items()
+                 if isinstance(v, dict) and v.get("status") != "clean"]
+        detail = "; ".join(fired) or predicate.get("evaluation_error") or "would_arm is not true"
+        return False, f"the arm predicate withheld gate {gate} ({detail})"
+    off = _off_plan(feature_dir, gate)
+    if off is None:
+        return False, "the loop's off-plan signal could not be read (specfuse-loop not importable)"
+    if off:
+        return False, f"gate {gate} went off plan ({'; '.join(off)})"
+    return True, f"gate {gate} ran on plan and the arm predicate passed"
+
+
+def auto_arm(state_root: Path, correlation_id: str, entry: dict, feature_dir: Path,
+             autonomy_default: str, dry_run: bool) -> str | None:
+    """Arm the feature's next gate without the human when the operator allows it and the
+    gate ran on plan (#251). Returns why it armed, or None (the reason printed)."""
+    if autonomy.setting(state_root, correlation_id, "gate_arm") != AUTO_ARM:
+        return None
+    fid = entry["id"]
+    if (entry.get("autonomy") or autonomy_default) == "supervised":
+        print(f"    [review] {correlation_id}/{fid}: supervised, so its gates stay yours")
+        return None
+    closed = just_closed_gate(feature_dir)
+    if closed is None:
+        print(f"    [review] {correlation_id}/{fid}: no closed gate found to judge")
+        return None
+    gate, gate_file = closed
+    ok, why = arm_verdict(feature_dir, gate)
+    if not ok:
+        print(f"    [review] {correlation_id}/{fid} stays for you: {why}")
+        return None
+    if dry_run:
+        print(f"    [dry] {correlation_id}/{fid}: would arm ({why})")
+        return None
+    approve_gate(feature_dir)
+    import datetime as _dt
+    import json
+
+    at = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with gate_file.open("a", encoding="utf-8") as fh:
+        fh.write(f"\n- {at}: armed by the orchestrator under `gate_arm: {AUTO_ARM}` "
+                 f"(project/autonomy.yml, #251): {why}.\n")
+    resources.ensure_run_root(state_root)
+    record = state_root / AUTO_ARMED_DIR / f"{correlation_id}-{fid}.jsonl"
+    record.parent.mkdir(parents=True, exist_ok=True)
+    with record.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"feature": f"{correlation_id}/{fid}", "gate": gate, "at": at,
+                             "why": why}) + "\n")
+    return why
+
+
+# --------------------------------------------------------------------------- #
 # Poller pass
 # --------------------------------------------------------------------------- #
 
@@ -997,6 +1122,12 @@ def drive(args: argparse.Namespace, registry: Path, repos_root: Path, correlatio
                             approve_gate(feature_dir)
                             retry = True
                             break
+                        armed = auto_arm(state_root, correlation_id, entry, feature_dir,
+                                         fm.get("autonomy_default", "review"), args.dry_run)
+                        if armed:
+                            print(f"\n[auto-arm] {correlation_id}/{fid}: {armed}")
+                            retry = True
+                            break
                         feature_status[fid] = "awaiting_review_now"
                     else:
                         feature_status[fid] = "unclear"
@@ -1008,6 +1139,12 @@ def drive(args: argparse.Namespace, registry: Path, repos_root: Path, correlatio
                     if args.approve:
                         print(f"\n[approve] Arming draft WUs for {correlation_id}/{fid}:")
                         approve_gate(feature_dir)
+                        retry = True
+                        break
+                    armed = auto_arm(state_root, correlation_id, entry, feature_dir,
+                                     fm.get("autonomy_default", "review"), args.dry_run)
+                    if armed:
+                        print(f"\n[auto-arm] {correlation_id}/{fid}: {armed}")
                         retry = True
                         break
                     feature_status[fid] = "unarmed_now"

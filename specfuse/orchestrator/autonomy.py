@@ -9,12 +9,14 @@ the orchestrator, project-wide or for one initiative. Seeded by `specfuse pm ini
 from `shared/templates/autonomy.yml` with every dial at its human default; yours once written.
 
     qa_execution_close: human          # or auto-on-pass (#254)
+    gate_arm: review                   # or auto-on-plan (#251)
     initiatives:
       INIT-2026-0040: {qa_execution_close: auto-on-pass}
 
 | Dial | Values | Default |
 |---|---|---|
 | `qa_execution_close` | `human`: the human moves a reviewed `qa_execution` task to `done`. `auto-on-pass`: the poller does, when its latest run passed and no regression is open (`qa_close.py`). | `human` |
+| `gate_arm` | `review`: a gate stops for the human to review it and arm the next (`specfuse runner --approve`). `auto-on-plan`: the runner arms it when the gate ran on plan and the loop's arm predicate passes (`runner.auto_arm`). | `review` |
 
 No file, an unknown dial or an unknown value means the default; a problem is reported, never
 an error, so a malformed file can only keep the human on the path.
@@ -31,6 +33,7 @@ AUTONOMY_FILE = Path("project") / "autonomy.yml"
 DIALS: dict[str, tuple[str, ...]] = {
     # The first value is the default.
     "qa_execution_close": ("human", "auto-on-pass"),
+    "gate_arm": ("review", "auto-on-plan"),
 }
 
 
