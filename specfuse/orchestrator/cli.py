@@ -741,6 +741,12 @@ def build_parser() -> argparse.ArgumentParser:
         add_help=False,
     )
     subparsers.add_parser(
+        "trust",
+        help="how far each component repo's closes can be trusted, from recorded events: "
+             "judged closes, judge disagreements, human overrides, regressions (read only)",
+        add_help=False,
+    )
+    subparsers.add_parser(
         "limits",
         help="each initiative's agent spend against project/limits.yml, and any stop (read only)",
         add_help=False,
@@ -825,6 +831,10 @@ def main(argv: list[str] | None = None) -> int:
         from specfuse.orchestrator import preflight
 
         return preflight.main([*argv[1:], *remainder])
+    if args.command == "trust":
+        from specfuse.orchestrator import trust
+
+        return trust.main([*argv[1:], *remainder])
     if args.command == "supervise":
         from specfuse.orchestrator import supervisor
 
