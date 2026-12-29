@@ -107,6 +107,26 @@ The check is on what the plan declares. It cannot tell that a feature needs rege
 when the feature does not say so: naming the groups in `needs_regen` is
 `task-decomposition` Step 6c's job.
 
+## Running it
+
+When the PM owns the generator hand-off (`regen.owner: pm-agent`, or none named), it runs the
+regeneration with the [`regeneration-run`](../agents/pm/skills/regeneration-run/SKILL.md) skill
+(#271), from the project's own commands in `project/generation.yml` (seeded empty; the skill
+asks for the command rather than guess one):
+
+1. read the settings, and check the targets against the project's `list` command;
+2. take only the groups the waiting features need when the same groups are also behind for
+   another in-flight specs change, and say what was left behind;
+3. always preview first;
+4. ask the human before a run of everything, or into a checkout with uncommitted changes;
+5. run, keeping the log under `.specfuse-run/regen/`;
+6. on failure, a spec validation error (a log line matching `spec_error_patterns`) becomes a
+   spec issue for the specs agent, anything else a generator issue on `generator.repo` of
+   `project/readiness.yml` (symptoms only), recorded on `next_step.blocked_by` against the
+   regen entry (below);
+7. on success, `reconcile_overrides` for each repo written;
+8. commit on `regen/<INIT>-<FNN>`, open the pull request and record it as `regen.pr`.
+
 ## Dispatch: dependents wait
 
 - **The poller** leaves a dependent `state:pending` until every feature it depends on is

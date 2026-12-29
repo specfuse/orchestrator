@@ -18,6 +18,7 @@ Human-readable document shapes that ride on top of the machine contracts in `/sh
 - `limits.yml` — the `project/limits.yml` seed, seeded and kept the same way: per-initiative spend and agent-time limits and the cap on features running at once, enforced by `specfuse runner` and the QA dispatcher (`docs/limits.md`). Seeded with no limits. Not installed into component repos.
 - `autonomy.yml` — the `project/autonomy.yml` seed, seeded and kept the same way: the dials that hand a transition to the orchestrator, today `qa_execution_close` (read by the poller, `specfuse.orchestrator.qa_close`) and `gate_arm` (read by `specfuse runner`). Seeded with every dial at its human default. Not installed into component repos.
 - `merge.yml` — the `project/merge.yml` seed, seeded and kept the same way: the repos handed to GitHub's auto-merge and their trust thresholds, read by the supervisor (`specfuse.orchestrator.merge`). Seeded with no repo. Not installed into component repos.
+- `generation.yml` — the `project/generation.yml` seed, seeded and kept the same way: how the project runs its code generator (the checkout to run in, the list, preview and run commands, the target that regenerates everything, the checkouts a run writes into, the log patterns that mean a spec validation error), read by the PM's `regeneration-run` skill (`docs/regeneration-gate.md`). Seeded empty: the skill asks for the command rather than guess one. Not installed into component repos.
 
 ## Revision
 
