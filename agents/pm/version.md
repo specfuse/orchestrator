@@ -1,10 +1,12 @@
 # PM agent version
 
-Current version: **1.17.0**
+Current version: **1.17.1**
 
 **Frozen as the Phase 2 baseline on 2026-04-23 (WU 2.15).** Changes during Phase 3+ require architectural justification. Source of record: [`docs/walkthroughs/phase-2/retrospective.md`](../../docs/walkthroughs/phase-2/retrospective.md) §"Phase 2 freeze declaration".
 
 ## Changelog
+
+- `1.17.1` — #252: `CLAUDE.md` §"Standing authorizations" names the runner's own standing re-arm: a unit the loop gave back as `could_not_run` with `failure_class: environment` is re-armed under the initiative's active `re-arm-non-code-failure` authorization once the feature's preflight checks pass again, at most twice per unit, with `answer_ref` and `failure_evidence` as the loop's lint requires. The scope and what it covers are unchanged; the PM's own rule is unchanged. Patch-level bump.
 
 - `1.17.0` — #254: the poller, acting as the PM agent, may take `in_review → done` on an all-pass `qa_execution` task when the operator sets `qa_execution_close: auto-on-pass` in the new `project/autonomy.yml` (project-wide or per initiative; seeded at `human`). Predicate over the event log only (`specfuse.orchestrator.qa_close`): the task's latest `qa_execution_*` is a `qa_execution_completed` and no `qa_regression_filed` is without its `qa_regression_resolved`. It writes the label, the issue close and `task_completed` (`source: pm`, `to_state: done`, a `note` naming the event and the dial), before dependency recomputation in the same pass. `CLAUDE.md` §"Entry transitions owned" and anti-pattern #15, the plugin's `agents/pm.md`, `state-vocabulary.md` and the `task_completed` schema's `to_state` description say the same. **Architectural justification:** #150 gave this transition to the human because no role could take it, which put the human on every QA run's path, including the all-pass runs where nothing is decided; unattended operation (#248) needs that wait gone. The closure stays the human's by default, and every case with a decision in it (a failed run, an open regression) stays the human's under the dial. Minor bump: a new owned transition, opt-in.
 

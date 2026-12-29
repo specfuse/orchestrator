@@ -80,6 +80,14 @@ a failure that is not the code's fault. Waivers, disabling the AI judge and the 
 human step are not covered by any standing instruction; a decision on one of those is a
 `human-answer` decision citing the recorded answer for that case.
 
+`specfuse runner` takes one such re-arm itself (#252): a unit the loop gave back as
+`could_not_run` with `failure_class: environment`, when the initiative has an active standing
+authorization for `re-arm-non-code-failure` and the feature's preflight checks pass again
+(remedies applied). It writes the `/unblock-wu` re-arm with `answer_ref` and
+`failure_evidence` (the refused command and output), at most twice per unit. A `sandbox`
+refusal is never re-armed this way: getting past it means running outside the sandbox, which a
+person decides. See `specfuse/orchestrator/rearm.py`.
+
 The log is the single place decisions are written. The registry, the goal file and a feature's
 PLAN.md link to a decision by id (`D-014`) instead of restating it; restated copies drifted in
 the pilot.

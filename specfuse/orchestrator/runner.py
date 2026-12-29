@@ -61,6 +61,11 @@ reason is printed and appended to the gate file. A supervised feature, an off-pl
 predicate that withheld, or a loop that cannot be read stops for the human as before. See
 `auto_arm`.
 
+Standing re-arms (#252): a unit the loop gave back as `could_not_run` with `failure_class:
+environment` is re-armed by the runner, citing the initiative's active standing authorization
+for `re-arm-non-code-failure`, once the feature's preflight checks pass again, at most twice.
+A `sandbox` refusal, or anything else, stays the human's. See `specfuse.orchestrator.rearm`.
+
 Verification cadence (#211): before it starts a feature's loop, the runner prints whether the
 feature's close runs the full suite or the area subset (`specfuse pm verification`). Display
 only; the PM stamps the close unit.
@@ -102,6 +107,7 @@ from specfuse.orchestrator import (
     paths,
     poller,
     preflight,
+    rearm,
     regen,
     resources,
     verification,
@@ -1133,6 +1139,12 @@ def drive(args: argparse.Namespace, registry: Path, repos_root: Path, correlatio
                         feature_status[fid] = "unclear"
 
                 elif rc == 1:
+                    # A unit the environment refused, re-armed under the human's standing
+                    # authorization once the feature's preflight passes again (#252).
+                    if not args.dry_run and rearm.standing_rearm(state_root, correlation_id, entry,
+                                                                 feature_dir, args.dry_run):
+                        retry = True
+                        break
                     feature_status[fid] = "blocked"
 
                 elif rc == 2:
