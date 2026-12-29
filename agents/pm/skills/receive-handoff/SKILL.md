@@ -1,4 +1,6 @@
-# PM agent — receive-handoff skill (v0.7)
+# PM agent — receive-handoff skill (v0.8)
+
+> v0.8 (#277): §"Two ways an initiative is minted" says that an initiative minted on the specs side is supported, how it coexists with this skill, and who writes the registry before `planning`.
 
 ## Purpose
 
@@ -16,6 +18,21 @@ Both were wrong in ways that only show up across repos.
 - **The mint** was a distributed counter read over another repo's working tree. The producer's own output documented the race it could not avoid: *"if the push is rejected, re-run."* A counter with one writer has no race to document.
 
 Resolved in `specfuse/authoring#79` and `#117`: **the producer produces, the receiver registers.** The manifest is a one-way artifact, and this repo is the only writer of its own registry.
+
+## Two ways an initiative is minted
+
+Both are supported, and one initiative goes through exactly one of them (#277):
+
+| | Minted here (this skill) | Minted on the specs side |
+|---|---|---|
+| Who mints the `INIT-` | the PM, from this repo's `/features/` (Step 2) | the specs side's intake (`initiative-intake` on the dossier-only path), which writes `/features/<INIT>.md` in this repo |
+| When | on receipt of a `FEAT-`-keyed handoff manifest, specs already validated | at intake, before the specs exist |
+| The registry starts at | `planning` (Step 4) | `drafting` |
+| The manifest | is keyed `FEAT-…`; this skill reads it | is keyed `INIT-…`; this skill stops (Step 1b), and `task-decomposition` reads it at planning entry |
+
+**Who writes the registry before `planning`.** On the specs-side path the specs side owns the registry through `drafting → validating → planning`: those entry transitions are the specs agent's ([`/shared/rules/state-vocabulary.md`](../../../../shared/rules/state-vocabulary.md) §"Feature states"), written with `specfuse pm transition` so each records `feature_state_changed`. The PM does not write a registry it did not mint while it is in `drafting` or `validating`: no `feature_graph`, no `next_step`, no state. From `planning` on the PM owns it, exactly as for one it minted: `task-decomposition` reads the `INIT-` manifest, drafts the graph, and moves the initiative to `plan_review`.
+
+**The two never both apply.** A manifest keyed by an `INIT-` that has a registry here is the specs-side path: confirm the entry and stop. One keyed by an `INIT-` with no registry here is an escalation (the specs side minted an initiative this repo never received), never a reason to mint again. One keyed `FEAT-` is this skill's.
 
 ## Scope
 
