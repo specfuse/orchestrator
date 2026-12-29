@@ -32,11 +32,38 @@ A repo earns auto-merge with a record, not a moment: many judged closes, a disag
 near zero and staying there, no human override and no regression over the same period. A repo
 with few judged closes has no rate worth reading yet.
 
-## What comes next
+## The merge-ready notice and auto-merge
 
-The second half of #255 is the gate itself: the operator lists repos and thresholds (for
-example a disagreement rate under 5 % over the last 30 judged closes, no override, no
-regression); the PM labels `auto-merge-enabled` the PRs of `autonomy: auto` tasks in those
-repos while their report stays under the thresholds; a GitHub Action merges once branch
-protection is satisfied; a breach turns it off and tells the operator. It is deliberately not
-built yet: it should follow this report showing a track record, not precede it.
+Both run from the supervisor's pass ([`supervisor.md`](supervisor.md)), on one check per open
+pull request of an implementation feature: not a draft, every check completed green, and the
+loop's latest terminal-judge record says `met` with the judge neither disagreeing nor
+lowering it.
+
+- **Merge-ready notice.** Every such pull request is reported once (per head commit): ready
+  to merge, with whether its repo is under its thresholds. It needs no configuration and
+  merges nothing.
+- **Auto-merge.** Only for a repo listed in `project/merge.yml` with `auto_merge: true` and
+  every threshold, only for features whose autonomy is `auto`, and only while
+  `specfuse pm trust --since <since>` keeps the repo under all of them. It uses GitHub's own
+  auto-merge (`gh pr merge --auto --<method>`): GitHub merges once branch protection is
+  satisfied, so a repo that requires a review still waits for one, and no workflow or token
+  with merge rights is added. Each pass re-checks: a breach, the repo taken out of the file,
+  or `specfuse pm stop` cancels auto-merge (`--disable-auto`) on the pull requests it enabled
+  and tells you. Those are kept in `.specfuse-run/merge/auto-merge.json`.
+
+```yaml
+# project/merge.yml
+repos:
+  acme/api:
+    auto_merge: true
+    merge_method: squash          # squash | merge | rebase
+    thresholds:                   # every one required: no defaults
+      since: 2027-01-15
+      min_closes_judged: 20
+      max_disagreement_rate: 0.05
+      max_human_overrides: 0
+      max_regressions: 0
+```
+
+Truly unattended merges on a repo also mean relaxing its required reviews in GitHub; that is a
+setting you change deliberately, never something the orchestrator does.
