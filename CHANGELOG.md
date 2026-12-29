@@ -35,6 +35,7 @@ only ever go to Unreleased.
 
 ### Changed
 
+- The PM skills plan, draft and title at the initiative level: `task-decomposition` builds the initiative's `feature_graph` (`FNN`, one implementation feature per capability per repo, each dispatched to that repo's loop, which owns its gates and work units; `feature_graph_drafted` with `{feature_count, involved_repos, decomposition_pass}`); `issue-drafting` titles issues `[INIT-YYYY-NNNN/FNN] <summary>` and applies the pick label by type (`specfuse:feature`, `specfuse:qa-feature`) plus `initiative:`, `type:*`, `autonomy:*`, `state:*`, and says the body is the loop's brief; `plan-review`, `dependency-recomputation` and `template-coverage-check` match. The legacy `FEAT` / `task_graph` case is stated once per skill. `labels.md` lists the pick labels and `initiative:`. Before, a PM following the skills opened issues no picker selected. PM agent 1.22.0 (#270)
 - The QA skills and role file name `specfuse pm qa plan check`, the form every install has; `specfuse qa plan check` only works where the installed `specfuse` dispatches `qa` (#278)
 - The `qa-authoring` and `qa-curation` branch matchers and commit trailer accept a QA feature of an initiative: `qa-authoring/INIT-YYYY-NNNN-FNN`, `Feature: INIT-YYYY-NNNN/FNN`. QA agent 1.8.2 (#280)
 - `qa-authoring` Step 8 says what to do with a test that is not on an OpenAPI operation (an MCP tool, an AsyncAPI message, a UI outcome): it is listed under "Not mechanically checked" with what it exercises; a plan with no OpenAPI test states that the check does not apply (#279)
