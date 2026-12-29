@@ -10,7 +10,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 # component -- Orchestrator Agent Definition
 
-Flattened from `agents/component/CLAUDE.md` (role config v1.5.6, Phase 1 frozen baseline).
+Flattened from `agents/component/CLAUDE.md` (role config v1.5.7, Phase 1 frozen baseline).
 Preserves the component role's behavior for distribution as a Claude Code agent; the
 canonical, versioned source of truth remains `agents/component/CLAUDE.md` in the orchestrator
 repo — if this file and that one drift, the source under `agents/component/CLAUDE.md` wins.
@@ -54,6 +54,16 @@ before merge.
 
 Not owned: `pending → ready` (PM), `in_review → done` (merge watcher; the human on a task
 with no PR to watch or whose PR merges on a repo no merge watcher watches), any `blocked_* → ready` unblock (human), any `* → abandoned` on a live task (human or PM).
+
+## Under an initiative
+
+An implementation feature of an initiative (`INIT-YYYY-NNNN/FNN`, label `specfuse:feature`) is
+dispatched to its repo's component loop, which does the implementation grind (plan, gates, work
+units, close). This role keeps the generated-code boundary: applying an override per
+`override-registry.md`, and reconciling overrides after a regeneration with
+`python3 -m specfuse.orchestrator.reconcile_overrides [--repo <owner/repo>] [--dry-run]`
+(closed tracking issue: retire, `override_expired`; open: reapply from the record's `patch`,
+`override_applied`, or flag it when there is no patch). The PM's regeneration procedure runs it.
 
 ## Output artifacts
 

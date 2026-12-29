@@ -10,7 +10,7 @@ pass, finds READY `specfuse:qa-feature` issues, claims each (`state:ready → st
 the dedup marker), and spawns a fresh QA-agent session to do the work.
 
 The spawned session runs in the orchestrator project (sibling repos accessible). It may write
-test plans under `specs-sample/product/test-plans/` — allowed by the deny-specs-edit hook's
+test plans under the specs repo's `product/test-plans/` — allowed by the deny-specs-edit hook's
 carve-out (never-touch.md §6); the rest of the specs repo stays blocked.
 
     python3 -m specfuse.orchestrator.qa_dispatcher                 # scan the initiative's involved_repos
@@ -57,7 +57,9 @@ except ImportError:
     sys.exit(2)
 
 QA_LABEL = "specfuse:qa-feature"
-QA_CLAUDE = "agents/qa/CLAUDE.md"
+# The role file and skills `pm upgrade` installs in the orchestration repo (#283).
+QA_CLAUDE = "shared/agents/qa/CLAUDE.md"
+QA_SKILLS = "shared/skills/qa"
 # What `dispatch_one` did with an issue.
 DISPATCHED = "dispatched"
 WAITING = "waiting"              # a resource it needs is held (#209)
@@ -204,17 +206,26 @@ def dispatch_one(issue: dict, dry: bool) -> str:
         grant.release()
 
 
+def role_paths(state_root: Path) -> tuple[str, str]:
+    """(role file, skills dir) for the QA session: the copies upgrade installed in the
+    orchestration repo, or the installed package's own when the repo has none yet (#283)."""
+    if (state_root / QA_CLAUDE).is_file():
+        return QA_CLAUDE, QA_SKILLS
+    return str(paths.substrate("agents", "qa", "CLAUDE.md")), str(paths.substrate("skills", "qa"))
+
+
 def _dispatch(issue: dict, slug: str, num: int, cid: str) -> None:
     # claim: state:ready -> state:in-progress (dedup marker)
     subprocess.run(["gh", "issue", "edit", str(num), "--repo", slug,
                     "--remove-label", "state:ready", "--add-label", "state:in-progress"],
                    capture_output=True, text=True)
+    role_file, skills = role_paths(paths.state_root())
     prompt = (
         f"You are the QA agent. Handle QA feature {cid} (GitHub issue {slug}#{num}, label "
-        f"{QA_LABEL}). Read {QA_CLAUDE} and the matching skill "
-        f"(agents/qa/skills/qa-authoring | qa-execution | qa-curation per the issue's type:qa-* "
-        f"label) and follow it: do the work (author the test plan under "
-        f"specs-sample/product/test-plans/ for qa_authoring; run it against the component "
+        f"{QA_LABEL}). Read {role_file} and the matching skill "
+        f"({skills}/<skill>/SKILL.md, <skill> being qa-authoring | qa-execution | qa-curation "
+        f"per the issue's type:qa-* label) and follow it: do the work (author the test plan under "
+        f"the specs repo's product/test-plans/ for qa_authoring; run it against the component "
         f"code for qa_execution; curate for qa_curation), emit the QA events, honor the "
         f"cross-feature regression invariant (write no labels/state to a feature you do not own — "
         f"file a regression as a NEW feature), set this feature's state labels via the canonical "

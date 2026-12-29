@@ -1161,8 +1161,7 @@ def report_to_herdr(registry: Path, init: Initiative | None, reporter: herdr.Rep
 
 
 def find_default_registry() -> Path:
-    candidates = sorted((paths.state_root() / "features").glob("INIT-*.md"))
-    candidates = [p for p in candidates if not p.name.endswith(("-plan.md", "-issues-dryrun.md"))]
+    candidates = ids.registry_paths(paths.state_root() / "features")
     if not candidates:
         sys.stderr.write("error: no features/INIT-*.md registry found; pass --feature\n")
         sys.exit(2)

@@ -39,6 +39,7 @@ from specfuse.orchestrator import (
     blockers,
     decisions,
     herdr,
+    ids,
     limits,
     locate,
     paths,
@@ -96,8 +97,7 @@ def read_events(state_root: Path, initiative: str) -> list[dict]:
 
 def registries(state_root: Path) -> list[Path]:
     """`features/INIT-*.md` registries, excluding plan and dry-run companions."""
-    found = sorted((state_root / "features").glob("INIT-*.md"))
-    return [p for p in found if re.fullmatch(r"INIT-\d{4}-\d{4}\.md", p.name)]
+    return ids.registry_paths(state_root / "features")
 
 
 def _title(body: str) -> str | None:

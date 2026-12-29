@@ -44,6 +44,7 @@ from specfuse.orchestrator import (
     answer,
     feature_commit,
     handoff,
+    ids,
     limits,
     paths,
     poller,
@@ -397,8 +398,7 @@ def main(argv: list[str] | None = None) -> int:
     state_root = paths.state_root(args.state_root) if args.state_root else paths.state_root()
     repos_root = Path(args.repos_root) if args.repos_root else state_root.parent
     folder = state_root / "features"
-    inits = [args.initiative] if args.initiative else \
-        sorted(p.stem for p in folder.glob("INIT-*.md")) if folder.is_dir() else []
+    inits = [args.initiative] if args.initiative else [p.stem for p in ids.registry_paths(folder)]
     for initiative in inits:
         print(f"triage: {initiative}")
         run_initiative(state_root, repos_root, initiative, dry_run=args.dry_run)

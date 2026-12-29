@@ -1,6 +1,6 @@
 # QA agent — qa-authoring skill (v1.3)
 
-<!-- Changelog: v1.3 (#227) — every test on an HTTP operation carries structured `steps` (request, asserted status, asserted body paths) and names its `preconditions`; new Step 8 runs `specfuse qa plan check` on the written plan and `test_plan_authored` is not emitted while it reports findings. v1.2 (FEAT-2026-0003/T04) — added §"Plan ↔ harness linkage" documenting the test_id ↔ executable-spec tag binding convention. -->
+<!-- Changelog: v1.3 (#227) — every test on an HTTP operation carries structured `steps` (request, asserted status, asserted body paths) and names its `preconditions`; new Step 8 runs `specfuse pm qa plan check` on the written plan and `test_plan_authored` is not emitted while it reports findings. v1.2 (FEAT-2026-0003/T04) — added §"Plan ↔ harness linkage" documenting the test_id ↔ executable-spec tag binding convention. -->
 
 ## Purpose
 
@@ -17,7 +17,7 @@ In scope:
 - Minting stable, kebab-case `test_id`s that `qa-regression` and `qa-curation` downstream can key off.
 - Writing the plan file to `/product/test-plans/<plan-file>.md` as YAML frontmatter (validated against the stub schema) plus optional prose.
 - Validating the plan against [`test-plan.schema.json`](../../../../shared/schemas/test-plan.schema.json) before reporting.
-- Checking every step of the written plan against the OpenAPI spec with `specfuse qa plan check`, and not reporting while it has findings (Step 8).
+- Checking every step of the written plan against the OpenAPI spec with `specfuse pm qa plan check`, and not reporting while it has findings (Step 8).
 - Emitting `test_plan_authored` with payload `{plan_path, test_count}` to the feature's event log.
 
 Out of scope (each belongs to a later skill or phase):
@@ -164,14 +164,16 @@ After all checks pass:
 A plan that validates against the schema and covers every criterion can still be unrunnable: a response envelope the schema does not have, a status the operation never returns, a route that does not exist, a precondition nothing provides. Before any event, check the written file against the spec, in the specs repo checkout on the authoring branch, so the plan and the spec are read at the same commit:
 
 ```sh
-specfuse qa plan check product/test-plans/<plan-file>.md --spec <OpenAPI file or specs root> [--spec ...]
+specfuse pm qa plan check product/test-plans/<plan-file>.md --spec <OpenAPI file or specs root> [--spec ...]
 ```
 
-`--spec` is each OpenAPI file listed under the feature's `## Related specs`, or the directory that holds them. (`specfuse pm qa plan check ...` is the same command, for an install whose `specfuse` does not know `qa` yet.) The command reads only; [`docs/qa-plan-check.md`](../../../../docs/qa-plan-check.md) describes what it checks and its output.
+`--spec` is each OpenAPI file listed under the feature's `## Related specs`, or the directory that holds them. (Where the installed `specfuse` command dispatches `qa` itself, `specfuse qa plan check ...` is the same command; `specfuse pm qa` works on every install.) The command reads only; [`docs/qa-plan-check.md`](../../../../docs/qa-plan-check.md) describes what it checks and its output.
 
 - **Exit `0`** — no findings. Go on to step 9, after handling the `warning: ... not checked` lines: each one is something the command could not verify, not something it passed. A test on an OpenAPI operation that is reported as having no `steps` gets its steps written, and the check is run again. Every line that remains (a non-HTTP behavior, a path syntax the checker does not read, a place where the schema is open) is listed under `### Not mechanically checked` in the plan's `## Coverage notes`, with the reason, so the reviewer knows what still rests on reading.
 - **Exit `1`** — findings, each naming the test, the step and the reason. On exit `1` the skill does not emit `test_plan_authored` and does not open the PR. Correct the plan from the spec, go back through step 6 and step 7, and run the check again. Correct the plan to match the spec, never the other way round, and never delete a step or an `expect.body` path to make a finding go away. If the plan is right and the spec is wrong or silent, that is a spec gap: escalate `spec_level_blocker`. Each failed run is one verification cycle; three in a row is `spinning_detected`.
 - **Exit `2`** — the plan or the spec could not be read. Fix the path and run it again. If the feature has no OpenAPI spec among its related specs (AsyncAPI or UI only), the check does not apply: say so in `## Coverage notes` ("Plan check not run: no OpenAPI spec among the related specs") and go on.
+
+**Tests that are not on an OpenAPI operation (#279).** The check reads OpenAPI only. A test of an MCP tool (against a `.mcp.yaml` manifest), an AsyncAPI message or a UI outcome carries no `steps`, and nothing checks it mechanically; the skill does not improvise a check for it. In a plan that mixes both, run the check with the OpenAPI specs: it verifies the HTTP tests and reports each other test as not checked, and each of those goes under `### Not mechanically checked` with what it exercises ("MCP tool `<name>` in `<manifest>`: no checker for MCP manifests"). A plan with no OpenAPI test at all is the "does not apply" case above, stated with the same reason. Either way the reviewer reads those tests against their manifest or screen by hand.
 
 ### Step 9 — Emit `test_plan_authored`
 
@@ -195,9 +197,9 @@ The authoring pass's deliverable is a **PR on the product specs repo** containin
 
 ### Branch
 
-Create the branch `qa-authoring/<task_correlation_id>` in the **product specs repo**, branching from `main`'s current HEAD. The task-correlation-ID separator `/` is replaced with `-` in the branch name. Example: a `qa_authoring` task with correlation ID `FEAT-2026-0006/T02` produces branch `qa-authoring/FEAT-2026-0006-T02`.
+Create the branch `qa-authoring/<task_correlation_id>` in the **product specs repo**, branching from `main`'s current HEAD. The correlation-ID separator `/` is replaced with `-` in the branch name. Example: a `qa_authoring` task with correlation ID `FEAT-2026-0006/T02` produces branch `qa-authoring/FEAT-2026-0006-T02`; a QA feature of an initiative, `INIT-2026-0040/F03`, produces `qa-authoring/INIT-2026-0040-F03`.
 
-Branch-name format is grep-able: `^qa-authoring/FEAT-(?:[A-Z][A-Z0-9]{1,5}-)?\d{4}-\d{4}-T\d{2}$`. A malformed branch name prevents the merge watcher from matching the PR back to the `qa_authoring` task issue; the skill does not invent alternative patterns.
+Branch-name format is grep-able: `^qa-authoring/(?:FEAT-(?:[A-Z][A-Z0-9]{1,5}-)?\d{4}-\d{4}-T\d{2}|INIT-\d{4}-\d{4}-F\d{2})$`. A malformed branch name prevents the merge watcher from matching the PR back to the `qa_authoring` task issue; the skill does not invent alternative patterns.
 
 ### Commit
 
@@ -205,7 +207,7 @@ Write the plan file (per §Step 7 above), stage it, and commit on the authoring 
 
 - **Message headline** — Conventional Commits shape: `feat(qa): test plan for <feature_correlation_id>` (or `chore(qa): test plan for <feature_correlation_id>` when the plan is a re-authoring of an existing plan). Keep under 72 characters.
 - **Message body** — one short paragraph summarizing coverage (one line per behavior covered, or a count reference to the `tests[]` array).
-- **Mandatory trailer** — `Feature: FEAT-YYYY-NNNN/TNN` (the `qa_authoring` task-level correlation ID), mirroring the component-agent PR-submission convention ([`/agents/component/skills/pr-submission/SKILL.md`](../../../component/skills/pr-submission/SKILL.md)). Every commit on the authoring branch carries this trailer; a missing or malformed trailer is a correctness bug.
+- **Mandatory trailer** — `Feature: FEAT-YYYY-NNNN/TNN` (the `qa_authoring` task-level correlation ID; `Feature: INIT-YYYY-NNNN/FNN` for a QA feature of an initiative), mirroring the component-agent PR-submission convention ([`/agents/component/skills/pr-submission/SKILL.md`](../../../component/skills/pr-submission/SKILL.md)). Every commit on the authoring branch carries this trailer; a missing or malformed trailer is a correctness bug.
 
 The commit's author identity is the QA agent's role identity, not the human operator's. Trailer verification is a pre-push check: re-read the commit's message via `git log -1 --format=%B` and confirm the trailer is present and well-formed before opening the PR.
 
@@ -248,7 +250,7 @@ Before emitting `test_plan_authored`, every check from step 6 and the plan check
 - The unique-`test_id` check result.
 - The coverage-check result (every AC fragment → at least one covering test).
 - The re-read of the written plan file confirming the frontmatter on disk matches the validated draft.
-- The `specfuse qa plan check` run on the written file: its exit code `0`, its `ok:` line, and every `not checked` warning accounted for in `## Coverage notes` (step 8).
+- The `specfuse pm qa plan check` run on the written file: its exit code `0`, its `ok:` line, and every `not checked` warning accounted for in `## Coverage notes` (step 8).
 
 Beyond the skill's local checks, the universal checks from [`/shared/rules/verify-before-report.md`](../../../../shared/rules/verify-before-report.md) apply:
 
@@ -396,7 +398,7 @@ before evaluating test 1's `expected` predicate.
 ### Plan check (step 8)
 
 ```
-$ specfuse qa plan check product/test-plans/FEAT-2026-0060.md --spec product/api/openapi.yaml
+$ specfuse pm qa plan check product/test-plans/FEAT-2026-0060.md --spec product/api/openapi.yaml
 plan: product/test-plans/FEAT-2026-0060.md  (specs: product/api/openapi.yaml)
 ok: 2 step(s) checked in 2 test(s), 0 not checked
 ```
@@ -482,7 +484,7 @@ A plan's `test_id` does not stay confined to this skill's artifact — a downstr
 
 ## What this skill does not do
 
-- It does **not** emit `test_plan_authored` while `specfuse qa plan check` reports findings on the plan (step 8).
+- It does **not** emit `test_plan_authored` while `specfuse pm qa plan check` reports findings on the plan (step 8).
 - It does **not** run the authored plan. The plan check reads the plan and the spec; it calls nothing. Execution is [`../qa-execution/SKILL.md`](../qa-execution/SKILL.md) (WU 3.3).
 - It does **not** file regressions. Regression handling is [`../qa-regression/SKILL.md`](../qa-regression/SKILL.md) (WU 3.4).
 - It does **not** curate the suite. Curation is [`../qa-curation/SKILL.md`](../qa-curation/SKILL.md) (WU 3.5).
@@ -506,7 +508,7 @@ A plan's `test_id` does not stay confined to this skill's artifact — a downstr
 - [`/shared/rules/role-switch-hygiene.md`](../../../../shared/rules/role-switch-hygiene.md) — re-read unconditionally per invocation.
 - [`/shared/rules/escalation-protocol.md`](../../../../shared/rules/escalation-protocol.md) — the escalation surface spec ambiguities route through.
 - `specfuse validate-event` — applies the per-type payload schema additively.
-- `specfuse qa plan check` — the step-8 check; [`/docs/qa-plan-check.md`](../../../../docs/qa-plan-check.md).
+- `specfuse pm qa plan check` — the step-8 check; [`/docs/qa-plan-check.md`](../../../../docs/qa-plan-check.md).
 - `python3 -m specfuse.orchestrator._version` — produces `source_version` at emission time.
 - [`../../CLAUDE.md`](../../CLAUDE.md) — the QA role config that orchestrates this skill alongside its siblings.
 - [`../qa-execution/SKILL.md`](../qa-execution/SKILL.md) — downstream skill (WU 3.3) that consumes the plan this one produces.

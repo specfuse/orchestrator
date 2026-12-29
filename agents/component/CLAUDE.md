@@ -55,6 +55,15 @@ Per [`state-vocabulary.md`](../../shared/rules/state-vocabulary.md) and architec
 
 Every transition above has a **single owner by role** — no other agent may perform it. The component agent does **not** own `pending → ready` (PM), `in_review → done` (merge watcher; the human on a task with no PR to watch), any `blocked_* → ready` unblock (human), or any `* → abandoned` on a live task (human or PM).
 
+## Under an initiative: the loop split (#282)
+
+Under an initiative (`INIT-YYYY-NNNN/FNN`), an implementation feature is dispatched to the **component loop** of its repo (`specfuse:feature` label, `adopt_feature`), and the loop does the implementation grind: plan, gates, work units, close. The implementation responsibilities above are then the loop's, not this role's. What this role keeps under an initiative is the generated-code boundary, which the loop does not own:
+
+- **Applying an override** — an authorized hand edit to a generated file, recorded in `/overrides/` per [`override-registry.md`](../../shared/rules/override-registry.md).
+- **Reconciling overrides after a regeneration.** The generator overwrites generated directories on every run, so each active override is reconciled once a regeneration has run: `python3 -m specfuse.orchestrator.reconcile_overrides [--repo <owner/repo>] [--dry-run]`. A record whose tracking issue is closed is retired (`override_expired`, issue closed); one whose issue is open is reapplied from its `patch` (`override_applied`), or flagged for a human when the record has no patch. The PM's regeneration procedure runs it after a successful regeneration; it can also be run on its own.
+
+A project-side note that restates either of these is no longer needed: this section is the canonical one.
+
 ## Output artifacts and where they go
 
 - **Code** on the task's feature branch in the component repo, at hand-written paths only. Generated directories are never written to outside the override protocol. Branch naming follows [`correlation-ids.md`](../../shared/rules/correlation-ids.md): `feat/FEAT-YYYY-NNNN-TNN-<slug>`.

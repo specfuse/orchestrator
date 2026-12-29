@@ -24,7 +24,7 @@ Out of scope (belongs to another skill or WU):
 - Producing the task graph — [`../task-decomposition/SKILL.md`](../task-decomposition/SKILL.md) (WU 2.2).
 - Drafting, re-ingesting, or approving the plan-review file — [`../plan-review/SKILL.md`](../plan-review/SKILL.md) (WU 2.3).
 - Flipping `pending → ready` for tasks with one or more dependencies — [`../dependency-recomputation/SKILL.md`](../dependency-recomputation/SKILL.md) (WU 2.5). The issue-drafting skill owns the `pending → ready` flip **only** when `depends_on: []`, as a simultaneous operation with issue creation. Every other ready-flip in the feature's lifetime is WU 2.5's.
-- Verifying Specfuse template coverage for any task — [`../template-coverage/SKILL.md`](../template-coverage/SKILL.md) (WU 2.6).
+- Verifying Specfuse template coverage for any task — [`../template-coverage-check/SKILL.md`](../template-coverage-check/SKILL.md) (WU 2.6).
 - Verifying claims about orchestrator-internal state (event log, feature registry, labels). Those surfaces have their own disciplines ([`verify-before-report.md`](../../../../shared/rules/verify-before-report.md) §3, the feature-frontmatter and event schemas). The `issue-drafting-spec.md` contract scopes out orchestrator-internal claims explicitly.
 - Co-authoring the work unit prompt with the human. That co-authorship happens during `plan_review` in [`../plan-review/SKILL.md`](../plan-review/SKILL.md); this skill consumes the approved prompt and reshapes it into a template-compliant issue body.
 
@@ -931,7 +931,7 @@ Passes validation, appended, re-read. (Per WU 3.11 / F3.14 standardization: `iss
 
 - It does **not** construct the task graph. [`../task-decomposition/SKILL.md`](../task-decomposition/SKILL.md) owns that.
 - It does **not** re-ingest plan-file edits. [`../plan-review/SKILL.md`](../plan-review/SKILL.md) owns that.
-- It does **not** verify Specfuse template coverage. [`../template-coverage/SKILL.md`](../template-coverage/SKILL.md) owns that.
+- It does **not** verify Specfuse template coverage. [`../template-coverage-check/SKILL.md`](../template-coverage-check/SKILL.md) owns that.
 - It does **not** flip `pending → ready` for tasks with non-empty `depends_on`. [`../dependency-recomputation/SKILL.md`](../dependency-recomputation/SKILL.md) owns every such flip. The no-dep case handled here is the single exception where issue creation and ready-flipping are the same operation.
 - It does **not** modify [`/shared/templates/work-unit-issue.md`](../../../../shared/templates/work-unit-issue.md). Template modifications require a dedicated WU with explicit backwards-compat justification (WU 2.13 updated the template to v1.1 via that process); this skill consumes the template as-is.
 - It does **not** modify [`../../issue-drafting-spec.md`](../../issue-drafting-spec.md). The spec is the inherited contract; revising it requires the level of justification of a shared-rule amendment.
@@ -958,6 +958,6 @@ Passes validation, appended, re-read. (Per WU 3.11 / F3.14 standardization: `iss
 - [`../plan-review/SKILL.md`](../plan-review/SKILL.md) — upstream skill whose approved work unit prompts this one reshapes.
 - [`/docs/close-judge.md`](../../../../docs/close-judge.md) — `close_judge` on the graph entry, the human's confirmation at plan review and what the brief carries (#225; loop-side lint: specfuse/loop#3869).
 - [`../dependency-recomputation/SKILL.md`](../dependency-recomputation/SKILL.md) — downstream skill that owns every non-creation `pending → ready` flip.
-- [`../template-coverage/SKILL.md`](../template-coverage/SKILL.md) — sibling skill that runs before plan approval and is therefore not in the issue-drafting pass.
+- [`../template-coverage-check/SKILL.md`](../template-coverage-check/SKILL.md) — sibling skill that runs before plan approval and is therefore not in the issue-drafting pass.
 - [`../../CLAUDE.md`](../../CLAUDE.md) — PM role config that orchestrates this skill alongside its siblings; the "Role-specific verification" clause names this skill as the place the inherited contract is implemented.
 - [`/docs/orchestrator-implementation-plan.md`](../../../../docs/orchestrator-implementation-plan.md) §"Work unit 2.4 — Issue-drafting skill" — the work unit that authored this skill.

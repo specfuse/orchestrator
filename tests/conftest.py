@@ -25,6 +25,8 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+import hatch_build  # noqa: E402  (the build hook's mirror functions, shared with the build)
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -33,9 +35,9 @@ def substrate_ready():
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(REPO_ROOT / "shared", dest)
-    # The role skills, as hatch_build.py's mirror_role_skills lays them out.
-    for skills in sorted((REPO_ROOT / "agents").glob("*/skills")):
-        shutil.copytree(skills, dest / "skills" / skills.parent.name, dirs_exist_ok=True)
+    # The role skills and role files, laid out by hatch_build.py's own mirror functions.
+    hatch_build.mirror_role_skills(REPO_ROOT, dest)
+    hatch_build.mirror_role_files(REPO_ROOT, dest)
     yield dest
 
 
