@@ -3,7 +3,7 @@
 # Aliased: `specfuse.orchestrator.resources` is the shared-execution-resources module (#209).
 from importlib import resources as _resources
 
-__version__ = "0.18.0"
+__version__ = "0.18.1"
 
 
 def ownership_fragment():

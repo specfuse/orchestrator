@@ -26,6 +26,8 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-29
+
 ### Fixed
 
 - `specfuse pm roadmap` no longer empties the Title column for a registry with no `# ` heading: it falls back to the title that initiative's row in `roadmap.md` already shows (a hand-kept table or the generated part, which then carries it forward), and warns about an initiative that has a title in neither (#294)
