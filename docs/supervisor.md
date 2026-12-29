@@ -20,6 +20,9 @@ order:
    ([`environment-and-preflight.md`](environment-and-preflight.md)) and the limits
    ([`limits.md`](limits.md));
 2. one pass of the QA dispatcher over the initiative's repos.
+3. triage of the units its agents reported blocked ([`blocked-unit-triage.md`](blocked-unit-triage.md)), and acting on your answers to earlier proposals.
+
+When the specs repo and its local clone are set, one `spec_issue_dispatcher` pass follows, so the spec issues triage filed are picked up.
 
 Then it waits `--interval` seconds (default 300) and starts again. A `blocked` initiative is
 not driven. Initiatives in planning or plan review are not the supervisor's: their plan is

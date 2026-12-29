@@ -69,7 +69,7 @@ from pathlib import Path
 
 import yaml
 
-from specfuse.orchestrator import herdr, limits, paths, resources
+from specfuse.orchestrator import handoff, herdr, limits, paths, resources, triage
 
 DIR = resources.RUN_DIR / "supervisor"
 APPROVED_STATES = ("generating", "in_progress")
@@ -268,8 +268,33 @@ def run_pass(state_root: Path, repos_root: Path, *, dry_run: bool = False) -> Pa
                                      f"{initiative}: {what}. Run `python3 -m "
                                      f"specfuse.orchestrator.qa_dispatcher --feature "
                                      f"features/{initiative}.md` to see it."))
+        # Blocked units (#252, #256): classify, propose or file, and act on answers.
+        try:
+            triage.run_initiative(state_root, repos_root, initiative, dry_run=dry_run)
+        except Exception as exc:  # noqa: BLE001 - triage never stops the pass
+            print(f"  [warn] triage of {initiative} failed: {exc}")
         result.stops += owed_stops(initiative, _frontmatter(registry))
+    if result.driven:
+        spec_issues(state_root, dry_run)
     return result
+
+
+def spec_issues(state_root: Path, dry_run: bool) -> None:
+    """One `spec_issue_dispatcher` pass, when the specs repo and its local clone are known:
+    the specs agent triages the spec issues triage filed (#256)."""
+    specs = handoff.load_contract(state_root).specs_repo
+    try:
+        readiness = yaml.safe_load((state_root / "project" / "readiness.yml").read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        readiness = {}
+    clone = ((readiness.get("specs") or {}) if isinstance(readiness, dict) else {}).get("path")
+    if not specs or not clone:
+        return
+    cmd = [sys.executable, "-m", "specfuse.orchestrator.spec_issue_dispatcher", "--specs-repo", specs,
+           "--specs-path", str((state_root / clone).resolve() if not Path(clone).is_absolute() else clone)]
+    if dry_run:
+        cmd.append("--dry-run")
+    subprocess.run(cmd)
 
 
 # --------------------------------------------------------------------------- #

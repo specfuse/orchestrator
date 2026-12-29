@@ -112,13 +112,26 @@ def _standing_rearms(fm: dict) -> int:
 
 
 def _q(value) -> str:
-    """One double-quoted YAML scalar on one line (the loop's front-matter reader has no
-    block scalars)."""
-    return json.dumps(" ".join(str(value).split()))
+    """One double-quoted scalar on one line. The loop's front-matter reader decodes only
+    `\\` and `\"` in a double-quoted string, so whitespace is collapsed to single spaces
+    (no control character is left to escape) and non-ASCII text is written as it is."""
+    return json.dumps(" ".join(str(value).split()), ensure_ascii=False)
 
 
-def rearm_unit(wu_file: Path, ref: str, attempt: dict, now: str) -> None:
-    """The `/unblock-wu` re-arm write, with the standing reference and the evidence."""
+def _text(value: str, indent: int) -> str:
+    """*value* exactly, as a scalar the loop's reader gives back unchanged: double-quoted
+    when it fits on one line, else a `|-` literal block indented under its key."""
+    if "\n" not in value and value == value.strip() and all(c.isprintable() for c in value):
+        return json.dumps(value, ensure_ascii=False)
+    pad = " " * (indent + 2)
+    return "|-\n" + "\n".join(pad + line if line else "" for line in value.split("\n"))
+
+
+def rearm_unit(wu_file: Path, ref: str, attempt: dict | None, now: str,
+               reason: str | None = None) -> None:
+    """The `/unblock-wu` re-arm write. With a standing *ref*, the reason is written here and
+    the refused attempt's evidence recorded; with a needs_human *ref*, *reason* is the
+    human's answer, written byte for byte (the loop compares the two)."""
     fm, text = _frontmatter(wu_file)
     end = text.index("\n---", 3)
     head, rest = text[:end], text[end:]
@@ -129,18 +142,25 @@ def rearm_unit(wu_file: Path, ref: str, attempt: dict, now: str) -> None:
         head = re.sub(r"^re_arm_count:.*$", f"re_arm_count: {count}", head, count=1, flags=re.M)
     else:
         head += f"\nre_arm_count: {count}"
-    entry = "\n".join([
+    lines = [
         f"  - timestamp: {_q(now)}",
         "    prior_status: blocked_human",
         f"    prior_attempts: {int(fm.get('attempts') or 0)}",
         f"    prior_cost_usd: {float(fm.get('cost_usd') or 0.0)}",
         f"    prior_duration_seconds: {float(fm.get('duration_seconds') or 0.0)}",
-        f"    reason: {_q('Re-armed by the orchestrator under the standing authorization ' + ref + ': the gate could not run because the environment refused it (' + str(attempt.get('marker') or attempt.get('failure_signature') or 'environment') + '), and the feature preflight checks now pass.')}",
-        f"    answer_ref: {_q(ref)}",
-        "    failure_evidence:",
-        f"      command: {_q(attempt.get('command') or attempt.get('gate') or 'unknown')}",
-        f"      output: {_q(attempt.get('output') or attempt.get('failure_excerpt') or 'unknown')}",
-    ])
+    ]
+    if reason is not None:
+        lines += [f"    reason: {_text(reason, 4)}", f"    answer_ref: {_q(ref)}"]
+    else:
+        attempt = attempt or {}
+        lines += [
+            f"    reason: {_q('Re-armed by the orchestrator under the standing authorization ' + ref + ': the gate could not run because the environment refused it (' + str(attempt.get('marker') or attempt.get('failure_signature') or 'environment') + '), and the feature preflight checks now pass.')}",
+            f"    answer_ref: {_q(ref)}",
+            "    failure_evidence:",
+            f"      command: {_q(attempt.get('command') or attempt.get('gate') or 'unknown')}",
+            f"      output: {_q(attempt.get('output') or attempt.get('failure_excerpt') or 'unknown')}",
+        ]
+    entry = "\n".join(lines)
     block = re.search(r"^re_arm_history:[ \t]*\n((?:[ \t]+.*\n?)*)", head + "\n", flags=re.M)
     if block:
         insert_at = block.end()

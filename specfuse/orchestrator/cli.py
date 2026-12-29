@@ -741,6 +741,12 @@ def build_parser() -> argparse.ArgumentParser:
         add_help=False,
     )
     subparsers.add_parser(
+        "triage",
+        help="classify and route each work unit its agent reported blocked: an amendment you "
+             "approve, a spec issue, or you (docs/blocked-unit-triage.md)",
+        add_help=False,
+    )
+    subparsers.add_parser(
         "trust",
         help="how far each component repo's closes can be trusted, from recorded events: "
              "judged closes, judge disagreements, human overrides, regressions (read only)",
@@ -831,6 +837,10 @@ def main(argv: list[str] | None = None) -> int:
         from specfuse.orchestrator import preflight
 
         return preflight.main([*argv[1:], *remainder])
+    if args.command == "triage":
+        from specfuse.orchestrator import triage
+
+        return triage.main([*argv[1:], *remainder])
     if args.command == "trust":
         from specfuse.orchestrator import trust
 
