@@ -719,6 +719,12 @@ def build_parser() -> argparse.ArgumentParser:
         add_help=False,
     )
     subparsers.add_parser(
+        "assurance",
+        help="what each initiative owes before done (its assurance tier) and where each item "
+             "stands: met, planned, missing or waived (read only; docs/assurance.md)",
+        add_help=False,
+    )
+    subparsers.add_parser(
         "notes",
         help="check project/role-notes.md (facts only, no procedures), or show what an agent "
              "of a role reads from it",
@@ -838,6 +844,10 @@ def main(argv: list[str] | None = None) -> int:
         from specfuse.orchestrator import decisions
 
         return decisions.main([*argv[1:], *remainder])
+    if args.command == "assurance":
+        from specfuse.orchestrator import assurance
+
+        return assurance.main([*argv[1:], *remainder])
     if args.command == "notes":
         from specfuse.orchestrator import role_notes
 

@@ -96,6 +96,16 @@ def _next_step(to: str, old_step: dict | None, given: dict | None) -> dict | Non
     return poller.carry_history(old_step, step)
 
 
+def owed_items(state_root: Path, initiative: str, fm: dict) -> list[dict]:
+    """Owed assurance items not yet met or waived (#274); empty when the registry owes nothing."""
+    from specfuse.orchestrator import assurance, status
+
+    policy, _ = assurance.load_policy(state_root)
+    graph = fm.get("feature_graph") or fm.get("task_graph") or []
+    done = assurance.done_from_events(initiative, status.read_events(state_root, initiative), graph)
+    return assurance.unmet(fm, policy, done)
+
+
 def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True)
 
@@ -122,6 +132,14 @@ def run(state_root: Path, initiative: str, *, to: str, trigger: str, summary: st
         raise TransitionError(
             f"{frm} -> {to} is not an edge of the feature state machine (state-vocabulary.md); "
             f"from {frm}: {', '.join(legal) or 'none'}", 2)
+
+    if to == "done":
+        held = owed_items(state_root, initiative, fm)
+        if held:
+            raise TransitionError(
+                "the initiative still owes " + ", ".join(f"`{r['item']}` ({r['status']})" for r in held)
+                + ": deliver each (a done feature that `delivers` it, or `assurance.delivered` with a ref) "
+                "or record the deciding person's waiver (docs/assurance.md)", 1)
 
     given = None
     if summary or owner or owner_repo or blocking_on:

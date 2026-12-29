@@ -1,4 +1,4 @@
-# PM agent — plan-review UX skill (v1.9)
+# PM agent — plan-review UX skill (v1.10)
 
 > v1.9 (#270): initiative-first wording. The plan materializes the initiative's `feature_graph` (features `FNN`, each dispatched to one component repo's loop, which owns its gates and work units, or, for a `qa_*` feature, to the QA agent); the plan file's graph heading is `## Feature graph` and its per-entry sections `## Feature FNN — <type>, <repo>`. The legacy `FEAT` / `task_graph` case is stated once, under "Legacy feature registries".
 
@@ -258,6 +258,10 @@ The plan shows the estimate of each implementation feature in its `## Feature si
 - **Plans approved before v1.7 are not refused**, as for the sections above: the check is enforced while the registry state is `planning` or `plan_review`, and a plan approved earlier is not warned about missing estimates.
 
 A plan with no implementation feature still carries the section; it says so.
+### Assurance (v1.10; #274)
+
+When the registry records an assurance tier, the plan carries an `## Assurance` section (`specfuse pm evidence --markdown` prints it): the tier, and for each owed item whether it is met, planned (and by which feature), missing, or waived (and by whom). `specfuse pm evidence --check --from-plan` warns about a missing item and, with `--approval`, refuses the plan until each one is planned, recorded as delivered, or waived. A waiver is written from the human's own words (`by`, `at`, `reason`, and `answer_ref` when they answered a `needs_human` item); the PM never words one. See [`/docs/assurance.md`](../../../../docs/assurance.md).
+
 ### Regeneration (v1.8; #228)
 
 [`task-decomposition`](../task-decomposition/SKILL.md) Step 6c plans a regeneration as its own graph entry: an `implementation` entry carrying `regen` (`groups`, `specs_ref`, `generator_version`, `pr`, `owner`, `acceptance`), on which every feature of the same repo that needs the regenerated code depends, naming the groups in `needs_regen`. The entry's acceptance is that the component's gates are green on the regen branch; its dependents are not dispatched before it is done.

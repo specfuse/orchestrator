@@ -1,5 +1,6 @@
-# PM agent — task decomposition skill (v2.0)
+# PM agent — task decomposition skill (v2.1)
 
+> v2.1 (#274): Step 4c plans the closing features the initiative owes by its assurance tier (`delivers:` on the entry).
 > v2.0 (#270): initiative-first. The skill decomposes an initiative (`INIT-YYYY-NNNN`) into the `feature_graph` of its registry: features `FNN`, one implementation feature per capability per repo, each dispatched to that repo's loop, which owns the feature's gates and work units; the event is `feature_graph_drafted`. The legacy `FEAT` / `task_graph` case is stated once, under "Legacy feature registries". The folder keeps its name: code and docs refer to this skill as `task-decomposition`.
 
 ## Purpose
@@ -226,6 +227,16 @@ When a feature closes in the loop, a terminal judge re-runs the feature's oracle
 4. **Do not write `answer_ref`.** A mode other than `default` is the human's decision. This step proposes it; [`plan-review`](../plan-review/SKILL.md) asks the human through a `needs_human` item, records the reply with `specfuse pm answer`, and only then does the entry cite it (`answer_ref: <INIT>#needs_human/<id>`). A standing authorization never covers it (#212): `specfuse pm evidence --check` refuses a `#standing/` reference there.
 
 The proposal is shown to the human in the plan's **"Close judge"** section, which plan-review writes from these fields (`specfuse pm evidence --markdown`). A feature that needs a live host and has no `close_judge`, or a mode other than `default` without a `reason`, is refused by plan-review Phase A.
+
+### Step 4c — Plan the closing features the initiative owes (v2.1; #274)
+
+When the registry records an assurance tier (`assurance.tier`; [`/docs/assurance.md`](../../../../docs/assurance.md)), the initiative owes the items that tier names in `project/planning.yml` (`assurance.tiers`; default `full`: scenarios, product doc, test plan, e2e journey, test execution, explainer; `light`: scenarios, product doc, test plan, explainer; `minimal`: nothing), plus any added in `assurance.owed`. For each owed item:
+
+1. **Already delivered outside the graph** (a scenario or product doc drafted with the specs): nothing to plan; it is recorded in `assurance.delivered` with a `ref` saying where it is. If it is not recorded, ask the specs side for the ref; never invent one.
+2. **Delivered by a feature Steps 3 and 4 already planned** (a `qa_authoring` is the test plan, a `qa_execution` the test execution): add the item to that entry's `delivers`.
+3. **Otherwise plan a closing feature for it**, continuing the `FNN` sequence, with `delivers: [<item>]`: an implementation feature on the repo that holds the deliverable (an end-to-end journey on the e2e repo, a doc close-out on the docs repo), depending on the features whose behaviour it covers. Its repo must be in `involved_repos`; when it is not, escalate `spec_level_blocker`.
+
+**No tier recorded** while `project/planning.yml` sets `assurance.required: true`: escalate `spec_level_blocker` ("no assurance tier recorded"); never choose one. Never drop an owed item: dropping one is a waiver, and a waiver is the deciding person's, in their words, never the PM's. `specfuse pm evidence --check` lists what nothing covers.
 
 ### Step 5 — Construct `depends_on` edges
 

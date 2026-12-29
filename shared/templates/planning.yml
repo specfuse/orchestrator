@@ -28,3 +28,18 @@ feature_size:
   max_work_units: 12
   # Gates those work units imply.
   max_gates: 2
+
+# What an initiative owes before it is done (docs/assurance.md in the orchestrator repo).
+#
+# An initiative records a tier on its registry (`assurance.tier`); the tier names the
+# deliverables it owes. The PM plans a closing feature for each (`delivers:` on the graph
+# entry), plan review shows what nothing covers, and `done` is refused while an owed item is
+# neither delivered nor waived by a person. An initiative with no tier owes nothing unless
+# `required` is true. Uncomment to change the defaults:
+#
+# assurance:
+#   required: false
+#   tiers:
+#     full: [scenarios, product_doc, test_plan, e2e_journey, test_execution, explainer]
+#     light: [scenarios, product_doc, test_plan, explainer]
+#     minimal: []
