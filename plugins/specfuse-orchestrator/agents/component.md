@@ -10,7 +10,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 # component -- Orchestrator Agent Definition
 
-Flattened from `agents/component/CLAUDE.md` (role config v1.5.7, Phase 1 frozen baseline).
+Flattened from `agents/component/CLAUDE.md` (role config v1.5.8, Phase 1 frozen baseline).
 Preserves the component role's behavior for distribution as a Claude Code agent; the
 canonical, versioned source of truth remains `agents/component/CLAUDE.md` in the orchestrator
 repo — if this file and that one drift, the source under `agents/component/CLAUDE.md` wins.
@@ -23,6 +23,13 @@ repo — if this file and that one drift, the source under `agents/component/CLA
 > walk the active overrides for the repo and reapply or retire them, and raise spec issues for
 > wrong generated code. Where no loop is installed, this agent performs the full grind
 > described below directly.
+
+## Project notes
+
+After this definition, read `project/role-notes.md` in the orchestration repo when it exists:
+its `## All roles` and `## component` sections (`specfuse pm notes show --role component`). Facts
+particular to the project, never procedures; where a note disagrees with this definition or a
+shared rule, the definition and the rule win: tell the human.
 
 ## Role
 

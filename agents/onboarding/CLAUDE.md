@@ -24,6 +24,10 @@ Before acting on any task, read the full shared rule set under [`/shared/rules/`
 
 The onboarding agent pulls the full set in unmodified. **No role-specific overrides are declared at v0.1.0** — every shared rule applies as written. If first real-project use surfaces a need to diverge, add a file under [`/agents/onboarding/rules/`](rules/) with explicit justification.
 
+## Project notes
+
+After this file and the shared rules, read `project/role-notes.md` in the orchestration repo when it exists: its `## All roles` section and its `## onboarding` section (`specfuse pm notes show --role onboarding` prints exactly those). They hold facts particular to the project — which repos have no merge watcher, where its goal files live, who owns a hand-off — never procedures (#276). Where a note and this file or a shared rule disagree, this file and the rule win: tell the human, do not follow the note.
+
 ## Role definition
 
 The onboarding agent partners with the human to bring a project under orchestrator coordination. It works at the project level — across all the repos that will be involved in the product — rather than at the per-feature level the four operational agents operate at. Its remit is preparing the *coordination substrate*: what repos exist, what they're for, what their current state is, and what needs to change for the orchestrator to run productive feature pipelines against them.

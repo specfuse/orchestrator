@@ -21,8 +21,9 @@ the runner and the QA dispatcher run before starting a feature that needs a host
 `project/planning.yml`, the size bound of an implementation feature (#226), and
 `project/limits.yml`, what one initiative may spend and how many features run at once (#249),
 `project/autonomy.yml`, the transitions the orchestrator may take alone (#254),
-`project/merge.yml`, the repos handed to GitHub's auto-merge and their thresholds (#255), and
-`project/generation.yml`, how the project runs its code generator (#271).
+`project/merge.yml`, the repos handed to GitHub's auto-merge and their thresholds (#255),
+`project/generation.yml`, how the project runs its code generator (#271), and
+`project/role-notes.md`, the project facts each agent reads after its role file (#276).
 `gh repo create` and the interactive
 org/repo prompts stay out of scope (operator-run or a later flag).
 
@@ -380,6 +381,8 @@ _PROJECT_SEEDS: tuple[tuple[str, str], ...] = (
     ("merge.yml", "merge.yml"),
     # How the project runs its generator: what `regeneration-run` reads (#271).
     ("generation.yml", "generation.yml"),
+    # The one supported place for project facts the agents read after their role file (#276).
+    ("role-notes.md", "role-notes.md"),
 )
 
 
@@ -716,6 +719,12 @@ def build_parser() -> argparse.ArgumentParser:
         add_help=False,
     )
     subparsers.add_parser(
+        "notes",
+        help="check project/role-notes.md (facts only, no procedures), or show what an agent "
+             "of a role reads from it",
+        add_help=False,
+    )
+    subparsers.add_parser(
         "transition",
         help="change an initiative's state along an edge of the feature state machine: state, "
              "next_step and feature_state_changed, validated and committed once (docs/pm-update.md)",
@@ -829,6 +838,10 @@ def main(argv: list[str] | None = None) -> int:
         from specfuse.orchestrator import decisions
 
         return decisions.main([*argv[1:], *remainder])
+    if args.command == "notes":
+        from specfuse.orchestrator import role_notes
+
+        return role_notes.main([*argv[1:], *remainder])
     if args.command == "transition":
         from specfuse.orchestrator import transition
 

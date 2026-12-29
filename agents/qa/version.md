@@ -1,11 +1,12 @@
 # QA agent version
 
-Current version: **1.8.2**
+Current version: **1.8.3**
 
 **Frozen as the Phase 3 baseline on 2026-04-24 (WU 3.13).** Changes during Phase 4+ require architectural justification. Source of record: [`docs/walkthroughs/phase-3/retrospective.md`](../../docs/walkthroughs/phase-3/retrospective.md) §"Phase 3 freeze declaration".
 
 ## Changelog
 
+- `1.8.3` — #276: `CLAUDE.md` gains §"Project notes": after the role file and the shared rules, the agent reads the `## All roles` and `## qa` sections of `project/role-notes.md` when it exists (facts particular to the project, never procedures), and a note never overrides the role file or a shared rule. The plugin agent says the same. Patch-level bump.
 - `1.8.2` — #278, #280, #281, #279: the skills and role file name `specfuse pm qa plan check`, the form every install has (`specfuse qa` only where the installed `specfuse` dispatches it); the `qa-authoring` and `qa-curation` branch matchers and commit trailer also accept a QA feature of an initiative (`qa-authoring/INIT-YYYY-NNNN-FNN`, `Feature: INIT-YYYY-NNNN/FNN`); `qa-authoring` Step 8 says what to do with tests that are not on an OpenAPI operation (MCP tools, AsyncAPI, UI): listed as not mechanically checked, never improvised; `CLAUDE.md` gains §"Under an initiative" (dispatched by `qa_dispatcher`, the no-writes rule across features, a regression's fix becomes a new feature added by the PM). The role file is now installed as `shared/agents/qa/CLAUDE.md` and the dispatcher points the session there (#283). Every branch name the old matchers accepted still matches; no event or schema change. Patch-level bump.
 - `1.8.1` — #254: `skills/qa-execution/SKILL.md` §Scope names the poller as the other closer of an all-pass `qa_execution` task, under `qa_execution_close: auto-on-pass` in `project/autonomy.yml`. The QA agent still never closes its own task. Wording-only: no step, event contract or schema change for this role. Patch-level bump.
 

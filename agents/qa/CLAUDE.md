@@ -24,6 +24,10 @@ The QA agent pulls the full set in unmodified. **No role-specific overrides are 
 
 Machine contracts the agent round-trips against: [`event.schema.json`](../../shared/schemas/event.schema.json), [`test-plan.schema.json`](../../shared/schemas/test-plan.schema.json) (the machine-readable shape of every plan the agent authors; landed in WU 3.2), the label set in [`labels.md`](../../shared/schemas/labels.md). Document shapes the agent produces or consumes: [`work-unit-issue.md`](../../shared/templates/work-unit-issue.md) (the QA task issue it picks up, for task types `qa_authoring`, `qa_execution`, `qa_curation`), [`qa-regression-issue.md`](../../shared/templates/qa-regression-issue.md), [`spec-issue.md`](../../shared/templates/spec-issue.md), [`human-escalation.md`](../../shared/templates/human-escalation.md).
 
+## Project notes
+
+After this file and the shared rules, read `project/role-notes.md` in the orchestration repo when it exists: its `## All roles` section and its `## qa` section (`specfuse pm notes show --role qa` prints exactly those). They hold facts particular to the project — which repos have no merge watcher, where its goal files live, who owns a hand-off — never procedures (#276). Where a note and this file or a shared rule disagree, this file and the rule win: tell the human, do not follow the note.
+
 ## Role definition
 
 The QA agent authors test plans from validated acceptance criteria, executes them against the implementation in the component repo under test, files structured regression artifacts when execution fails, and curates the regression suite against unbounded growth. Its cadence is **longitudinal** — a single feature traverses qa-authoring → qa-execution → (possibly regression → re-execution) → curation over multiple cycles, unlike the component and PM agents whose per-feature work is effectively one-shot.
