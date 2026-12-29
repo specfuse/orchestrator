@@ -26,6 +26,8 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-28
+
 ### Added
 
 - Merge-ready notices and native auto-merge (`specfuse.orchestrator.merge`, run by the supervisor each pass). A feature's open, non-draft pull request with every check green and a loop close `met` that the terminal judge agreed with is reported once as ready to merge, with whether its repo is under its trust thresholds. New `project/merge.yml` (seeded with no repo): a repo listed with `auto_merge: true` and every threshold (`since`, `min_closes_judged`, `max_disagreement_rate`, `max_human_overrides`, `max_regressions`; no defaults) gets GitHub's own auto-merge (`gh pr merge --auto`) on the pull requests of `autonomy: auto` features while `specfuse pm trust` keeps it under all of them; branch protection still decides. A breach, the repo leaving the file, or `specfuse pm stop` cancels it (`--disable-auto`) and tells the operator. See `docs/merge-trust.md` (#255)
