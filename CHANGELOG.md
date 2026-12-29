@@ -26,6 +26,8 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-29
+
 ### Added
 
 - `specfuse pm roadmap [--write | --check]`: the initiative roadmap generated from the registries and the event log — one table per track of `project/tracks.yml` (then Unclassified), with each initiative's state, features done and repos, and each open initiative's next step — between two markers in `roadmap.md`; `--write` rewrites only that part, `--check` exits 1 when it has drifted. The starter `roadmap.md` carries the markers. See `docs/roadmap.md` (#273)
