@@ -124,4 +124,4 @@ supervisor between steps and frees the lock.
 - Initiatives are driven one after the other, as the runner drives features: one long loop
   delays the next initiative's pass. `running.max_features` already allows parallel
   supervisors across machines, not within one.
-- Arming an on-plan gate without you is #251; until then every gate is a reported stop.
+- With `gate_arm: review` (the default) every gate is a reported stop. `gate_arm: auto-on-plan` in `project/autonomy.yml` lets the runner arm on-plan gates itself (#251), so only off-plan ones reach you.
