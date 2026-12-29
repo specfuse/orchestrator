@@ -218,9 +218,13 @@ The roadmap covers initiatives from `planning` onward. The pre-planning states
 initiative graduates onto this roadmap when the specs agent hands it to the PM
 at `planning`.
 
-| Initiative ID  | Title    | State    | Registry | Repos |
-|----------------|----------|----------|----------|-------|
-| INIT-2026-0001 | <title>  | planning | `features/INIT-2026-0001.md` | <repos> |
+The index below is generated: `specfuse pm roadmap --write` rewrites what sits between the
+two markers from the registries and the event log (one table per track of
+`project/tracks.yml`, then each open initiative's next step), and `specfuse pm roadmap --check`
+says when it has drifted. Write your own notes outside the markers.
+
+<!-- specfuse:roadmap:begin -->
+<!-- specfuse:roadmap:end -->
 
 State (canonical lifecycle): `planning` -> `plan_review` -> `generating` ->
 `in_progress` -> (`blocked` <-> `in_progress`) -> `done` / `abandoned`.
@@ -725,6 +729,12 @@ def build_parser() -> argparse.ArgumentParser:
         add_help=False,
     )
     subparsers.add_parser(
+        "roadmap",
+        help="the initiative roadmap generated from the registries: print it, --write it into "
+             "roadmap.md between its markers, or --check it for drift",
+        add_help=False,
+    )
+    subparsers.add_parser(
         "notes",
         help="check project/role-notes.md (facts only, no procedures), or show what an agent "
              "of a role reads from it",
@@ -848,6 +858,10 @@ def main(argv: list[str] | None = None) -> int:
         from specfuse.orchestrator import assurance
 
         return assurance.main([*argv[1:], *remainder])
+    if args.command == "roadmap":
+        from specfuse.orchestrator import roadmap
+
+        return roadmap.main([*argv[1:], *remainder])
     if args.command == "notes":
         from specfuse.orchestrator import role_notes
 
