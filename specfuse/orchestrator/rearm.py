@@ -40,7 +40,7 @@ from pathlib import Path
 
 import yaml
 
-from specfuse.orchestrator import answer, poller, preflight, status
+from specfuse.orchestrator import answer, feature_commit, poller, preflight, status
 
 SCOPE = "re-arm-non-code-failure"
 RETRYABLE_CLASS = "environment"
@@ -195,6 +195,8 @@ def standing_rearm(state_root: Path, initiative: str, entry: dict, feature_dir: 
             print(f"    [dry] {wu_id}: would re-arm under {ref}")
             continue
         rearm_unit(wu_file, ref, attempt, now_dt.isoformat(timespec="seconds"))
+        if not feature_commit.commit_folder(feature_dir, f"chore({wu_id}): re-arm under {ref}"):
+            continue
         print(f"    [re-armed] {wu_id} under {ref}: the environment refused it and the "
               f"preflight checks of {initiative}/{fid} now pass")
         rearmed.append(wu_id)

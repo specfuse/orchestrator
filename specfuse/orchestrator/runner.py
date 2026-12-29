@@ -101,6 +101,7 @@ from pathlib import Path
 
 from specfuse.orchestrator import (
     autonomy,
+    feature_commit,
     herdr,
     limits,
     locate,
@@ -626,6 +627,13 @@ def approve_gate(feature_dir: Path) -> bool:
     return changed
 
 
+def approve_and_commit(feature_dir: Path, feature: str, why: str) -> bool:
+    """`approve_gate`, then commit its edits: the loop will not start on uncommitted ones
+    (#265). False when the commit failed (the reason printed)."""
+    approve_gate(feature_dir)
+    return feature_commit.commit_folder(feature_dir, f"chore({feature}): {why}")
+
+
 # --------------------------------------------------------------------------- #
 # Arming on plan (#251)
 # --------------------------------------------------------------------------- #
@@ -732,6 +740,9 @@ def auto_arm(state_root: Path, correlation_id: str, entry: dict, feature_dir: Pa
     with gate_file.open("a", encoding="utf-8") as fh:
         fh.write(f"\n- {at}: armed by the orchestrator under `gate_arm: {AUTO_ARM}` "
                  f"(project/autonomy.yml, #251): {why}.\n")
+    if not feature_commit.commit_folder(
+            feature_dir, f"chore({correlation_id}/{fid}): arm after gate {gate} ({AUTO_ARM})"):
+        return None
     resources.ensure_run_root(state_root)
     record = state_root / AUTO_ARMED_DIR / f"{correlation_id}-{fid}.jsonl"
     record.parent.mkdir(parents=True, exist_ok=True)
@@ -1125,9 +1136,12 @@ def drive(args: argparse.Namespace, registry: Path, repos_root: Path, correlatio
                     elif any_gate_awaiting_review(feature_dir):
                         if args.approve:
                             print(f"\n[approve] Approving gate for {correlation_id}/{fid}:")
-                            approve_gate(feature_dir)
-                            retry = True
-                            break
+                            if approve_and_commit(feature_dir, f"{correlation_id}/{fid}",
+                                                  "approve gate (--approve)"):
+                                retry = True
+                                break
+                            feature_status[fid] = "awaiting_review_now"
+                            continue
                         armed = auto_arm(state_root, correlation_id, entry, feature_dir,
                                          fm.get("autonomy_default", "review"), args.dry_run)
                         if armed:
@@ -1150,9 +1164,12 @@ def drive(args: argparse.Namespace, registry: Path, repos_root: Path, correlatio
                 elif rc == 2:
                     if args.approve:
                         print(f"\n[approve] Arming draft WUs for {correlation_id}/{fid}:")
-                        approve_gate(feature_dir)
-                        retry = True
-                        break
+                        if approve_and_commit(feature_dir, f"{correlation_id}/{fid}",
+                                              "arm drafted units (--approve)"):
+                            retry = True
+                            break
+                        feature_status[fid] = "unarmed_now"
+                        continue
                     armed = auto_arm(state_root, correlation_id, entry, feature_dir,
                                      fm.get("autonomy_default", "review"), args.dry_run)
                     if armed:
