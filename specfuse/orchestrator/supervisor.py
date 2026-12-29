@@ -69,7 +69,7 @@ from pathlib import Path
 
 import yaml
 
-from specfuse.orchestrator import handoff, herdr, limits, paths, resources, triage
+from specfuse.orchestrator import handoff, herdr, limits, merge, paths, resources, triage
 
 DIR = resources.RUN_DIR / "supervisor"
 APPROVED_STATES = ("generating", "in_progress")
@@ -274,6 +274,12 @@ def run_pass(state_root: Path, repos_root: Path, *, dry_run: bool = False) -> Pa
         except Exception as exc:  # noqa: BLE001 - triage never stops the pass
             print(f"  [warn] triage of {initiative} failed: {exc}")
         result.stops += owed_stops(initiative, _frontmatter(registry))
+        # Merge-ready notices and auto-merge (#255): reported once each, like a stop.
+        try:
+            result.stops += [Stop(n.key, n.title, n.message)
+                             for n in merge.review(state_root, repos_root, initiative, dry_run=dry_run)]
+        except Exception as exc:  # noqa: BLE001 - a GitHub hiccup never stops the pass
+            print(f"  [warn] merge review of {initiative} failed: {exc}")
     if result.driven:
         spec_issues(state_root, dry_run)
     return result

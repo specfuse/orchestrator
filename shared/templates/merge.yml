@@ -1,0 +1,32 @@
+# Merge-ready notices and auto-merge
+#
+# Seeded by `specfuse pm init` (or `specfuse pm upgrade`, when absent) from the orchestrator's
+# template `shared/templates/merge.yml` (template version 1). This file is yours once
+# written: `upgrade` never overwrites it.
+#
+# The supervisor tells you once when a feature's pull request is ready to merge: checks green,
+# loop close met, terminal judge agreed. That notice needs nothing here. This file is only for
+# handing the merge itself to GitHub's own auto-merge, repo by repo (docs/merge-trust.md in
+# the orchestrator repo). As seeded, no repo is listed: every merge stays yours.
+#
+# A listed repo with `auto_merge: true` and EVERY threshold below gets auto-merge on the
+# pull requests of `autonomy: auto` features, while `specfuse pm trust --since <since>` keeps
+# it under all of them. GitHub then merges once branch protection is satisfied; a repo that
+# requires a review still waits for it. A breach, or `specfuse pm stop`, cancels auto-merge on
+# the open pull requests and tells you. There are no defaults: a missing threshold means the
+# repo is not auto-merged.
+#
+# Example:
+#
+#   repos:
+#     acme/api:
+#       auto_merge: true
+#       merge_method: squash          # squash | merge | rebase
+#       thresholds:
+#         since: 2027-01-15           # count from this date
+#         min_closes_judged: 20
+#         max_disagreement_rate: 0.05
+#         max_human_overrides: 0
+#         max_regressions: 0
+
+repos: {}
