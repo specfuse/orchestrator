@@ -1,11 +1,12 @@
 # Onboarding agent version
 
-Current version: **0.2.0**
+Current version: **0.2.1**
 
 **Phase 4.5 interlude — pre-real-project draft.** Skills are v0.1 working drafts intended to be exercised against a real project (greenfield or brownfield) and hardened based on what surfaces. Not frozen; expect changes.
 
 ## Changelog
 
+- `0.2.1` — #276: `CLAUDE.md` gains §"Project notes": after the role file and the shared rules, the agent reads the `## All roles` and `## onboarding` sections of `project/role-notes.md` when it exists (facts particular to the project, never procedures), and a note never overrides the role file or a shared rule. The plugin agent says the same. Patch-level bump.
 ### 0.2.0 — 2026-12-21 (specs-seam contracts, #173)
 
 New responsibility and procedural step: fill in the project-specific placeholders of the

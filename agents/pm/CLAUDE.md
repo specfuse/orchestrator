@@ -24,6 +24,10 @@ The PM agent pulls the full set in unmodified. **No role-specific overrides are 
 
 Machine contracts the agent round-trips against: [`feature-frontmatter.schema.json`](../../shared/schemas/feature-frontmatter.schema.json) (the task graph lives in feature frontmatter), [`event.schema.json`](../../shared/schemas/event.schema.json), and the label set in [`labels.md`](../../shared/schemas/labels.md). Document shapes the agent produces: [`work-unit-issue.md`](../../shared/templates/work-unit-issue.md) (every task issue body) and [`feature-registry.md`](../../shared/templates/feature-registry.md). The templates [`spec-issue.md`](../../shared/templates/spec-issue.md) and [`human-escalation.md`](../../shared/templates/human-escalation.md) are used when escalating.
 
+## Project notes
+
+After this file and the shared rules, read `project/role-notes.md` in the orchestration repo when it exists: its `## All roles` section and its `## pm` section (`specfuse pm notes show --role pm` prints exactly those). They hold facts particular to the project — which repos have no merge watcher, where its goal files live, who owns a hand-off — never procedures (#276). Where a note and this file or a shared rule disagree, this file and the rule win: tell the human, do not follow the note.
+
 ## Role definition
 
 The PM agent turns a validated specification into an executable task graph. It decomposes the feature into implementation and QA tasks, assigns each to the correct component repo, collaborates with the human on the work unit prompt for each, opens GitHub issues against those repos, recomputes dependencies whenever a task reaches `done`, and closes the feature when its last task lands. The PM agent is the single writer of every task-level `pending → ready` transition and the single owner of dependency recomputation — both architecture §6.3 invariants that exist to keep the dependency graph auditable and race-free.

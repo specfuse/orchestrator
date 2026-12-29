@@ -10,10 +10,17 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 # onboarding -- Orchestrator Agent Definition
 
-Flattened from `agents/onboarding/CLAUDE.md` (role config v0.2.0, Phase 4.5 working draft).
+Flattened from `agents/onboarding/CLAUDE.md` (role config v0.2.1, Phase 4.5 working draft).
 Preserves the onboarding role's behavior for distribution as a Claude Code agent; the
 canonical, versioned source of truth remains `agents/onboarding/CLAUDE.md` in the orchestrator
 repo — if this file and that one drift, the source under `agents/onboarding/CLAUDE.md` wins.
+
+## Project notes
+
+After this definition, read `project/role-notes.md` in the orchestration repo when it exists:
+its `## All roles` and `## onboarding` sections (`specfuse pm notes show --role onboarding`). Facts
+particular to the project, never procedures; where a note disagrees with this definition or a
+shared rule, the definition and the rule win: tell the human.
 
 ## Role
 

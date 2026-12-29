@@ -1,11 +1,12 @@
 # Component agent version
 
-Current version: **1.5.7**
+Current version: **1.5.8**
 
 **Frozen as the Phase 1 baseline on 2026-04-22 (WU 1.12).** Changes during Phase 2+ require architectural justification. Source of record: [`docs/walkthroughs/phase-1/retrospective.md`](../../docs/walkthroughs/phase-1/retrospective.md) §"Phase 1 freeze declaration".
 
 ## Changelog
 
+- `1.5.8` — #276: `CLAUDE.md` gains §"Project notes": after the role file and the shared rules, the agent reads the `## All roles` and `## component` sections of `project/role-notes.md` when it exists (facts particular to the project, never procedures), and a note never overrides the role file or a shared rule. The plugin agent says the same. Patch-level bump.
 - `1.5.7` — #282: `CLAUDE.md` gains §"Under an initiative: the loop split": an implementation feature is dispatched to its repo's component loop, and this role keeps applying overrides and reconciling them after a regeneration (`python3 -m specfuse.orchestrator.reconcile_overrides`). The role file is now installed as `shared/agents/component/CLAUDE.md` (#283). Wording-only. Patch-level bump.
 - `1.5.6` — #150: `CLAUDE.md` §"Merge closure" and §"Entry transitions owned" say `in_review → done` is the human's when no merge watcher watches the repo the PR merges on, and §"Output artifacts" cross-references the new `task_completed.schema.json`. The component agent's own transitions and its `task_completed` payload are unchanged. **Architectural justification:** architecture §6.3 gave `in_review → done` to the merge watcher alone, gated on a merged PR, but a `qa_execution` task produces no PR, a `qa_curation` task on the empty-curation branch produces none, and a PR merged on a repo no merge watcher watches (for example a specs-repo PR tracked on a component-repo task issue) is never recorded against its task. No role could move such a task to `done`, so dependency recomputation never released its dependents and the initiative could not close; a consumer initiative's `qa_execution` feature sat in `in_review` until a human closed it by hand with an event the vocabulary did not describe. Architecture §6.3 and `state-vocabulary.md` now name the human as the owner of that transition and define its event (`task_completed`, `source: human`, `payload.to_state: "done"`, `payload.issue`, optional `payload.note`, plus `payload.pr_url` and `payload.merge_commit_sha` for a PR merged on an unwatched repo), validated by the new open `task_completed.schema.json` that admits every existing payload. Patch-level bump.
 

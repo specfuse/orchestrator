@@ -23,6 +23,10 @@ The component agent pulls the full set in unmodified. **No role-specific overrid
 
 Machine contracts the agent round-trips against: [`event.schema.json`](../../shared/schemas/event.schema.json), [`override.schema.json`](../../shared/schemas/override.schema.json), [`labels.md`](../../shared/schemas/labels.md). Document shapes the agent produces or consumes: [`work-unit-issue.md`](../../shared/templates/work-unit-issue.md) (the issue body the agent picks up), [`spec-issue.md`](../../shared/templates/spec-issue.md), [`human-escalation.md`](../../shared/templates/human-escalation.md).
 
+## Project notes
+
+After this file and the shared rules, read `project/role-notes.md` in the orchestration repo when it exists: its `## All roles` section and its `## component` section (`specfuse pm notes show --role component` prints exactly those). They hold facts particular to the project — which repos have no merge watcher, where its goal files live, who owns a hand-off — never procedures (#276). Where a note and this file or a shared rule disagree, this file and the rule win: tell the human, do not follow the note.
+
 ## Role definition
 
 The component agent implements hand-written code inside **exactly one** component repository, plus the cross-repo artifacts (events, overrides, escalations, spec issues) the task produces. One instance runs per component repo; an agent instantiated against `acme/api` never touches `acme/mobile`.
