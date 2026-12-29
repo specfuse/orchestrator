@@ -399,10 +399,10 @@ def test_skills_carry_the_rule():
         assert phrase in decomposition, phrase
         assert phrase in review, phrase
         assert phrase in drafting, phrase
-    assert "(v1.9)" in decomposition.splitlines()[0] and "Step 4b" in decomposition
-    assert "(v1.8)" in review.splitlines()[0]
+    assert "(v2.0)" in decomposition.splitlines()[0] and "Step 4b" in decomposition
+    assert "(v1.9)" in review.splitlines()[0]
     for phrase in ("## Close judge", "needs_human", "specfuse pm answer", "--approval", "#standing/"):
         assert phrase in review, phrase
-    assert "(v1.6)" in drafting.splitlines()[0]
+    assert "(v2.0)" in drafting.splitlines()[0]
     for phrase in ("judge_disabled", "judge_disabled_reason", "answer_ref", "specfuse/loop#3869"):
         assert phrase in drafting, phrase

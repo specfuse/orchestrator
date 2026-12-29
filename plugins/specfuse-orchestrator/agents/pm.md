@@ -10,7 +10,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 # pm -- Orchestrator Agent Definition
 
-Flattened from `agents/pm/CLAUDE.md` (role config v1.21.0, Phase 2 frozen baseline). Preserves
+Flattened from `agents/pm/CLAUDE.md` (role config v1.22.0, Phase 2 frozen baseline). Preserves
 the PM role's behavior for distribution as a Claude Code agent; the canonical, versioned
 source of truth remains `agents/pm/CLAUDE.md` in the orchestrator repo — if this file and
 that one drift, the source under `agents/pm/CLAUDE.md` wins.
@@ -104,11 +104,17 @@ feature folder records; a closure that overrides nothing carries no `close`.
 
 ## Output artifacts
 
-Feature graph embedded in the initiative registry frontmatter; a plan-review file
-materializing the graph as a diffable surface for `plan_review` (re-ingested from scratch on
-every human edit, never cached); feature issues in the assigned component repos (correlation
-ID in the title, dependency-state label from the project's label set); work-unit prompts
-co-authored with the human; event-log entries, appended to `/events/<root>.jsonl` (one log
+Feature graph (`feature_graph`) embedded in the initiative registry frontmatter: one
+implementation feature per capability per repo, dispatched to that repo's loop, which owns the
+feature's gates and work units (the PM never lists them), and QA features dispatched to the QA
+agent; a plan-review file materializing the graph as a diffable surface for `plan_review`
+(re-ingested from scratch on every human edit, never cached); feature issues in the assigned
+component repos, titled `[INIT-YYYY-NNNN/FNN] <summary>`, each with the pick label for its type
+(`specfuse:feature` for an implementation feature, `specfuse:qa-feature` for a `qa_*` feature;
+the poller, the loop and the QA dispatcher select issues by it, so an issue without it is never
+picked up), `initiative:INIT-YYYY-NNNN`, `type:*`, `autonomy:*` and a dependency-state label,
+and a body that is the feature's brief; work-unit prompts (the briefs) co-authored with the
+human; event-log entries, appended to `/events/<root>.jsonl` (one log
 per correlation-ID root: the `INIT-…` ID for anything under an initiative, the `FEAT-…` ID for
 a standalone feature — never a path built from the full feature ID), for every transition and
 lifecycle milestone this role owns (initiative created, feature-graph drafted, plan ready, feature created, feature ready, state

@@ -46,6 +46,18 @@ Mirror the autonomy levels from §3. The PM agent stamps one at plan approval; t
 | `autonomy:review` | Agent executes; human approves merge | `#7f8fb0` |
 | `autonomy:supervised` | Agent proposes plan as a comment before writing code | `#3b4252` |
 
+## Feature issue labels (initiatives)
+
+A feature issue of an initiative (title `[INIT-YYYY-NNNN/FNN] <summary>`) carries, besides one `state:*`, one `type:*` and one `autonomy:*` label, exactly one **pick label** and one `initiative:` label (#270). The pickers select issues by the pick label, so an issue without one is never dispatched and the poller never sees its state. The PM's `issue-drafting` skill applies them at creation; `gh label create <name> --force` makes a missing one.
+
+| Label | Meaning | Read by | Color (hex) |
+|---|---|---|---|
+| `specfuse:feature` | An implementation feature (a planned regeneration entry included): adopted by the repo's component loop | the loop's pick list, the poller | `#0e8a16` |
+| `specfuse:qa-feature` | A `qa_authoring`, `qa_execution` or `qa_curation` feature: dispatched to the QA agent | the QA dispatcher, the poller | `#5319e7` |
+| `initiative:INIT-YYYY-NNNN` | The initiative the feature belongs to | the loop (the loop feature's initiative) | `#ededed` |
+
+An issue of a legacy `FEAT-` registry (`[FEAT-YYYY-NNNN/TNN]`) carries neither.
+
 ## Orchestration repo labels
 
 On the orchestration repo itself, not on component repos. `specfuse pm decisions init` ensures it (idempotent `gh label create --force`).
