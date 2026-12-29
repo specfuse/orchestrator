@@ -589,7 +589,7 @@ def _recommended_actions(impl_entries: list[dict], feature_status: dict[str, str
     if all_impl_done and not qa_ready:
         actions.append(
             "INITIATIVE COMPLETE — `specfuse poller` will emit the "
-            "`in_progress → done` transition (or run `/initiative-status` manually)."
+            "`in_progress → done` transition (or run `specfuse pm transition --to done` by hand)."
         )
     return actions
 

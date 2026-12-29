@@ -58,6 +58,39 @@ written and the commit failed (the message says which); `2` usage error (no stat
 registry, no plan for `--progress`, no decision log for `--decision`, not in a git work tree
 without `--no-commit`).
 
+## Changing the state: `specfuse pm transition`
+
+`pm update` never touches `state:`. A state change has its own command, so the edge is
+checked and the event is never forgotten (#272):
+
+```
+specfuse pm transition --initiative INIT-2026-0040 --to STATE --trigger TEXT
+                       [--summary TEXT --owner OWNER [--owner-repo OWNER/REPO] [--blocking-on TEXT]]
+                       [--state-root PATH] [--no-commit] [--dry-run]
+```
+
+1. **The edge.** `--to` must follow an edge of the feature state machine, read from the diagram
+   in `shared/rules/state-vocabulary.md` (drafting → validating → planning → plan_review →
+   generating → in_progress, in_progress ⇄ blocked, in_progress → done, in_progress or blocked →
+   abandoned). Anything else is refused with the states the current one can reach. The current
+   state is the registry's; when the event log's last `feature_state_changed` says something
+   else, the command refuses until they agree. Which role may take an edge is the role's to
+   know (§"Transition ownership"): the command checks the edge, not who runs it.
+2. **`next_step`.** A state that requires one (planning, plan_review, generating, in_progress,
+   blocked) gets the one given with `--summary` and `--owner`, else that state's default (the
+   same defaults the poller writes; each names the canonical command for the next move). A
+   state that has none (drafting, validating, done, abandoned) has it removed, and giving one is
+   refused. The history lists (answered needs, cleared blockers, authorizations) are kept.
+3. **The event.** `feature_state_changed` with `from_state`, `to_state`, `trigger` and the
+   `next_step` snapshot, validated, appended to `events/<INIT>.jsonl`.
+4. **The roadmap.** The initiative's next-step block in `roadmap.md` is projected when the file
+   has a section for it.
+5. **One commit**, `chore(<INIT>): <from> -> <to> (<trigger>)`, of exactly those files.
+
+The registry is validated before the event is written; on any failure nothing is written.
+Exit codes: 0 done (or would be); 1 a check or the commit failed; 2 usage error (an edge that
+does not exist, a next_step the target state cannot have, no registry).
+
 ## Downstream goal and status panels
 
 A goal file in another repository, a status panel or a dashboard that shows where an

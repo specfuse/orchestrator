@@ -88,26 +88,27 @@ except ImportError:
 # States that schema-require a `next_step` block per feature-frontmatter.schema.json root allOf.
 STATES_REQUIRING_NEXT_STEP = {"planning", "plan_review", "generating", "in_progress", "blocked"}
 
-# State-default next_step blocks used by /initiative-status (mirrored here so the poller, as the
-# runtime writer for the two transitions it owns, can satisfy the schema without caller input).
-# Mirrors agents/pm/skills/initiative-status/SKILL.md §Inputs catalog. Keep in sync.
+# State-default next_step blocks: what `specfuse pm transition` (#272) writes when no next_step is
+# given, and what the poller writes on the two transitions it owns, so either satisfies the schema
+# without caller input. The commands they name are the canonical ones (no project skill).
 NEXT_STEP_DEFAULTS = {
     "planning": {
-        "summary": "PM session — run `/feature-decomposition` to draft the feature_graph.",
+        "summary": "PM session — run the `task-decomposition` skill to draft the feature_graph.",
         "owner": "pm-agent",
     },
     "plan_review": {
-        "summary": "Review `features/<INIT>-plan.md`; approve via `/plan-approve` (or request edits).",
+        "summary": "Review `features/<INIT>-plan.md`; approve with `specfuse pm transition --to generating"
+                   " --trigger plan_approved` (or request edits).",
         "owner": "human",
         "blocking_on": "human approval of plan",
         "needs_human": [{
             "what": "Review and approve the initiative plan",
-            "do": "/plan-approve",
+            "do": "specfuse pm transition --initiative <INIT> --to generating --trigger plan_approved",
             "level": "stops",
         }],
     },
     "generating": {
-        "summary": "PM session — run `/codegen-run` for the involved repos.",
+        "summary": "PM session — run the regeneration for the involved repos (the `regeneration-run` skill).",
         "owner": "pm-agent",
     },
     "in_progress": {
@@ -115,12 +116,13 @@ NEXT_STEP_DEFAULTS = {
         "owner": "runner",
     },
     "blocked": {
-        "summary": "Resolve the open `/inbox/` blocker, then `/initiative-status` back to `in_progress`.",
+        "summary": "Resolve the open `/inbox/` blocker, then `specfuse pm transition --to in_progress`.",
         "owner": "human",
         "blocking_on": "open inbox file (see most recent human_escalation event payload)",
         "needs_human": [{
             "what": "Resolve the open human-escalation inbox file blocking this initiative",
-            "do": "/initiative-status in_progress (after resolving the inbox file)",
+            "do": "specfuse pm transition --initiative <INIT> --to in_progress --trigger blocker_resolved"
+                  " (after resolving the inbox file)",
             "level": "stops",
         }],
     },
@@ -334,9 +336,8 @@ def _now_utc_iso() -> str:
 def _default_next_step(to_state: str) -> dict:
     """State-default next_step block for the transitions this poller owns.
 
-    The PM skill catalog (initiative-status SKILL §Inputs) is the source of
-    record; this function mirrors it so the runtime can satisfy the schema
-    without caller input. Always stamps `updated` to today, and each
+    `NEXT_STEP_DEFAULTS` is the source of record, shared with `specfuse pm
+    transition`, so the runtime can satisfy the schema without caller input. Always stamps `updated` to today, and each
     `needs_human` item's `since` to now (UTC) — the moment the poller made the
     person's action owed.
     """
@@ -537,7 +538,8 @@ def ROADMAP_HEADING_RE(cid):
     return re.compile(rf"^## {re.escape(cid)}\b.*$", re.MULTILINE)
 
 
-def _project_next_step_to_roadmap(correlation_id: str, next_step: dict | None) -> None:
+def _project_next_step_to_roadmap(correlation_id: str, next_step: dict | None,
+                                  state_root: Path | None = None) -> None:
     """Rewrite the `**Next step.** / **Owner.** / **Blocking on.** / **Updated.**`
     block in the matching roadmap section.
 
@@ -546,7 +548,7 @@ def _project_next_step_to_roadmap(correlation_id: str, next_step: dict | None) -
     `next_step` is None (terminal/pre-planning), the existing block is stripped.
     Registry → roadmap projection; never the reverse.
     """
-    roadmap_path = paths.state_root() / "roadmap.md"
+    roadmap_path = (state_root or paths.state_root()) / "roadmap.md"
     if not roadmap_path.is_file():
         return  # roadmap optional; skip silently
     text = roadmap_path.read_text()

@@ -35,7 +35,7 @@
     },
     "next_step": {
       "type": "object",
-      "description": "Human-readable next concrete action + responsible party. Single writer: /initiative-status (rewritten on every state transition); regenerator: /roadmap-sync (stale-next-step auto-fix). Required mid-lifecycle (see root allOf); exempt for drafting/validating/done/abandoned. The matching roadmap section (`**Next step.** / **Owner.** / **Blocking on.** / **Updated.**`) is the registry's projection — registry wins on drift.",
+      "description": "Human-readable next concrete action + responsible party. Written by `specfuse pm transition` on every state change (#272), by `specfuse pm update` between changes, and by the poller on the transitions it owns. Required mid-lifecycle (see root allOf); exempt for drafting/validating/done/abandoned. The matching roadmap section (`**Next step.** / **Owner.** / **Blocking on.** / **Updated.**`) is the registry's projection — registry wins on drift.",
       "additionalProperties": false,
       "required": [
         "summary",
@@ -93,7 +93,7 @@
         },
         "updated": {
           "type": "string",
-          "description": "ISO date (YYYY-MM-DD) the next_step was last rewritten. Stamped by /initiative-status on transition and by /roadmap-sync on regeneration.",
+          "description": "ISO date (YYYY-MM-DD) the next_step was last rewritten. Stamped by whichever of `specfuse pm transition`, `specfuse pm update` or the poller wrote it.",
           "format": "date",
           "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
         },
@@ -178,7 +178,7 @@
             },
             "do": {
               "type": "string",
-              "description": "How to do it: a command or a skill call (e.g. `/plan-approve`, `gh workflow run deploy-release.yaml --repo owner/repo`). Optional when there is no single command.",
+              "description": "How to do it: a command or a skill call (e.g. `specfuse pm transition --initiative INIT-2026-0040 --to generating --trigger plan_approved`, `gh workflow run deploy-release.yaml --repo owner/repo`). Optional when there is no single command.",
               "minLength": 1,
               "maxLength": 500
             },
