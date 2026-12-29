@@ -115,3 +115,37 @@ def test_cli_prints_and_starter_has_markers(tmp_path, capsys):
     starter = (fresh / "roadmap.md").read_text()
     assert roadmap.BEGIN in starter and roadmap.END in starter
     assert "specfuse pm roadmap --write" in starter
+
+
+def _untitled(root, init):
+    reg = root / "features" / f"{init}.md"
+    reg.write_text(reg.read_text().split("\n# ")[0] + "\n## Description\n\nNo heading here.\n")
+
+
+def test_title_falls_back_to_the_hand_kept_roadmap_row(tmp_path):
+    """#294: a registry with no `# ` heading keeps the title its roadmap row already shows."""
+    root = _state(tmp_path)
+    _untitled(root, "INIT-2026-0041")
+    (root / "roadmap.md").write_text(
+        "# Roadmap\n\n| ID | Title | Status |\n|---|---|---|\n"
+        "| INIT-2026-0041 | Release pipeline \\| v2 | done |\n")
+    internal = roadmap.render(root).split("### Internal")[1].split("###")[0]
+    assert "| Release pipeline \\| v2 |" in internal
+    assert roadmap.main(["--write", "--state-root", str(root)]) == 0
+    text = (root / "roadmap.md").read_text()
+    text = text.replace("| INIT-2026-0041 | Release pipeline \\| v2 | done |\n", "")
+    (root / "roadmap.md").write_text(text)
+    assert roadmap.main(["--check", "--state-root", str(root)]) == 0, "the generated row carries the title forward"
+
+
+def test_heading_wins_over_the_roadmap_row(tmp_path):
+    root = _state(tmp_path)
+    (root / "roadmap.md").write_text("| [INIT-2026-0040](features/INIT-2026-0040.md) | Old name | x |\n")
+    assert "| Banking changes |" in roadmap.render(root)
+
+
+def test_check_names_initiatives_with_no_title(tmp_path, capsys):
+    root = _state(tmp_path)
+    _untitled(root, "INIT-2026-0042")
+    roadmap.main(["--check", "--state-root", str(root)])
+    assert "INIT-2026-0042" in capsys.readouterr().err

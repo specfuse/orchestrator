@@ -26,6 +26,7 @@ Exit codes: 0 done (or in step, with --check); 1 drift (--check); 2 usage error.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -55,8 +56,40 @@ def _tracks(root: Path) -> list[tuple[str, str]]:
     return out
 
 
+_ROW_ID = re.compile(r"\[?(INIT-\d{4}-\d{4})\]?(?:\([^)]*\))?")
+
+
+def known_titles(text: str) -> dict[str, str]:
+    """{initiative: title} from the table rows of *text* whose first cell names one (#294).
+
+    A registry written before the roadmap was generated often has no `# ` heading: its title
+    lived in a hand-kept roadmap row. Rows inside the generated part win over rows outside it,
+    so once written, the generated table carries the title forward on its own.
+    """
+    part = current(text) or ""
+    outside = text.replace(part.rstrip("\n"), "") if part else text
+    out: dict[str, str] = {}
+    for chunk in (outside, part):
+        for line in chunk.splitlines():
+            if not line.lstrip().startswith("|"):
+                continue
+            cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip())[1:-1]]
+            if len(cells) < 2:
+                continue
+            match = _ROW_ID.fullmatch(cells[0])
+            title = cells[1].replace("\\|", "|")
+            if match and title:
+                out[match.group(1)] = title
+    return out
+
+
 def rows(root: Path) -> list[dict]:
-    """One row per initiative registry: id, title, state, track, features done/total, repos, next_step."""
+    """One row per initiative registry: id, title, state, track, features done/total, repos, next_step.
+
+    The title is the registry's first `# ` heading, else the one its row in `roadmap.md` shows.
+    """
+    target = root / "roadmap.md"
+    fallback = known_titles(target.read_text(encoding="utf-8")) if target.is_file() else {}
     out = []
     for path in ids.registry_paths(root / "features"):
         fm, body = status.read_registry(path)
@@ -69,7 +102,7 @@ def rows(root: Path) -> list[dict]:
             done += bool(last and last.get("state") == "state:done")
         out.append({
             "id": init,
-            "title": status._title(body) or "",
+            "title": status._title(body) or fallback.get(init, ""),
             "state": str(fm.get("state") or ""),
             "track": fm.get("track"),
             "done": done,
@@ -156,6 +189,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     part = render(root)
     target = root / "roadmap.md"
+    for row in rows(root):
+        if not row["title"]:
+            sys.stderr.write(f"warning: {row['id']} has no title: add a `# ` heading to features/{row['id']}.md\n")
     if not (args.write or args.check):
         sys.stdout.write(part)
         return 0
