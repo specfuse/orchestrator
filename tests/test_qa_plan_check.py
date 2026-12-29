@@ -525,7 +525,7 @@ def test_doc_lists_every_json_field(tmp_path, capsys):
 ])
 def test_qa_surfaces_run_the_check_before_the_event(rel):
     text = (REPO_ROOT / rel).read_text(encoding="utf-8")
-    assert "specfuse qa plan check" in text
+    assert "specfuse pm qa plan check" in text  # the form every install has (#278)
     assert "test_plan_authored" in text
 
 

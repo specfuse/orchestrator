@@ -26,6 +26,22 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- `specfuse pm init` / `upgrade` install each role file as `shared/agents/<role>/CLAUDE.md` (pm, qa, component, onboarding), pinned to the wheel like `shared/skills/`, with its skill links pointing at `shared/skills/<role>/`. The QA dispatcher points every QA session at `shared/agents/qa/CLAUDE.md` and `shared/skills/qa/` (the package's own copy when the repo has none yet), and no longer names paths only the orchestrator repo has (`agents/qa/skills/`, `specs-sample/`). A project no longer needs its own copy of `agents/` for QA dispatch to have a role file (#283)
+
+### Changed
+
+- The QA skills and role file name `specfuse pm qa plan check`, the form every install has; `specfuse qa plan check` only works where the installed `specfuse` dispatches `qa` (#278)
+- The `qa-authoring` and `qa-curation` branch matchers and commit trailer accept a QA feature of an initiative: `qa-authoring/INIT-YYYY-NNNN-FNN`, `Feature: INIT-YYYY-NNNN/FNN`. QA agent 1.8.2 (#280)
+- `qa-authoring` Step 8 says what to do with a test that is not on an OpenAPI operation (an MCP tool, an AsyncAPI message, a UI outcome): it is listed under "Not mechanically checked" with what it exercises; a plan with no OpenAPI test states that the check does not apply (#279)
+- The QA role file says how a QA feature of an initiative is dispatched and what the no-writes rule means across features (#281); the component role file names the loop split and override reconciliation (`reconcile_overrides`). Component agent 1.5.7 (#282)
+
+### Fixed
+
+- `specfuse pm limits`, `pm triage`, `pm status`, and the poller's and runner's default registry read only files named exactly `INIT-YYYY-NNNN.md` as initiatives; a sidecar beside a registry (`-plan.md`, `-readiness.md`, `-curation.md`, `-issues-dryrun.md`) is no longer listed as one (#285)
+- The PM role file and `issue-drafting` linked the template-coverage skill at a folder that does not exist; they now name `template-coverage-check`. PM agent 1.18.1 (#283)
+
 ## [0.17.0] - 2026-12-28
 
 ### Added

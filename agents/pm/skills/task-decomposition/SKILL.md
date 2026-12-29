@@ -26,7 +26,7 @@ Out of scope (each belongs to a later skill or WU):
 
 - Drafting GitHub issue bodies — [`../issue-drafting/SKILL.md`](../issue-drafting/SKILL.md), WU 2.4.
 - Materializing the task graph as a human-readable review file — [`../plan-review/SKILL.md`](../plan-review/SKILL.md), WU 2.3.
-- Confirming Specfuse template coverage for each task — [`../template-coverage/SKILL.md`](../template-coverage/SKILL.md), WU 2.6.
+- Confirming Specfuse template coverage for each task — [`../template-coverage-check/SKILL.md`](../template-coverage-check/SKILL.md), WU 2.6.
 - Flipping the feature state from `planning` to `plan_review` — that happens in the plan-review skill after this skill plus template-coverage have succeeded.
 
 ## Inputs
@@ -624,7 +624,7 @@ The event passes `specfuse validate-event` (exit 0) and is appended to `/events/
 
 - It does **not** draft GitHub issue bodies. The task graph gives the structural skeleton; drafting is [`../issue-drafting/SKILL.md`](../issue-drafting/SKILL.md) (WU 2.4).
 - It does **not** materialize the task graph as a human-readable review file. That is [`../plan-review/SKILL.md`](../plan-review/SKILL.md) (WU 2.3).
-- It does **not** check Specfuse template coverage. That is [`../template-coverage/SKILL.md`](../template-coverage/SKILL.md) (WU 2.6).
+- It does **not** check Specfuse template coverage. That is [`../template-coverage-check/SKILL.md`](../template-coverage-check/SKILL.md) (WU 2.6).
 - It does **not** flip `state: planning` to `state: plan_review`. That is the plan-review skill, after template-coverage has also succeeded.
 - It does **not** verify the claims of an issue body. Step 3a reads the default branch to decide whether a task builds or validates; every claim a body makes about target-repo state is re-verified at issue-drafting time per [`../../issue-drafting-spec.md`](../../issue-drafting-spec.md) — the two skills have different verification windows and responsibilities.
 - It does **not** plan a build task for behaviour the default branch already has. Step 3a plans one validate-and-pin task for the repo instead.

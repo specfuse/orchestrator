@@ -1,11 +1,12 @@
 # PM agent version
 
-Current version: **1.18.0**
+Current version: **1.18.1**
 
 **Frozen as the Phase 2 baseline on 2026-04-23 (WU 2.15).** Changes during Phase 3+ require architectural justification. Source of record: [`docs/walkthroughs/phase-2/retrospective.md`](../../docs/walkthroughs/phase-2/retrospective.md) §"Phase 2 freeze declaration".
 
 ## Changelog
 
+- `1.18.1` — #283: the role file is installed as `shared/agents/pm/CLAUDE.md`, and its links to the template-coverage skill name the skill's real folder (`template-coverage-check`), as do `issue-drafting`'s. Wording-only. Patch-level bump.
 - `1.18.0` — #252 (option B), #256 (option A): new skill `skills/blocked-unit-triage/SKILL.md`, run by `specfuse pm triage` in a fresh session on each work unit its agent reported blocked. It classifies the block (`plan`, `spec`, `generator`, `environment`, `code`, `other`) and, for `plan`, proposes the smallest amendment to the unit's own file; for `spec` and `generator`, a spec issue. The orchestrator acts: an amendment becomes a `needs_human` item the human approves or rejects (on yes the diff is applied, the unit re-armed citing the recorded answer as its `answer_ref`, its text as the reason, and committed); a spec gap is filed with `raise_spec_issue`, and once closed a re-arm is asked the same way. `CLAUDE.md` §"Role-specific verification" lists the skill. **Architectural justification:** the largest class of agent blocks in a consumer project was the plan contradicting itself or the repo, and every block, whatever its class, waited for the human to read the prose and diagnose it. The skill does the diagnosis; every action still ends at the human's yes or no, so no transition or amendment is taken without the human (option A of #252, a bounded standing scope, waits for evidence from these answers). Minor bump: a new skill.
 
 - `1.17.1` — #252: `CLAUDE.md` §"Standing authorizations" names the runner's own standing re-arm: a unit the loop gave back as `could_not_run` with `failure_class: environment` is re-armed under the initiative's active `re-arm-non-code-failure` authorization once the feature's preflight checks pass again, at most twice per unit, with `answer_ref` and `failure_evidence` as the loop's lint requires. The scope and what it covers are unchanged; the PM's own rule is unchanged. Patch-level bump.

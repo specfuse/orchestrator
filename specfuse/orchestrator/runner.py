@@ -103,6 +103,7 @@ from specfuse.orchestrator import (
     autonomy,
     feature_commit,
     herdr,
+    ids,
     limits,
     locate,
     paths,
@@ -139,10 +140,7 @@ def parse_frontmatter(path: Path) -> dict:
 
 
 def find_default_registry() -> Path:
-    candidates = sorted(
-        p for p in (paths.state_root() / "features").glob("INIT-*.md")
-        if not p.name.endswith(("-plan.md", "-issues-dryrun.md"))
-    )
+    candidates = ids.registry_paths(paths.state_root() / "features")
     if not candidates:
         sys.stderr.write("error: no features/INIT-*.md found; pass --feature\n")
         sys.exit(3)

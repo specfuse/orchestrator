@@ -95,8 +95,8 @@ def test_qa_skill_branch_matchers_accept_keyed():
     pats = []
     for skill in ("qa-authoring", "qa-curation"):
         text = (ROOT / "agents" / "qa" / "skills" / skill / "SKILL.md").read_text()
-        pats += re.findall(r"`(\^qa-[a-z]+/FEAT[^`]*\$)`", text)
-    assert len(pats) == 3
+        pats += re.findall(r"`(\^qa-[a-z]+/(?:\(\?:)?FEAT[^`]*\$)`", text)
+    assert len(pats) == 4
     for pat in pats:
         prefix = pat[1:].split("/", 1)[0]
         assert re.match(pat, f"{prefix}/{KEYED}-T03"), pat

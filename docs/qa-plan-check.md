@@ -1,4 +1,4 @@
-# `specfuse qa plan check`
+# `specfuse pm qa plan check`
 
 Whether a QA test plan can run against the spec it was written from (#227). `qa-authoring`
 checks that a plan validates against its schema and covers every acceptance criterion; neither
@@ -14,7 +14,7 @@ event while it reports a finding. `plan-review` and CI can run the same command.
 The command is **read only**: it reads the plan and the spec, calls no API, and writes nothing.
 
 ```
-specfuse qa plan check PLAN --spec PATH [--spec PATH ...] [--json]
+specfuse pm qa plan check PLAN --spec PATH [--spec PATH ...] [--json]
 ```
 
 | Argument | Effect |
@@ -26,8 +26,8 @@ specfuse qa plan check PLAN --spec PATH [--spec PATH ...] [--json]
 Run it in a checkout that has the plan and the spec at the same commit, so the plan is checked
 against the spec it will run against.
 
-`specfuse pm qa plan check ...` is the same command, for an install whose `specfuse` command
-does not dispatch `qa` yet. So is `python3 -m specfuse.orchestrator.qa plan check ...`.
+`specfuse pm qa plan check` works on every install. Where the installed `specfuse` command
+dispatches `qa` itself, `specfuse qa plan check ...` is the same command. So is `python3 -m specfuse.orchestrator.qa plan check ...`.
 
 ## Exit codes
 

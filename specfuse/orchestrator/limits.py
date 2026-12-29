@@ -59,7 +59,7 @@ from pathlib import Path
 
 import yaml
 
-from specfuse.orchestrator import locate, paths, regen, resources
+from specfuse.orchestrator import ids, locate, paths, regen, resources
 
 LIMITS_FILE = Path("project") / "limits.yml"
 STOP_DIR = resources.RUN_DIR / "stop"
@@ -359,8 +359,7 @@ def view(state_root: Path, repos_root: Path, initiative: str, graph: list[dict] 
 
 
 def _registries(state_root: Path) -> list[str]:
-    folder = state_root / "features"
-    return sorted(p.stem for p in folder.glob("INIT-*.md")) if folder.is_dir() else []
+    return [p.stem for p in ids.registry_paths(state_root / "features")]
 
 
 def main(argv: list[str] | None = None) -> int:
