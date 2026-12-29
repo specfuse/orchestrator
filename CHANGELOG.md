@@ -28,6 +28,7 @@ only ever go to Unreleased.
 
 ### Added
 
+- `specfuse pm transition --initiative ID --to STATE --trigger TEXT [--summary --owner ...] [--no-commit] [--dry-run]`: the one checked writer of an initiative's state. It refuses an edge the feature state machine of `state-vocabulary.md` does not have (the diagram is read, so the two cannot drift) and a registry that disagrees with the event log, writes `state:` and the target state's `next_step` (the one given, or the state's default; removed for drafting, validating, done, abandoned; history kept), records `feature_state_changed` with the `next_step` snapshot, projects the roadmap's next-step block, and commits once. The state defaults the poller and this command write now name canonical commands (`task-decomposition`, `specfuse pm transition`, `regeneration-run`) instead of skills only one project had. See `docs/pm-update.md` (#272)
 - `specfuse pm init` / `upgrade` install each role file as `shared/agents/<role>/CLAUDE.md` (pm, qa, component, onboarding), pinned to the wheel like `shared/skills/`, with its skill links pointing at `shared/skills/<role>/`. The QA dispatcher points every QA session at `shared/agents/qa/CLAUDE.md` and `shared/skills/qa/` (the package's own copy when the repo has none yet), and no longer names paths only the orchestrator repo has (`agents/qa/skills/`, `specs-sample/`). A project no longer needs its own copy of `agents/` for QA dispatch to have a role file (#283)
 
 ### Changed

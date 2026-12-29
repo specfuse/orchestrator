@@ -713,6 +713,12 @@ def build_parser() -> argparse.ArgumentParser:
         add_help=False,
     )
     subparsers.add_parser(
+        "transition",
+        help="change an initiative's state along an edge of the feature state machine: state, "
+             "next_step and feature_state_changed, validated and committed once (docs/pm-update.md)",
+        add_help=False,
+    )
+    subparsers.add_parser(
         "answer",
         help="record a person's answer to a needs_human item verbatim and move it to the "
              "answered history; `answer standing` / `answer revoke` record or withdraw a standing "
@@ -820,6 +826,10 @@ def main(argv: list[str] | None = None) -> int:
         from specfuse.orchestrator import decisions
 
         return decisions.main([*argv[1:], *remainder])
+    if args.command == "transition":
+        from specfuse.orchestrator import transition
+
+        return transition.main([*argv[1:], *remainder])
     if args.command == "update":
         from specfuse.orchestrator import update
 
