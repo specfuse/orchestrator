@@ -735,6 +735,12 @@ def build_parser() -> argparse.ArgumentParser:
         add_help=False,
     )
     subparsers.add_parser(
+        "supervise",
+        help="drive every approved initiative pass after pass (runner + QA dispatcher) and "
+             "report each stop that needs you once (docs/supervisor.md)",
+        add_help=False,
+    )
+    subparsers.add_parser(
         "limits",
         help="each initiative's agent spend against project/limits.yml, and any stop (read only)",
         add_help=False,
@@ -819,6 +825,10 @@ def main(argv: list[str] | None = None) -> int:
         from specfuse.orchestrator import preflight
 
         return preflight.main([*argv[1:], *remainder])
+    if args.command == "supervise":
+        from specfuse.orchestrator import supervisor
+
+        return supervisor.main([*argv[1:], *remainder])
     if args.command in ("limits", "stop", "resume"):
         from specfuse.orchestrator import limits
 

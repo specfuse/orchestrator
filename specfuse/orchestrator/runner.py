@@ -731,6 +731,20 @@ STOPPED_STATUSES = {"blocked", "awaiting_review", "awaiting_review_now",
                     "over_budget", "stopped"}
 
 
+def write_summary_json(path: str | None, correlation_id: str, rc: int,
+                       feature_status: dict[str, str], waits: dict[str, str],
+                       stops: dict[str, str], halts: dict[str, str], all_done: bool) -> None:
+    """The pass summary as JSON, for a caller that drives the runner (`supervisor.py`, #250)."""
+    if not path:
+        return
+    import json
+
+    Path(path).write_text(json.dumps({
+        "initiative": correlation_id, "exit": rc, "all_impl_done": all_done,
+        "feature_status": feature_status, "waits": waits, "stops": stops, "halts": halts,
+    }, indent=2) + "\n", encoding="utf-8")
+
+
 class HerdrLine:
     """The runner's one line in Herdr: the initiative's state, not the last child's."""
 
@@ -775,6 +789,9 @@ def main() -> int:
                          "then continue running.")
     ap.add_argument("--repos-root", default=None,
                     help="Parent dir holding component repo checkouts.")
+    ap.add_argument("--summary-json", default=None, metavar="PATH",
+                    help="Also write the pass summary as JSON to PATH (the supervisor reads it, "
+                         "#250): {initiative, exit, feature_status, waits, stops, halts}.")
     args = ap.parse_args()
     self_provision_if_stale(paths.state_root())
     if args.repos_root is None:
@@ -1036,9 +1053,10 @@ def drive(args: argparse.Namespace, registry: Path, repos_root: Path, correlatio
                      all_impl_done, any_ran, waits, stops, regens, halts)
         # A limit or a stop (exit 4) outranks a feature that could not run (exit 3, a missing
         # prerequisite): both are not clean stops.
-        if halts:
-            return limits.EXIT_HALTED
-        return 3 if stops else 0
+        rc = limits.EXIT_HALTED if halts else (3 if stops else 0)
+        write_summary_json(getattr(args, "summary_json", None), correlation_id, rc,
+                           feature_status, waits, stops, halts, all_impl_done)
+        return rc
 
 
 if __name__ == "__main__":
