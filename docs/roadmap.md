@@ -27,7 +27,9 @@ What it holds:
 - **One table per track**, in the order `project/tracks.yml` declares, then "Unclassified" for
   an initiative with no `track` or one the file does not declare. Without `project/tracks.yml`,
   one table. Each row: the initiative (linked to its registry), its title (the registry's first
-  heading), its state, features done out of the graph's size (from the event log's last label
+  `# ` heading; failing that, the title the initiative's row in `roadmap.md` already shows,
+  so a hand-kept table's titles survive the first `--write`; an initiative with neither is
+  named in a warning), its state, features done out of the graph's size (from the event log's last label
   per feature), and its repos.
 - **Next steps**: for each initiative in `planning`, `plan_review`, `generating`,
   `in_progress` or `blocked`, its `next_step`: summary, owner, what it is blocked on, how many
