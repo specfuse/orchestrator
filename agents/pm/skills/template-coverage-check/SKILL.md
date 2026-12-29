@@ -1,17 +1,19 @@
-# PM agent — template coverage check skill (v1.1, stub protocol)
+# PM agent — template coverage check skill (v1.2, stub protocol)
+
+> v1.2 (#270): initiative-first naming of the graph. The skill walks the initiative's `feature_graph` (entries `FNN`), after `feature_graph_drafted`; nothing else in the protocol changes. The legacy `FEAT` / `task_graph` case is stated once, under "Legacy feature registries".
 
 ## Purpose
 
-This skill is the PM agent's plan-time gate on Specfuse template availability. It answers one question before a feature advances into `plan_review`: does every task in the feature's task graph have the generator templates it needs, declared by its target component repo? When yes, the skill emits `template_coverage_checked` and returns; when no, it escalates `spec_level_blocker` at the feature level so the gap is surfaced to the human before any code is written.
+This skill is the PM agent's plan-time gate on Specfuse template availability. It answers one question before an initiative advances into `plan_review`: does every task in the initiative's feature graph have the generator templates it needs, declared by its target component repo? When yes, the skill emits `template_coverage_checked` and returns; when no, it escalates `spec_level_blocker` at the initiative level so the gap is surfaced to the human before any code is written.
 
-This is a **stub protocol** — deliberately so. The Phase 2 acceptance criterion "template coverage gaps identified at planning time" (architecture §9.2) is satisfiable without a real generator query, using a convention file in each component repo. The real Phase 5 integration replaces the file with a live generator call but preserves the skill's shape, its escalation surface, and the `required_templates` contract on the task graph. See §"Deferred integration — Phase 5 brief" below. Decisions made here — token vocabulary, declaration-file path, task-level `required_templates`, skill invocation point — are chosen to survive the Phase 5 replacement; changing them later would be a breaking migration.
+This is a **stub protocol** — deliberately so. The Phase 2 acceptance criterion "template coverage gaps identified at planning time" (architecture §9.2) is satisfiable without a real generator query, using a convention file in each component repo. The real Phase 5 integration replaces the file with a live generator call but preserves the skill's shape, its escalation surface, and the `required_templates` contract on the feature graph. See §"Deferred integration — Phase 5 brief" below. Decisions made here — token vocabulary, declaration-file path, entry-level `required_templates`, skill invocation point — are chosen to survive the Phase 5 replacement; changing them later would be a breaking migration.
 
 ## Scope
 
 In scope:
 
 - Reading each involved component repo's `.specfuse/templates.yaml` declaration (or the configured equivalent) via a live fetch, at check time.
-- Walking the feature's task graph, cross-referencing each task's `required_templates` against its `assigned_repo`'s `provided_templates`.
+- Walking the initiative's feature graph, cross-referencing each task's `required_templates` against its `assigned_repo`'s `provided_templates`.
 - Aggregating gaps into a single feature-level escalation on failure, or emitting one `template_coverage_checked` event on success.
 - Treating absence of the declaration file, schema-invalid declarations, and missing tokens uniformly as gaps (never as silent coverage).
 
@@ -19,17 +21,21 @@ Out of scope (belongs elsewhere):
 
 - Real generator-backed coverage checks. Deferred to Phase 5 per §"Deferred integration".
 - Inferring `required_templates` from feature specs or task types. Phase 5 territory; v1 reads what the frontmatter carries.
-- **DO NOT populate `required_templates` even if absent.** The task-decomposition skill deliberately does not set this field at v1. The human adds it during drafting or during `plan_review` re-ingest. If any task in the feature's task graph is missing `required_templates` at check time (field absent — not the same as an explicit empty array `[]`), the skill MUST escalate `spec_level_blocker` rather than infer the field; populating it from task-type or repo heuristics silently breaks the human-in-the-loop contract of `plan_review`. The template-coverage-check skill is a consumer of the field, not its author. See §"Pre-flight check — absent `required_templates`" for mechanical enforcement.
+- **DO NOT populate `required_templates` even if absent.** The task-decomposition skill deliberately does not set this field at v1. The human adds it during drafting or during `plan_review` re-ingest. If any task in the initiative's feature graph is missing `required_templates` at check time (field absent — not the same as an explicit empty array `[]`), the skill MUST escalate `spec_level_blocker` rather than infer the field; populating it from task-type or repo heuristics silently breaks the human-in-the-loop contract of `plan_review`. The template-coverage-check skill is a consumer of the field, not its author. See §"Pre-flight check — absent `required_templates`" for mechanical enforcement.
 - Negotiating with the generator to add missing templates. A gap is escalated to the human, who decides whether to add a template, reshape the task, or abandon the feature.
 - Re-running automatically on every plan-review re-ingest. The skill runs once in the `planning → plan_review` flow; if the human later adds `required_templates` during `plan_review`, the operator re-invokes the skill before the human approves the plan. This skill does not self-schedule.
 - Writing to any component repo. The skill is strictly read-only against component repos.
+
+## Legacy feature registries
+
+A registry minted before initiatives existed (`/features/FEAT-YYYY-NNNN.md`) holds a `task_graph` instead of a `feature_graph`. The entry shape is the same (`$defs/task` in [`feature-frontmatter.schema.json`](../../../../shared/schemas/feature-frontmatter.schema.json)); ids are `TNN`, sub-unit correlation IDs `FEAT-YYYY-NNNN/TNN`, issue titles `[FEAT-YYYY-NNNN/TNN] <summary>`, and the decomposition event is `task_graph_drafted`. The poller still reads either array. Apply this skill to such a registry with those substitutions; everything else applies unchanged. New registries are initiatives.
 
 ## Inputs
 
 Per invocation:
 
 1. The feature-level correlation ID.
-2. `/features/<feature_correlation_id>.md` — the feature registry file. The skill reads the frontmatter's `task_graph`, `involved_repos`, and `state` (confirms `state == "planning"` before running; re-runs during `plan_review` also permitted but the caller is responsible for invocation).
+2. `/features/<feature_correlation_id>.md` — the initiative registry file. The skill reads the frontmatter's `feature_graph`, `involved_repos`, and `state` (confirms `state == "planning"` before running; re-runs during `plan_review` also permitted but the caller is responsible for invocation).
 3. Each `assigned_repo`'s `.specfuse/templates.yaml`, fetched live from the repo's default branch. The skill uses the GitHub API (or a deployment-chosen equivalent — `curl` on `raw.githubusercontent.com`, a local clone, etc.); the contract below is "read a fresh copy per check", not "cache".
 4. [`/shared/schemas/template-coverage.schema.json`](../../../../shared/schemas/template-coverage.schema.json) — the declaration-file schema, authored in this WU.
 5. [`/shared/schemas/feature-frontmatter.schema.json`](../../../../shared/schemas/feature-frontmatter.schema.json) — its task $defs gained an optional `required_templates: [string]` field in this WU. The skill reads the field. **Field absent** means the human has not yet populated this task — the pre-flight check (Step 2.5) escalates before coverage evaluation begins. **Explicit empty array `[]`** means the human explicitly set no templates needed — trivially covered, included in `task_count`.
@@ -43,13 +49,13 @@ Per invocation, exactly one of:
 - **Success** — one `template_coverage_checked` event appended to `/events/<root_correlation_id>.jsonl`, validated through `specfuse validate-event` (top-level + per-type payload schema) with exit `0`.
 - **Escalation** — one file under `/inbox/human-escalation/<feature_correlation_id>-template-coverage.md` per [`/shared/rules/escalation-protocol.md`](../../../../shared/rules/escalation-protocol.md), one `human_escalation` event appended to the event log with feature-level correlation ID, reason `spec_level_blocker`, and a payload listing every gap detected.
 
-No writes to feature frontmatter (the skill reads, never edits). No writes to component repos. No state transition on the feature.
+No writes to the registry frontmatter (the skill reads, never edits). No writes to component repos. No state transition on the feature.
 
 ## Trigger — external invocation
 
 Consistent with the Phase 2 pattern, the skill is a **function**, not a daemon. The invoker runs it once in the `planning → plan_review` flow, typically between task-decomposition completion and plan-review Phase A emission:
 
-1. Task-decomposition (WU 2.2) writes `task_graph` to feature frontmatter, emits `task_graph_drafted`, leaves state in `planning`.
+1. Task-decomposition (WU 2.2) writes `feature_graph` to the registry frontmatter, emits `feature_graph_drafted`, leaves state in `planning`.
 2. [If needed — human or an upstream drafting step populates `required_templates` on each task that requires generator output.]
 3. **Template-coverage-check** (this skill) runs. On success, proceeds to step 4. On escalation, the feature halts; the human decides how to proceed.
 4. Plan-review Phase A (WU 2.3) emits the plan file, flips state to `plan_review`, emits `plan_ready`.
@@ -103,19 +109,19 @@ Single pass per invocation.
 
 Per [`/shared/rules/verify-before-report.md`](../../../../shared/rules/verify-before-report.md) §1: "I will check template coverage for `<feature_correlation_id>`."
 
-### Step 2 — Read the feature's task graph
+### Step 2 — Read the initiative's feature graph
 
 Read `/features/<feature_correlation_id>.md`. Parse the frontmatter. Confirm:
 
 - `correlation_id` matches.
-- `task_graph` is non-empty (decomposition has run).
+- `feature_graph` is non-empty (decomposition has run).
 - `involved_repos` is non-empty.
 
 If the frontmatter fails to parse or any check fails, return an error to the invoker without emitting. This is an upstream bug, not a coverage gap — no escalation, no event.
 
 ### Step 2.5 — Pre-flight check: `required_templates` field presence
 
-Before enumerating the coverage demand, walk every task in the task graph and check whether the `required_templates` field is **present** — regardless of its value.
+Before enumerating the coverage demand, walk every task in the feature graph and check whether the `required_templates` field is **present** — regardless of its value.
 
 **Critical semantic distinction:**
 
@@ -124,13 +130,13 @@ Before enumerating the coverage demand, walk every task in the task graph and ch
 
 ```yaml
 # Field absent — escalate (human has not populated)
-- id: T03
+- id: F03
   type: implementation
   assigned_repo: owner/repo-a
   # required_templates key is missing entirely
 
 # Explicit empty array — do NOT escalate (human deliberately set to empty)
-- id: T05
+- id: F05
   type: qa_execution
   assigned_repo: owner/repo-a
   required_templates: []
@@ -140,7 +146,7 @@ Before enumerating the coverage demand, walk every task in the task graph and ch
 
 1. Collect the set of tasks where the `required_templates` key is absent from the task object.
 2. If that set is **non-empty**: the skill immediately escalates `spec_level_blocker`. Do NOT proceed to Step 3. Do NOT emit `template_coverage_checked`.
-   - Compose the escalation file at `/inbox/human-escalation/<feature_correlation_id>-template-coverage.md` per [`/shared/rules/escalation-protocol.md`](../../../../shared/rules/escalation-protocol.md). The "Agent state" section names every task with a missing `required_templates` field as a bulleted list: `- T03 (implementation on owner/repo-a): required_templates field absent — human must populate before coverage check`. The "Decision requested" section asks the human to populate `required_templates` on each named task — either with a list of needed tokens, or with an explicit `[]` if the task genuinely needs no generator output — and then re-invoke the coverage check.
+   - Compose the escalation file at `/inbox/human-escalation/<feature_correlation_id>-template-coverage.md` per [`/shared/rules/escalation-protocol.md`](../../../../shared/rules/escalation-protocol.md). The "Agent state" section names every task with a missing `required_templates` field as a bulleted list: `- F03 (implementation on owner/repo-a): required_templates field absent — human must populate before coverage check`. The "Decision requested" section asks the human to populate `required_templates` on each named task — either with a list of needed tokens, or with an explicit `[]` if the task genuinely needs no generator output — and then re-invoke the coverage check.
    - Construct and append the `human_escalation` event per §"Escalation on gap" below.
    - Return escalation to the invoker. The invoker does not proceed with plan-review Phase A.
 3. If that set is **empty**: all tasks have the field present (possibly as `[]`). Proceed to Step 3.
@@ -149,7 +155,7 @@ This pre-flight check is **mechanical enforcement** of the imperative stated in 
 
 ### Step 3 — Enumerate coverage demand
 
-Build the list of `(task_id, assigned_repo, required_tokens)` tuples from the task graph. Skip tasks whose `required_templates` is empty (`[]`) — they are trivially covered (the field is present but the human declared no generator templates needed). The remaining set is the **demand**.
+Build the list of `(task_id, assigned_repo, required_tokens)` tuples from the feature graph. Skip tasks whose `required_templates` is empty (`[]`) — they are trivially covered (the field is present but the human declared no generator templates needed). The remaining set is the **demand**.
 
 If the demand is empty (no task requires any template), the feature trivially satisfies coverage. Skip to step 6 with `gaps = []`.
 
@@ -210,7 +216,7 @@ The walk is exhaustive — every task in the demand is checked against every `re
 
 **If `gaps` is non-empty** (escalation path):
 
-1. Compose the escalation file at `/inbox/human-escalation/<feature_correlation_id>-template-coverage.md`, using [`/shared/templates/human-escalation.md`](../../../../shared/templates/human-escalation.md). Reason: `spec_level_blocker`. Correlation ID: **feature-level** (`FEAT-YYYY-NNNN`). The "Agent state" section enumerates every gap as a bulleted list: `- T02 on acme/persistence-sample: missing token 'persistence-adapter' (declaration does not list it)`. The "Decision requested" section names the human's concrete options: add the missing template to the generator and update the declaration; reshape the task so it does not require the missing template; abandon the feature.
+1. Compose the escalation file at `/inbox/human-escalation/<feature_correlation_id>-template-coverage.md`, using [`/shared/templates/human-escalation.md`](../../../../shared/templates/human-escalation.md). Reason: `spec_level_blocker`. Correlation ID: **initiative-level** (`INIT-YYYY-NNNN`). The "Agent state" section enumerates every gap as a bulleted list: `- F02 on acme/persistence-sample: missing token 'persistence-adapter' (declaration does not list it)`. The "Decision requested" section names the human's concrete options: add the missing template to the generator and update the declaration; reshape the task so it does not require the missing template; abandon the feature.
 2. Construct the `human_escalation` event:
 
    ```json
@@ -225,7 +231,7 @@ The walk is exhaustive — every task in the demand is checked against every `re
        "inbox_file": "inbox/human-escalation/<feature_correlation_id>-template-coverage.md",
        "summary": "<N> template coverage gap(s) on <feature_correlation_id> at plan time",
        "gaps": [
-         {"task_id": "T02", "assigned_repo": "acme/persistence-sample", "missing_token": "persistence-adapter", "reason": "token_missing"},
+         {"task_id": "F02", "assigned_repo": "acme/persistence-sample", "missing_token": "persistence-adapter", "reason": "token_missing"},
          {"...": "..."}
        ]
      }
@@ -256,7 +262,7 @@ A tolerant default ("no declaration means no coverage needed") would let a featu
 
 ### Escalation file
 
-Template: [`/shared/templates/human-escalation.md`](../../../../shared/templates/human-escalation.md). Path: `/inbox/human-escalation/<feature_correlation_id>-template-coverage.md`. Correlation ID in the file: **feature-level**, not task-level — the graph itself is what's malformed relative to generator coverage, so the feature re-plans, not just one task.
+Template: [`/shared/templates/human-escalation.md`](../../../../shared/templates/human-escalation.md). Path: `/inbox/human-escalation/<feature_correlation_id>-template-coverage.md`. Correlation ID in the file: **initiative-level**, not feature-level — the graph itself is what's malformed relative to generator coverage, so the initiative re-plans, not just one feature.
 
 The "Agent state" section is concrete: every gap is a bullet with repo, task, token (or declaration error reason), so the human can decide each independently. The "Decision requested" section enumerates options per the §Procedure step 6 escalation path above — add template, reshape task, or abandon. If the feature has multiple gaps across multiple repos, the human may respond to each bullet differently (add some templates, abandon others).
 
@@ -290,7 +296,7 @@ Universal checks from [`/shared/rules/verify-before-report.md`](../../../../shar
 
 ### Before returning from a success invocation
 
-- Every task in the task graph was walked (whether it contributed to the demand or not).
+- Every task in the feature graph was walked (whether it contributed to the demand or not).
 - Every `assigned_repo` in the demand had its declaration fetched, parsed, and schema-validated in this invocation (no cross-invocation caching).
 - Zero gaps detected.
 - `template_coverage_checked` event passed `specfuse validate-event` (top-level + per-type payload schemas) with exit `0`, appended to the event log, re-read.
@@ -326,21 +332,21 @@ Failure handling per [`/shared/rules/verify-before-report.md`](../../../../share
 
 ## Worked example 1 — coverage passes
 
-Fictional feature `FEAT-2026-0053 — Widget export history` on two repos. The task graph (after decomposition):
+Fictional initiative `INIT-2026-0053 — Widget export history` on two repos. The feature graph (after decomposition):
 
 ```yaml
-task_graph:
-  - id: T01
+feature_graph:
+  - id: F01
     type: implementation
     depends_on: []
     assigned_repo: acme/persistence-sample
     required_templates: [persistence-port, persistence-adapter]
-  - id: T02
+  - id: F02
     type: implementation
-    depends_on: [T01]
+    depends_on: [F01]
     assigned_repo: acme/api-sample
     required_templates: [api-controller, api-request-validator]
-  - id: T03
+  - id: F03
     type: qa_authoring
     depends_on: []
     assigned_repo: acme/api-sample
@@ -373,19 +379,19 @@ provided_templates:
 
 ### Walk
 
-Step 1 — intent: "I will check template coverage for FEAT-2026-0053."
+Step 1 — intent: "I will check template coverage for INIT-2026-0053."
 
-Step 2 — read frontmatter. `task_graph` is non-empty (3 tasks), `involved_repos` is `[acme/persistence-sample, acme/api-sample]`. Proceed.
+Step 2 — read frontmatter. `feature_graph` is non-empty (3 features), `involved_repos` is `[acme/persistence-sample, acme/api-sample]`. Proceed.
 
-Step 2.5 — pre-flight check: every task has `required_templates` present. T01 → `[persistence-port, persistence-adapter]`, T02 → `[api-controller, api-request-validator]`, T03 → `[test-plan]`. No task is missing the field. Proceed.
+Step 2.5 — pre-flight check: every task has `required_templates` present. F01 → `[persistence-port, persistence-adapter]`, F02 → `[api-controller, api-request-validator]`, F03 → `[test-plan]`. No task is missing the field. Proceed.
 
 Step 3 — demand:
 
 | Task | Repo | Required |
 |---|---|---|
-| T01 | `acme/persistence-sample` | `[persistence-port, persistence-adapter]` |
-| T02 | `acme/api-sample` | `[api-controller, api-request-validator]` |
-| T03 | `acme/api-sample` | `[test-plan]` |
+| F01 | `acme/persistence-sample` | `[persistence-port, persistence-adapter]` |
+| F02 | `acme/api-sample` | `[api-controller, api-request-validator]` |
+| F03 | `acme/api-sample` | `[test-plan]` |
 
 Step 4 — fetch declarations:
 
@@ -405,11 +411,11 @@ Step 5 — cross-reference:
 
 | Task | Token | Provided? |
 |---|---|---|
-| T01 | `persistence-port` | ✓ |
-| T01 | `persistence-adapter` | ✓ |
-| T02 | `api-controller` | ✓ |
-| T02 | `api-request-validator` | ✓ |
-| T03 | `test-plan` | ✓ |
+| F01 | `persistence-port` | ✓ |
+| F01 | `persistence-adapter` | ✓ |
+| F02 | `api-controller` | ✓ |
+| F02 | `api-request-validator` | ✓ |
+| F03 | `test-plan` | ✓ |
 
 Zero gaps.
 
@@ -418,7 +424,7 @@ Step 6 — success:
 ```json
 {
   "timestamp": "2026-04-22T19:42:10Z",
-  "correlation_id": "FEAT-2026-0053",
+  "correlation_id": "INIT-2026-0053",
   "event_type": "template_coverage_checked",
   "source": "pm",
   "source_version": "1.0.0",
@@ -429,13 +435,13 @@ Step 6 — success:
 }
 ```
 
-Validates through `specfuse validate-event` (top-level + per-type) with exit `0`. Appended to `/events/FEAT-2026-0053.jsonl`. Re-read confirms.
+Validates through `specfuse validate-event` (top-level + per-type) with exit `0`. Appended to `/events/INIT-2026-0053.jsonl`. Re-read confirms.
 
 The invoker now proceeds to plan-review Phase A; feature flips `planning → plan_review`.
 
 ## Worked example 2 — coverage fails with one gap
 
-Same feature, same task graph, but `acme/persistence-sample/.specfuse/templates.yaml` has drifted:
+Same initiative, same feature graph, but `acme/persistence-sample/.specfuse/templates.yaml` has drifted:
 
 ```yaml
 schema_version: 1
@@ -458,28 +464,28 @@ Step 5 — cross-reference:
 
 | Task | Token | Provided? |
 |---|---|---|
-| T01 | `persistence-port` | ✓ |
-| T01 | `persistence-adapter` | ✗ (missing) |
-| T02 | `api-controller` | ✓ |
-| T02 | `api-request-validator` | ✓ |
-| T03 | `test-plan` | ✓ |
+| F01 | `persistence-port` | ✓ |
+| F01 | `persistence-adapter` | ✗ (missing) |
+| F02 | `api-controller` | ✓ |
+| F02 | `api-request-validator` | ✓ |
+| F03 | `test-plan` | ✓ |
 
 One gap:
 
 ```
-{"task_id": "T01", "assigned_repo": "acme/persistence-sample", "missing_token": "persistence-adapter", "reason": "token_missing"}
+{"task_id": "F01", "assigned_repo": "acme/persistence-sample", "missing_token": "persistence-adapter", "reason": "token_missing"}
 ```
 
 Step 6 — escalate.
 
-Inbox file `/inbox/human-escalation/FEAT-2026-0053-template-coverage.md` (abbreviated):
+Inbox file `/inbox/human-escalation/INIT-2026-0053-template-coverage.md` (abbreviated):
 
 ```markdown
-# Human escalation — FEAT-2026-0053
+# Human escalation — INIT-2026-0053
 
 ## Correlation ID
 
-FEAT-2026-0053
+INIT-2026-0053
 
 ## Reason
 
@@ -489,22 +495,22 @@ spec_level_blocker
 
 **Role:** pm (template-coverage-check skill v1.0)
 
-**What I was doing:** template coverage check on FEAT-2026-0053 at plan time.
+**What I was doing:** template coverage check on INIT-2026-0053 at plan time.
 
 **What I found:** 1 coverage gap.
 
-- **T01** on `acme/persistence-sample`: missing token `persistence-adapter`. The repo's `.specfuse/templates.yaml` lists `[persistence-port, migration]`; the task's `required_templates` includes `persistence-adapter` which is not declared.
+- **F01** on `acme/persistence-sample`: missing token `persistence-adapter`. The repo's `.specfuse/templates.yaml` lists `[persistence-port, migration]`; the task's `required_templates` includes `persistence-adapter` which is not declared.
 
-**Event log:** `/events/FEAT-2026-0053.jsonl`
-**Feature registry:** `/features/FEAT-2026-0053.md`
+**Event log:** `/events/INIT-2026-0053.jsonl`
+**Initiative registry:** `/features/INIT-2026-0053.md`
 
 ## Decision requested
 
 One gap. Options:
 
 1. **Add the template.** Extend the Specfuse generator to emit a `persistence-adapter` and update `acme/persistence-sample/.specfuse/templates.yaml` to declare it. Re-run coverage check.
-2. **Reshape T01.** Modify the task's `required_templates` to drop `persistence-adapter` if the implementation can proceed without generator output for that surface (e.g., hand-written adapter). Re-run coverage check.
-3. **Abandon the feature.** Flip `FEAT-2026-0053` to `abandoned` if the gap is not worth closing.
+2. **Reshape F01.** Modify the task's `required_templates` to drop `persistence-adapter` if the implementation can proceed without generator output for that surface (e.g., hand-written adapter). Re-run coverage check.
+3. **Abandon the initiative.** Flip `INIT-2026-0053` to `abandoned` if the gap is not worth closing.
 
 Which option, and (for option 1 or 2) who is responsible for the follow-up?
 ```
@@ -514,17 +520,17 @@ Event:
 ```json
 {
   "timestamp": "2026-04-22T19:42:10Z",
-  "correlation_id": "FEAT-2026-0053",
+  "correlation_id": "INIT-2026-0053",
   "event_type": "human_escalation",
   "source": "pm",
   "source_version": "1.0.0",
   "payload": {
     "reason": "spec_level_blocker",
-    "inbox_file": "inbox/human-escalation/FEAT-2026-0053-template-coverage.md",
-    "summary": "1 template coverage gap on FEAT-2026-0053 at plan time",
+    "inbox_file": "inbox/human-escalation/INIT-2026-0053-template-coverage.md",
+    "summary": "1 template coverage gap on INIT-2026-0053 at plan time",
     "gaps": [
       {
-        "task_id": "T01",
+        "task_id": "F01",
         "assigned_repo": "acme/persistence-sample",
         "missing_token": "persistence-adapter",
         "reason": "token_missing"
@@ -540,7 +546,7 @@ No `template_coverage_checked` event is emitted. The feature stays in `planning`
 
 ## Deferred integration — Phase 5 brief
 
-Phase 5 replaces the `.specfuse/templates.yaml` declaration file with a live query against the Specfuse generator. The skill's shape, its escalation surface, and the `required_templates` contract on the task graph persist across the migration.
+Phase 5 replaces the `.specfuse/templates.yaml` declaration file with a live query against the Specfuse generator. The skill's shape, its escalation surface, and the `required_templates` contract on the feature graph persist across the migration.
 
 ### What Phase 5 changes
 
@@ -552,7 +558,7 @@ Phase 5 replaces the `.specfuse/templates.yaml` declaration file with a live que
 
 ### What Phase 5 does not change
 
-- **The `required_templates` field on the task graph.** It remains the contract — "these tokens are what this task needs from the generator." Its schema is already frozen in `feature-frontmatter.schema.json` after this WU.
+- **The `required_templates` field on the feature graph.** It remains the contract — "these tokens are what this task needs from the generator." Its schema is already frozen in `feature-frontmatter.schema.json` after this WU.
 - **The escalation surface.** Gap detection remains a `spec_level_blocker` escalation at feature level, with the same inbox file shape. Phase 5's generator-backed check still routes gaps through `human_escalation`, keeping the human-facing interface unchanged.
 - **The invocation point.** Still once in the `planning → plan_review` flow. Phase 5 does not change when the skill runs; it changes only how the skill resolves provided templates.
 - **The success event.** `template_coverage_checked` payload shape remains `{involved_repos, task_count}`. Phase 5 consumers of the event log see no difference.
@@ -581,7 +587,7 @@ No blank-sheet re-design is expected. The Phase 5 WU's budget is changing the **
 
 ## What this skill does not do
 
-- It does **not** populate `required_templates` on the task graph — and it is **prohibited from doing so even if the field is absent**. The task-decomposition skill deliberately does not set this field; the human owns it during drafting or `plan_review`. If a task is missing the field at check time, the skill escalates `spec_level_blocker` (Step 2.5) rather than inferring the field.
+- It does **not** populate `required_templates` on the feature graph — and it is **prohibited from doing so even if the field is absent**. The task-decomposition skill deliberately does not set this field; the human owns it during drafting or `plan_review`. If a task is missing the field at check time, the skill escalates `spec_level_blocker` (Step 2.5) rather than inferring the field.
 - It does **not** query the generator. A stub at v1, a live call at Phase 5; today, all template authority flows through `.specfuse/templates.yaml`.
 - It does **not** modify feature frontmatter, component repos, `/product/`, `/overrides/`, or any code path.
 - It does **not** flip feature state. The invoker chains to plan-review Phase A on success; the skill itself does not transition.
@@ -606,7 +612,7 @@ No blank-sheet re-design is expected. The Phase 5 WU's budget is changing the **
 - [`/shared/templates/human-escalation.md`](../../../../shared/templates/human-escalation.md) — the escalation file template.
 - `specfuse validate-event` — applies per-type payload schemas additively per WU 2.5.
 - `python3 -m specfuse.orchestrator._version` — produces `source_version` at emission time.
-- [`../task-decomposition/SKILL.md`](../task-decomposition/SKILL.md) — upstream skill that writes the task graph this skill consumes.
+- [`../task-decomposition/SKILL.md`](../task-decomposition/SKILL.md) — upstream skill that writes the feature graph this skill consumes.
 - [`../plan-review/SKILL.md`](../plan-review/SKILL.md) — downstream skill invoked by the same orchestrator flow, gated on this skill's success.
 - [`../issue-drafting/SKILL.md`](../issue-drafting/SKILL.md) — further downstream; runs after plan approval and feature transition to `generating`, independent of this skill.
 - [`../dependency-recomputation/SKILL.md`](../dependency-recomputation/SKILL.md) — sibling skill that runs on every `task_completed` during `in_progress`; unrelated to coverage but shares the per-type payload schema convention.

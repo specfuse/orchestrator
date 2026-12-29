@@ -104,11 +104,17 @@ feature folder records; a closure that overrides nothing carries no `close`.
 
 ## Output artifacts
 
-Feature graph embedded in the initiative registry frontmatter; a plan-review file
-materializing the graph as a diffable surface for `plan_review` (re-ingested from scratch on
-every human edit, never cached); feature issues in the assigned component repos (correlation
-ID in the title, dependency-state label from the project's label set); work-unit prompts
-co-authored with the human; event-log entries, appended to `/events/<root>.jsonl` (one log
+Feature graph (`feature_graph`) embedded in the initiative registry frontmatter: one
+implementation feature per capability per repo, dispatched to that repo's loop, which owns the
+feature's gates and work units (the PM never lists them), and QA features dispatched to the QA
+agent; a plan-review file materializing the graph as a diffable surface for `plan_review`
+(re-ingested from scratch on every human edit, never cached); feature issues in the assigned
+component repos, titled `[INIT-YYYY-NNNN/FNN] <summary>`, each with the pick label for its type
+(`specfuse:feature` for an implementation feature, `specfuse:qa-feature` for a `qa_*` feature;
+the poller, the loop and the QA dispatcher select issues by it, so an issue without it is never
+picked up), `initiative:INIT-YYYY-NNNN`, `type:*`, `autonomy:*` and a dependency-state label,
+and a body that is the feature's brief; work-unit prompts (the briefs) co-authored with the
+human; event-log entries, appended to `/events/<root>.jsonl` (one log
 per correlation-ID root: the `INIT-…` ID for anything under an initiative, the `FEAT-…` ID for
 a standalone feature — never a path built from the full feature ID), for every transition and
 lifecycle milestone this role owns (initiative created, feature-graph drafted, plan ready, feature created, feature ready, state

@@ -780,8 +780,8 @@ def test_skills_carry_the_rule():
     assert "## Regeneration" in review
     for phrase in ("response models", "reason codes", "status codes", "kind: issue"):
         assert phrase in decomposition, phrase
-    assert "Step 6c" in decomposition and "(v1.9)" in decomposition
-    assert "(v1.8)" in review
+    assert "Step 6c" in decomposition and "(v2.0)" in decomposition
+    assert "(v1.9)" in review
 
 
 def test_the_role_records_a_regen_owner_when_a_specs_change_merges_mid_initiative():
