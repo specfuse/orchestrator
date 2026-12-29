@@ -3,7 +3,7 @@
 
 The codegen generator blindly overwrites `_generated/` every run, clobbering any active override
 (an authorized manual edit to a generated file, recorded in `/overrides/`). After a regen — the
-`codegen-run` skill is the trigger — each active override must be reconciled:
+PM's `regeneration-run` skill is the trigger — each active override must be reconciled:
 
   - tracking issue CLOSED (the regen output is now correct) -> RETIRE: status -> expired,
     emit `override_expired`, and close the tracking issue.
@@ -13,7 +13,7 @@ The codegen generator blindly overwrites `_generated/` every run, clobbering any
     condition for a human/agent to reapply.
 
 Under Model B this is the component-agent role's one retained job (the loop is codegen-free); this
-script is its runtime. Run it standalone or let `codegen-run` invoke it post-generation.
+script is its runtime. Run it standalone or let `regeneration-run` invoke it post-generation.
 
     python3 -m specfuse.orchestrator.reconcile_overrides                 # all active overrides
     python3 -m specfuse.orchestrator.reconcile_overrides --repo acme/api-sample

@@ -20,8 +20,9 @@ resources the runner serializes features on (#209), `project/preflight.yml`, the
 the runner and the QA dispatcher run before starting a feature that needs a host (#224), and
 `project/planning.yml`, the size bound of an implementation feature (#226), and
 `project/limits.yml`, what one initiative may spend and how many features run at once (#249),
-`project/autonomy.yml`, the transitions the orchestrator may take alone (#254), and
-`project/merge.yml`, the repos handed to GitHub's auto-merge and their thresholds (#255).
+`project/autonomy.yml`, the transitions the orchestrator may take alone (#254),
+`project/merge.yml`, the repos handed to GitHub's auto-merge and their thresholds (#255), and
+`project/generation.yml`, how the project runs its code generator (#271).
 `gh repo create` and the interactive
 org/repo prompts stay out of scope (operator-run or a later flag).
 
@@ -377,6 +378,8 @@ _PROJECT_SEEDS: tuple[tuple[str, str], ...] = (
     ("autonomy.yml", "autonomy.yml"),
     # The repos whose merges go to GitHub's auto-merge, and their trust thresholds (#255).
     ("merge.yml", "merge.yml"),
+    # How the project runs its generator: what `regeneration-run` reads (#271).
+    ("generation.yml", "generation.yml"),
 )
 
 

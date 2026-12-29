@@ -1,0 +1,39 @@
+# How this project runs its code generator
+#
+# Seeded by `specfuse pm init` (or `specfuse pm upgrade`, when absent) from the orchestrator's
+# template `shared/templates/generation.yml` (template version 1). This file is yours once
+# written: `upgrade` never overwrites it.
+#
+# The PM's `regeneration-run` skill reads it to run a regeneration: preview, confirm, run,
+# route a failure, reconcile overrides (docs/regeneration-gate.md §"Running it" in the
+# orchestrator repo). As seeded nothing is set, and the skill stops and asks you for the
+# command instead of guessing one. Where generator defects are filed is `generator.repo` in
+# `project/readiness.yml`.
+#
+# `{targets}` in a command is replaced by the targets of the run (groups, or a language flag),
+# space-separated, as the commands below accept them.
+#
+# Example:
+#
+#   run_from: ../acme-specs              # the checkout the commands run in (relative to here)
+#   commands:
+#     list: ./scripts/generate.sh --list               # names the valid targets
+#     preview: ./scripts/generate.sh {targets} --dry-run
+#     run: ./scripts/generate.sh {targets}
+#   all_target: all                      # the target that regenerates everything
+#   writes_into:                         # the checkouts a run writes into
+#     - ../acme-api
+#     - ../acme-app
+#   spec_error_patterns:                 # a line of the log matching one is a spec validation error
+#     - "OPERATION_[A-Z_]+"
+#     - "VALUE_OBJECT_[A-Z_]+"
+
+version: 1
+run_from: ""
+commands:
+  list: ""
+  preview: ""
+  run: ""
+all_target: ""
+writes_into: []
+spec_error_patterns: []
