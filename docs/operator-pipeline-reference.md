@@ -24,11 +24,11 @@ Task-level transitions (`pending → ready → in_review → done`) are owned by
 
 ## Specs agent (drafting → planning)
 
-See [`operator-runbook.md`](operator-runbook.md). Skills: feature-intake, spec-drafting, spec-validation, spec-issue-triage. This section covers only the reactive skill (spec-issue-triage) since the others are session-driven and live in the runbook.
+The specs agent ships in the `specfuse-authoring` plugin, not in this repo; see [`operator-runbook.md`](operator-runbook.md). Skills: ideation-capture, ideation-shape, ideation-groom, initiative-intake, spec-drafting, spec-validation, spec-issue-triage. This section covers only the reactive skill (spec-issue-triage) since the others are session-driven and live in the runbook.
 
 ### Spec-issue triage
 
-When a downstream agent (component or QA) files a spec issue, it lands as a markdown file under `/inbox/spec-issue/` using [`shared/templates/spec-issue.md`](../shared/templates/spec-issue.md). The specs agent's [`spec-issue-triage`](../agents/specs/skills/spec-issue-triage/SKILL.md) skill is reactive: open a session, point the agent at the inbox file, and it triages.
+When a downstream agent (component or QA) files a spec issue, it lands as a markdown file under `/inbox/spec-issue/` using [`shared/templates/spec-issue.md`](../shared/templates/spec-issue.md). The specs agent's `spec-issue-triage` skill (`specfuse-authoring`) is reactive: open a session, point the agent at the inbox file, and it triages.
 
 The triage decision tree:
 
@@ -264,6 +264,6 @@ Full carry list and dispositions: [`walkthroughs/phase-4/retrospective.md`](walk
 - Vision: [`orchestrator-vision.md`](orchestrator-vision.md)
 - Implementation plan: [`orchestrator-implementation-plan.md`](orchestrator-implementation-plan.md)
 - Specs runbook: [`operator-runbook.md`](operator-runbook.md)
-- Per-role configs: [`/agents/specs/`](../agents/specs/), [`/agents/pm/`](../agents/pm/), [`/agents/component/`](../agents/component/), [`/agents/qa/`](../agents/qa/)
+- Per-role configs: specs in the [`specfuse-authoring`](https://github.com/specfuse/authoring) plugin; [`/agents/pm/`](../agents/pm/), [`/agents/component/`](../agents/component/), [`/agents/qa/`](../agents/qa/)
 - Shared substrate: [`/shared/`](../shared/)
 - Walkthrough logs (worked examples): [`walkthroughs/phase-1/`](walkthroughs/phase-1/), [`walkthroughs/phase-2/`](walkthroughs/phase-2/), [`walkthroughs/phase-3/`](walkthroughs/phase-3/), [`walkthroughs/phase-4/`](walkthroughs/phase-4/)

@@ -28,6 +28,8 @@ only ever go to Unreleased.
 
 ### Fixed
 
+- The specs role is the `specfuse-authoring` plugin's, as decided in #62: the packaged ownership fragment no longer lists `specs-agent-config` (installing into a specs repo looked for the removed `agents/specs/` and logged a missing source), `specfuse pm upgrade` (and `--dry-run`) prints a note for each local `agents/<role>/` copy it finds — the specs one pointing at the plugin, the others at `shared/agents/<role>/` and `project/role-notes.md` — without deleting anything, and `docs/operator-runbook.md` is rewritten around the plugin, with the steps for retiring a local copy (#318)
+
 - `specfuse pm transition` keeps what the old `next_step` still owes: its open `needs_human` items and its `blocked_by` entries were dropped without a word when the state changed. They are carried into the new step (the item the state being left added for itself, such as `plan-approval` when leaving `plan_review`, is satisfied by leaving it), the output and the dry run say what was kept, `--drop-owed` drops them on purpose, and a state with no `next_step` refuses to drop them without it. The poller's own transitions keep them too (#315)
 
 - `specfuse pm inbox` and the close hold read the event log for a regression: an artifact whose regression has a `qa_regression_resolved` (and no later `qa_regression_filed`) is listed `resolved`, with its resolving commit (`resolving_commit_sha` in `--json`), and no longer holds its initiative's close. A failure after the resolution opens it again. `qa-inbox-routing` v1.1, PM agent 1.25.1 (#313)
