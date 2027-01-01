@@ -186,6 +186,9 @@ class Feature:
     # its pull request's checks said this pass (`regen.pr_status`); None for other features
     regen: dict | None = None
     regen_status: dict | None = None
+    # the feature's state from the initiative's event log (#300), read only when no issue
+    # label gives it: catch-up packages, specs and QA features, initiatives with no issues
+    event_state: str | None = None
 
 
 @dataclass
@@ -256,21 +259,52 @@ def hydrate_from_github(init: Initiative) -> None:
         feat.autonomy_label = next(iter(auton)) if auton else None
 
 
+def hydrate_from_events(init: Initiative) -> None:
+    """Give each feature that has no issue label its state from the event log (#300).
+
+    A feature with no issue (a catch-up package done outside dispatch, a specs or QA feature,
+    an initiative whose issues were never written) never counted as done. A label, when there
+    is one, always wins. `state:done` from the log is final: a later event does not undo a
+    recorded completion; otherwise the last labelled event wins.
+    """
+    from specfuse.orchestrator import status  # status imports the poller lazily, not at load
+
+    if init.registry_path is None:
+        return
+    events = status.read_events(init.registry_path.parent.parent, init.correlation_id)
+    for fid, feat in init.features.items():
+        feat.event_state = None
+        if feat.state_label is not None:
+            continue
+        cid = f"{init.correlation_id}/{fid}"
+        if any(ev.get("correlation_id") == cid and status._event_label(ev) == "state:done"
+               for ev in events):
+            feat.event_state = "state:done"
+        else:
+            last = status.label_from_events(events, cid)
+            feat.event_state = last["state"] if last else None
+
+
 # --------------------------------------------------------------------------- #
 # state helpers
 # --------------------------------------------------------------------------- #
 
+def state_of(feat: Feature) -> str | None:
+    """The issue's label, else (#300) the event log's state."""
+    return feat.state_label or feat.event_state
+
+
 def is_done(feat: Feature) -> bool:
-    """Done: the issue says so, or (a regen entry, #228) its pull request is merged with no
-    failed or running check."""
-    return (feat.state_label == "state:done" or feat.gh_state == "CLOSED"
+    """Done: the issue says so, or (no label, #300) the event log records its completion, or
+    (a regen entry, #228) its pull request is merged with no failed or running check."""
+    return (state_of(feat) == "state:done" or feat.gh_state == "CLOSED"
             or regen.done(feat.regen_status))
 
 
 def is_drained(feat: Feature) -> bool:
     """Nothing left to run for the initiative's close (#297): done, or abandoned. Not used for
     dependencies: an abandoned feature delivered nothing a dependent could build on."""
-    return is_done(feat) or feat.state_label == "state:abandoned"
+    return is_done(feat) or state_of(feat) == "state:abandoned"
 
 
 def evaluate_regens(init: Initiative, run: blockers.Gh | None = None) -> None:
@@ -1021,16 +1055,23 @@ def watch_blockers(init: Initiative, dry_run: bool, run: blockers.Gh | None = No
 # the pass
 # --------------------------------------------------------------------------- #
 
-def run_pass(init: Initiative, backend: DispatchBackend, dry_run: bool) -> None:
-    hydrate_from_github(init)
-    version = pm_version()
-
-    # Report current state
+def report_features(init: Initiative) -> None:
+    """One line per feature: its state and where the state came from (#300)."""
     print(f"  {init.correlation_id}: {len(init.features)} features")
     for fid, f in sorted(init.features.items()):
         loc = f"{f.issue_repo}#{f.issue_number}" if f.issue_number else "(no issue)"
         deps = ",".join(f.depends_on) or "-"
-        print(f"    {fid} {f.state_label or '?':16} deps={deps:12} {loc}")
+        state = f.state_label or (f"{f.event_state} (event log)" if f.event_state else "?")
+        print(f"    {fid} {state:16} deps={deps:12} {loc}")
+
+
+def run_pass(init: Initiative, backend: DispatchBackend, dry_run: bool) -> None:
+    hydrate_from_github(init)
+    hydrate_from_events(init)
+    version = pm_version()
+
+    # Report current state
+    report_features(init)
 
     # 0. Label history: record state:* changes made elsewhere since the last pass (#155).
     print("  label history:")
@@ -1172,8 +1213,10 @@ def progress_initiative(init: Initiative, dry_run: bool, version: str) -> None:
         transition_initiative(init, "in_progress", "done",
                               "all_features_done", dry_run, version)
     else:
-        done_n = sum(1 for f in init.features.values() if is_drained(f))
-        print(f"    state={cur}; {done_n}/{len(init.features)} features done or abandoned — no transition")
+        drained = [f for f in init.features.values() if is_drained(f)]
+        from_log = sum(1 for f in drained if f.state_label is None and f.event_state)
+        print(f"    state={cur}; {len(drained)}/{len(init.features)} features done or abandoned"
+              + (f" ({from_log} from the event log)" if from_log else "") + " — no transition")
 
 
 def refresh_feature_table(init: Initiative, dry_run: bool) -> None:

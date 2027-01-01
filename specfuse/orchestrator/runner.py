@@ -813,6 +813,7 @@ def regen_states(registry: Path) -> dict[str, dict]:
     entries = {fid: f for fid, f in init.features.items() if f.regen is not None}
     try:
         poller.hydrate_from_github(init)
+        poller.hydrate_from_events(init)
     except Exception as exc:  # noqa: BLE001 — gh missing, failing or unreadable: not known
         return {fid: {"done": False, "status": regen.ERROR, "detail": f"could not be read: {exc}"}
                 for fid in entries}
