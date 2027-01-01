@@ -26,6 +26,8 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+## [0.19.1] - 2027-01-01
+
 ### Fixed
 
 - The specs role is the `specfuse-authoring` plugin's, as decided in #62: the packaged ownership fragment no longer lists `specs-agent-config` (installing into a specs repo looked for the removed `agents/specs/` and logged a missing source), `specfuse pm upgrade` (and `--dry-run`) prints a note for each local `agents/<role>/` copy it finds — the specs one pointing at the plugin, the others at `shared/agents/<role>/` and `project/role-notes.md` — without deleting anything, and `docs/operator-runbook.md` is rewritten around the plugin, with the steps for retiring a local copy (#318)
