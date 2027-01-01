@@ -826,6 +826,8 @@ def unrecorded_label_changes(timeline: list[dict], recorded: list[dict]) -> list
     out = []
     prev: str | None = None
     for item in timeline:
+        if item["label"] == prev:
+            continue  # removed and put back, or listed twice: one change, not two (#306)
         at = _parse_ts(item["at"])
         if not any(to == item["label"] and abs(at - when) <= _SAME_CHANGE_WINDOW
                    for when, to in seen):
@@ -844,6 +846,7 @@ def reconcile_label_history(init: Initiative, version: str, dry_run: bool,
     """
     events = read_event_log(init)
     emitted = 0
+    oldest: str | None = None
     for fid, feat in sorted(init.features.items()):
         if not (feat.issue_repo and feat.issue_number):
             continue
@@ -859,6 +862,11 @@ def reconcile_label_history(init: Initiative, version: str, dry_run: bool,
             emit_event(init, label_change_event(init, fid, change["from"], change["to"],
                                                 "github_timeline", version, at=change["at"]), dry_run)
             emitted += 1
+            oldest = change["at"] if oldest is None or change["at"] < oldest else oldest
+    if emitted:
+        # Each event carries the time GitHub recorded the change, not this pass's (#306).
+        verb = "to record" if dry_run else "recorded"
+        print(f"    {emitted} label change(s) {verb}, with GitHub's own times (oldest {oldest})")
     return emitted
 
 
