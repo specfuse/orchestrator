@@ -176,3 +176,22 @@ def test_emitted_events_validate(init, tmp_path):
 def test_payload_schema_rejects(payload):
     v = validate_event.load_per_type_validator("feature_label_changed")
     assert list(v.iter_errors(payload))
+
+
+# --------------------------------------------------------------------------- #
+# #306: repeats collapsed, and a summary of what a pass would record
+# --------------------------------------------------------------------------- #
+
+
+def test_back_to_back_same_label_is_one_change():
+    timeline = [{"at": "2026-12-10T10:00:00Z", "label": "state:ready"},
+                {"at": "2026-12-10T10:05:00Z", "label": "state:ready"},
+                {"at": "2026-12-11T10:00:00Z", "label": "state:in-progress"}]
+    changes = poller.unrecorded_label_changes(timeline, [])
+    assert [(c["from"], c["to"]) for c in changes] == [(None, "state:ready"), ("state:ready", "state:in-progress")]
+
+
+def test_the_pass_summarises_what_it_records(init, capsys):
+    poller.reconcile_label_history(init, "1.0.0", dry_run=True, timeline=_timeline)
+    out = capsys.readouterr().out
+    assert "5 label change(s) to record, with GitHub's own times (oldest 2026-12-10T10:00:00Z)" in out
