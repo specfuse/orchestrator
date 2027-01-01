@@ -26,6 +26,10 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- The poller (and `specfuse runner`'s regen check) counts a feature with no issue label as done when the initiative's event log records its completion, and as abandoned when the log's last label is `state:abandoned`; a label, when there is one, always wins, and a recorded completion is final. A catch-up package, a specs or QA feature, or an initiative whose issues were never written can now close by the poller, and satisfies its dependents. The pass shows each state's source (`state:done (event log)`) and how many drained features came from the log (#300)
+
 ## [0.18.2] - 2027-01-01
 
 ### Fixed
