@@ -126,18 +126,6 @@ entries:
     install:
       - { target: component, path: .specfuse/agents/component/ }
 
-  - id: specs-agent-config
-    category: orchestrator-owned
-    canonical_source:
-      repo: orchestrator
-      path: agents/specs/
-      exclude: [version.md, README.md, rules]
-    authority: orchestrator-frozen
-    stability: stable
-    upgrader: orchestrator-init
-    install:
-      - { target: specs, path: .specfuse/agents/specs/ }
-
   - id: merge-watcher
     category: orchestrator-owned
     canonical_source: { repo: orchestrator, path: shared/ci/merge-watcher.yml }

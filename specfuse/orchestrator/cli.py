@@ -607,6 +607,33 @@ def _deny_hook_scope_warning(target_dir: Path) -> str | None:
         return None
 
 
+def _local_role_copy_notices(target_dir: Path) -> list[str]:
+    """One note per local `agents/<role>/` copy: nothing reads or upgrades it (#318).
+
+    The orchestrator's roles are installed in `shared/agents/<role>/`; the specs role ships in
+    the specfuse-authoring plugin. A copy a project forked before either existed keeps running
+    and drifts. Upgrade only says so: it never deletes the copy.
+    """
+    root = target_dir / "agents"
+    if not root.is_dir():
+        return []
+    notes = []
+    for role_dir in sorted(p for p in root.iterdir() if p.is_dir()):
+        role = role_dir.name
+        if role == "specs":
+            notes.append(
+                "note: agents/specs/ is a local copy of the specs role. That role ships in the "
+                "specfuse-authoring plugin, not in shared/, and nothing here reads or upgrades "
+                "this copy. Enable specfuse-authoring in the specs repo, then delete agents/specs/ "
+                "(and any .specfuse/agents/specs/ copy there). See docs/operator-runbook.md.")
+        elif (paths.substrate("agents", role, "CLAUDE.md")).is_file():
+            notes.append(
+                f"note: agents/{role}/ is a local copy of the {role} role. The canonical one is "
+                f"installed in shared/agents/{role}/ and overwritten by every upgrade; put "
+                f"project facts in project/role-notes.md (`## {role}`), then delete agents/{role}/.")
+    return notes
+
+
 def _run_upgrade(argv: list[str]) -> int:
     # A real parser, so a flag is never taken for the target directory (#144).
     parser = argparse.ArgumentParser(
@@ -636,6 +663,8 @@ def _run_upgrade(argv: list[str]) -> int:
         warning = _deny_hook_scope_warning(target_dir)
         if warning:
             sys.stderr.write(warning + "\n")
+        for note in _local_role_copy_notices(target_dir):
+            sys.stderr.write(note + "\n")
         return 0
     target_dir.mkdir(parents=True, exist_ok=True)
     provision_substrate(target_dir)
@@ -646,6 +675,8 @@ def _run_upgrade(argv: list[str]) -> int:
     warning = _deny_hook_scope_warning(target_dir)
     if warning:
         sys.stderr.write(warning + "\n")
+    for note in _local_role_copy_notices(target_dir):
+        sys.stderr.write(note + "\n")
     return 0
 
 

@@ -75,8 +75,9 @@ the `origin` remote). The templated `initiative:` label is minted per initiative
   `security-boundaries`, `result-contract`) and the loop kit (`loop.py` etc., gate templates,
   loop skills, gate-cycle docs). The rules are `stable`; the kit/gate-layer is `moving` (Track B).
 
-**Specs repo:** `.specfuse/agents/specs/` (config + skills), bridged into `.claude/`. The specs
-agent reads shared rules + issue templates from orchestrator context — no local copies.
+**Specs repo:** the specs agent and its skills come from the `specfuse-authoring` plugin, not
+from this manifest (the `specs-agent-config` entry was retired, #62/#318). The specs agent
+reads shared rules + issue templates from orchestrator context — no local copies.
 
 **Orchestrator-resident, NOT distributed:** the schemas (`schemas-core`) and the event/
 frontmatter validators (`event-validators`) live in the orchestration repo and are used from

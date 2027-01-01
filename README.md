@@ -10,7 +10,7 @@ Phases 0–4 complete; Phase 4.5 (onboarding agent) added to support real-projec
 
 | Role | Version | Frozen | Phase |
 |---|---|---|---|
-| [Specs](agents/specs/) | 1.0.1 | yes | Phase 4 |
+| [Specs](docs/operator-runbook.md) | ships in `specfuse-authoring` | — | Phase 4 |
 | [PM](agents/pm/) | 1.6.5 | yes | Phase 2 |
 | [Component](agents/component/) | 1.5.4 | yes | Phase 1 |
 | [QA](agents/qa/) | 1.6.1 | yes | Phase 3 |
