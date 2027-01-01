@@ -575,6 +575,51 @@ def carry_history(old_step: dict | None, new_step: dict) -> dict:
     return out
 
 
+def owed_of(step: dict | None, leaving: str | None = None) -> tuple[list[dict], list[dict]]:
+    """(open `needs_human` items, `blocked_by` entries) of *step*: what a rewrite must not drop
+    silently (#315). The default item of the state being left (*leaving*) is satisfied by
+    leaving it (`plan-approval` when leaving plan_review, `resolve-blocker` when leaving
+    blocked), so it is not kept."""
+    step = step or {}
+    done_by_leaving = NEXT_STEP_DEFAULTS.get(leaving or "", {}).get("needs_human") or []
+    ids = {i.get("id") for i in done_by_leaving}
+    whats = {i.get("what") for i in done_by_leaving}
+
+    def satisfied(item: dict) -> bool:
+        item_id = str(item.get("id") or "")
+        return item.get("what") in whats or any(item_id == d or item_id.startswith(f"{d}-") for d in ids)
+
+    needs = [i for i in step.get("needs_human") or []
+             if isinstance(i, dict) and not i.get("answer") and not satisfied(i)]
+    blockers_ = [b for b in step.get("blocked_by") or [] if isinstance(b, dict)]
+    return needs, blockers_
+
+
+def describe_owed(needs: list[dict], blockers_: list[dict]) -> str:
+    parts = []
+    if needs:
+        ids = ", ".join(str(i.get("id") or i.get("what", "?")) for i in needs)
+        parts.append(f"{len(needs)} needs_human item(s) ({ids})")
+    if blockers_:
+        parts.append(f"{len(blockers_)} blocked_by {'entry' if len(blockers_) == 1 else 'entries'}")
+    return ", ".join(parts)
+
+
+def keep_owed(new_step: dict, needs: list[dict], blockers_: list[dict]) -> dict:
+    """*new_step* with the old step's open items and external blockers kept (#315). A default
+    item that repeats a kept one (same id or same text) is not added twice."""
+    out = dict(new_step)
+    if needs:
+        seen_ids = {i.get("id") for i in needs if i.get("id")}
+        seen_what = {i.get("what") for i in needs}
+        extra = [i for i in out.get("needs_human") or []
+                 if i.get("id") not in seen_ids and i.get("what") not in seen_what]
+        out["needs_human"] = list(needs) + extra
+    if blockers_ and not out.get("blocked_by"):
+        out["blocked_by"] = list(blockers_)
+    return out
+
+
 def with_free_ids(step: dict, frontmatter: dict | None) -> dict:
     """*step* with every owed `needs_human` item given an id no answered item holds (#305).
 
@@ -590,7 +635,7 @@ def with_free_ids(step: dict, frontmatter: dict | None) -> dict:
     for item in step["needs_human"]:
         base = item.get("id") or "nh-1"
         new_id = _free_id({"needs_human_answered": [{"id": t} for t in taken if t]}, base)
-        taken.add(new_id)
+        taken.add(new_id)  # also keeps two open items from sharing an id
         items.append({**item, "id": new_id})
     return {**step, "needs_human": items}
 
@@ -693,7 +738,8 @@ def transition_initiative(init: Initiative, frm: str, to: str, trigger: str,
     next_step = _default_next_step(to) if to in STATES_REQUIRING_NEXT_STEP else None
     if next_step is not None and init.registry_path is not None and init.registry_path.is_file():
         fm = parse_frontmatter(init.registry_path)
-        next_step = with_free_ids(carry_history(fm.get("next_step"), next_step), fm)
+        old = fm.get("next_step") if isinstance(fm.get("next_step"), dict) else None
+        next_step = with_free_ids(keep_owed(carry_history(old, next_step), *owed_of(old, frm)), fm)
     update_registry_state(init, frm, to, dry_run, next_step)
     payload = {"from_state": frm, "to_state": to, "trigger": trigger}
     if next_step is not None:

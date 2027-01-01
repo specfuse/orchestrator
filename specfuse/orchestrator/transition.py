@@ -112,7 +112,8 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
 
 def run(state_root: Path, initiative: str, *, to: str, trigger: str, summary: str | None = None,
         owner: str | None = None, owner_repo: str | None = None, blocking_on: str | None = None,
-        commit: bool = True, dry_run: bool = False, out=None, hold_until: str | None = None) -> int:
+        commit: bool = True, dry_run: bool = False, out=None, hold_until: str | None = None,
+        drop_owed: bool = False) -> int:
     out = out or sys.stdout
     rel_registry = f"features/{initiative}.md"
     registry = state_root / rel_registry
@@ -173,6 +174,16 @@ def run(state_root: Path, initiative: str, *, to: str, trigger: str, summary: st
         given = {"summary": summary, "owner": owner, "owner_repo": owner_repo, "blocking_on": blocking_on}
     old_step = fm.get("next_step") if isinstance(fm.get("next_step"), dict) else None
     step = _next_step(to, old_step, given)
+    # What the old step still owes (open needs_human, blocked_by) is kept, never dropped
+    # silently (#315): a state with no next_step refuses unless --drop-owed says so.
+    owed_needs, owed_blockers = poller.owed_of(old_step, frm)
+    owed_text = poller.describe_owed(owed_needs, owed_blockers)
+    if owed_text and step is None and not drop_owed:
+        raise TransitionError(
+            f"{to} has no next_step, so this would drop {owed_text}: answer or clear them first, "
+            "or pass --drop-owed to drop them on purpose", 1)
+    if step is not None and not drop_owed:
+        step = poller.keep_owed(step, owed_needs, owed_blockers)
     if step is not None:
         step = poller.with_free_ids(step, fm)
     if hold_until:
@@ -199,6 +210,10 @@ def run(state_root: Path, initiative: str, *, to: str, trigger: str, summary: st
     subject = f"chore({initiative}): {frm} -> {to} ({trigger.strip()})"
     if commit and not dry_run and _git(state_root, "rev-parse", "--is-inside-work-tree").returncode != 0:
         raise TransitionError(f"{state_root} is not in a git work tree; pass --no-commit", 2)
+    if owed_text:
+        verb = "drop" if (drop_owed or step is None) else "keep"
+        out.write(f"{'would ' + verb if dry_run else verb.replace('drop', 'dropped').replace('keep', 'kept')}: "
+                  f"{owed_text}\n")
     if dry_run:
         out.write(f"would set {rel_registry} state: {frm} -> {to}"
                   + (f", next_step owner {step['owner']}: {step['summary']}\n" if step else ", next_step removed\n"))
@@ -257,6 +272,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--blocking-on", metavar="TEXT", help="next_step.blocking_on")
     ap.add_argument("--hold-until", metavar="YYYY-MM-DD",
                     help="with --to blocked: the date the person wants to be asked whether to resume (#304)")
+    ap.add_argument("--drop-owed", action="store_true",
+                    help="drop the old next_step's open needs_human items and blocked_by entries "
+                         "instead of keeping them (#315)")
     ap.add_argument("--state-root", metavar="PATH", help="orchestration repo (default: discovered)")
     ap.add_argument("--no-commit", action="store_true", help="write the files, do not commit")
     ap.add_argument("--dry-run", action="store_true", help="print what would change; write nothing")
@@ -268,7 +286,8 @@ def main(argv: list[str] | None = None) -> int:
         state_root = paths.state_root(args.state_root)
         return run(state_root, args.initiative, to=args.to, trigger=args.trigger, summary=args.summary,
                    owner=args.owner, owner_repo=args.owner_repo, blocking_on=args.blocking_on,
-                   commit=not args.no_commit, dry_run=args.dry_run, hold_until=args.hold_until)
+                   commit=not args.no_commit, dry_run=args.dry_run, hold_until=args.hold_until,
+                   drop_owed=args.drop_owed)
     except RuntimeError as exc:
         sys.stderr.write(f"error: {exc}\n")
         return 2
