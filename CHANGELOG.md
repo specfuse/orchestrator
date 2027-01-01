@@ -26,6 +26,8 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+## [0.18.2] - 2027-01-01
+
 ### Fixed
 
 - The initiative's close no longer drops an open question or waits forever: the poller (and `specfuse pm transition --to done`) holds `in_progress → done` while a `next_step.needs_human` item is open, since `done` removes `next_step`; a feature labelled `state:abandoned` now counts as drained (it still does not satisfy a dependency); an initiative whose every feature was abandoned is left for the human to abandon, not closed as `done`. `dependency-recomputation` (v1.3) names the poller as the closer. PM agent 1.24.1 (#297)
