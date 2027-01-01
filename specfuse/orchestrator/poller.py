@@ -1178,6 +1178,16 @@ def needs_human_open(init: Initiative) -> list[dict]:
     return [i for i in step.get("needs_human") or [] if isinstance(i, dict)]
 
 
+def qa_inbox_open(init: Initiative) -> list[dict]:
+    """The initiative's QA inbox artifacts with no disposition (#302)."""
+    from specfuse.orchestrator import qa_inbox
+
+    if init.registry_path is None:
+        return []
+    return qa_inbox.open_items(init.registry_path.parent.parent, init.correlation_id,
+                               set(init.features))
+
+
 def progress_initiative(init: Initiative, dry_run: bool, version: str) -> None:
     print("  initiative:")
     cur = current_initiative_state(init)
@@ -1200,6 +1210,13 @@ def progress_initiative(init: Initiative, dry_run: bool, version: str) -> None:
         print(f"    every feature is drained, but {len(owed_by_person)} item(s) owed by a person "
               "are open — initiative stays in_progress until each is answered "
               "(`specfuse pm answer`): " + "; ".join(str(i.get("what", "")) for i in owed_by_person))
+    elif cur == "in_progress" and all_done and (unrouted := qa_inbox_open(init)):
+        # A regression or an authoring-time finding nobody routed: closing would lose it (#302).
+        from specfuse.orchestrator import qa_inbox
+
+        print(f"    every feature is drained, but {len(unrouted)} QA inbox artifact(s) have no "
+              "disposition — initiative stays in_progress until each becomes a fix feature or "
+              "the person defers or rejects it (`specfuse pm inbox`): " + qa_inbox.describe(unrouted))
     elif cur == "in_progress" and all_done and (held := decisions_under_review(init)):
         # The human questioned a decision and is owed an answer before the initiative closes.
         print(f"    every feature is done, but {held} decision(s) are under review — "

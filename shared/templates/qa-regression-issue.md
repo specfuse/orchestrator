@@ -1,5 +1,5 @@
 <!--
-QA regression inbox file. v0.2.
+QA regression inbox file. v0.3.
 
 Written by the QA agent under `/inbox/qa-regression/<plan-file>-<TESTID>.md` (`<plan-file>`: the feature ID with `/` replaced by `-`) in
 response to the first `qa_execution_failed` event for a given
@@ -22,6 +22,9 @@ existence at all means "first".
 Fill in every placeholder and delete these HTML comments before writing.
 
 Version history:
+  v0.3 (#302) — the PM records the routing in the front matter (`disposition`,
+                  `feature` or `answer_ref`); an artifact without one holds the
+                  initiative's close (`specfuse pm inbox`, docs/qa-inbox.md).
   v0.2 (WU 3.4) — added YAML frontmatter for inbox-consumer spawning;
                   reframed from "issue body against the implementation task"
                   to "inbox artifact that spawns a new implementation task";
@@ -38,6 +41,10 @@ failing_qa_execution_event_ts: <ISO-8601>
 failing_commit_sha: <40-char git SHA>
 test_plan_path: /product/test-plans/<correlation_id_feature with every / replaced by ->.md
 target_repo: <owner/repo>
+# Written by the PM, never by QA (docs/qa-inbox.md):
+# disposition: feature | deferred | rejected
+# feature: <FNN>                                   # with disposition: feature
+# answer_ref: <INIT-YYYY-NNNN#needs_human/<id>>    # with deferred or rejected
 ---
 
 ## Failed test

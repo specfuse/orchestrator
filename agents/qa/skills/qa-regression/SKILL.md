@@ -20,7 +20,7 @@ In scope:
 Out of scope (each belongs to a sibling skill, a later phase, or another role):
 
 - **Running test plans** — [`../qa-execution/SKILL.md`](../qa-execution/SKILL.md), WU 3.3. This skill consumes its events; it never runs a plan itself.
-- **Spawning the regression-fix implementation task.** The inbox artifact is the handoff; the PM inbox consumer (future WU) or the human picks the file up, mints the new task's correlation ID, opens the issue against the target repo, and transitions it through its lifecycle. This skill stops at the inbox write.
+- **Spawning the regression-fix implementation task.** The inbox artifact is the handoff; the PM routes it with [`qa-inbox-routing`](../../../pm/skills/qa-inbox-routing/SKILL.md) (#302): a fix feature in the initiative's graph, or the person's recorded decision to defer or reject it, written into the artifact's front matter. Until then the artifact holds the initiative's close. This skill stops at the inbox write.
 - **Curating the regression suite** — [`../qa-curation/SKILL.md`](../qa-curation/SKILL.md), WU 3.5. The curation skill's "open-regression protection" rule reads this skill's `qa_regression_filed` / `qa_regression_resolved` event pairs; the matching discipline is defined here, the protection check lives there.
 - **Feature-level state transitions.** The PM agent owns feature state. A regression does not change feature state — the feature stays `in_progress` while QA and the component agent iterate.
 - **Writes to the implementation task under test, to component-repo code paths, or to `/product/`.** The single-owner invariant and the "Output artifacts" section of [`../../CLAUDE.md`](../../CLAUDE.md) forbid all three.

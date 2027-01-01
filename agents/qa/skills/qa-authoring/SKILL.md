@@ -1,6 +1,6 @@
-# QA agent — qa-authoring skill (v1.3)
+# QA agent — qa-authoring skill (v1.4)
 
-<!-- Changelog: v1.3 (#227) — every test on an HTTP operation carries structured `steps` (request, asserted status, asserted body paths) and names its `preconditions`; new Step 8 runs `specfuse pm qa plan check` on the written plan and `test_plan_authored` is not emitted while it reports findings. v1.2 (FEAT-2026-0003/T04) — added §"Plan ↔ harness linkage" documenting the test_id ↔ executable-spec tag binding convention. -->
+<!-- Changelog: v1.4 (#302) — new Step 5a: a defect found by reading the implementation against the spec while authoring is written to `/inbox/qa-finding/` (template `qa-finding.md`), one file per finding, listed in the PR body; never filed as an issue on the component repo. v1.3 (#227) — every test on an HTTP operation carries structured `steps` (request, asserted status, asserted body paths) and names its `preconditions`; new Step 8 runs `specfuse pm qa plan check` on the written plan and `test_plan_authored` is not emitted while it reports findings. v1.2 (FEAT-2026-0003/T04) — added §"Plan ↔ harness linkage" documenting the test_id ↔ executable-spec tag binding convention. -->
 
 ## Purpose
 
@@ -44,6 +44,7 @@ The skill does **not** read the component repos' source at authoring time. The p
 - A test plan file at `/product/test-plans/<plan-file>.md` in the product specs repo (§"Plan file name" below). The file has YAML frontmatter conforming to [`test-plan.schema.json`](../../../../shared/schemas/test-plan.schema.json), optionally followed by a prose body explaining coverage choices.
 - A `test_plan_authored` event appended to `/events/<root_correlation_id>.jsonl` in the orchestration repo. Payload shape: `{plan_path, test_count}` per [`events/test_plan_authored.schema.json`](../../../../shared/schemas/events/test_plan_authored.schema.json).
 - Standard QA-task-lifecycle events the skill is responsible for emitting on its own task: `task_started` on pickup and `task_completed` on successful completion (or `task_blocked` on escalation).
+- Zero or more **finding files** at `/inbox/qa-finding/<plan-file>-<finding_id>.md` in the orchestration repo (Step 5a), one per defect found by reading the implementation against the spec.
 
 No component-repo writes. No `/product/` writes outside `/product/test-plans/`. No label or state writes on any task other than the `qa_authoring` task this instance owns.
 
@@ -138,6 +139,19 @@ For each behavior (or merged behavior group, per step 4), draft:
 - **`preconditions`** (on a test or a step) — the names of what must already be in place: the `id` of a plan-level fixture, or the `id` of a step that runs earlier in the plan (a step in an earlier test, or an earlier step of the same test). Every state the test relies on and does not create itself is named here: seed data, a token, a record another test created.
 - **`fixtures`** (plan level, beside `tests`) — one entry per piece of state the tests rely on and no step creates: `id`, a `description` of what it provides, and optionally the `commands` that set it up. A fixture the environment cannot provide (a token with a scope the seed user does not have, for example) is a spec gap: escalate `spec_level_blocker`.
 
+### Step 5a — Reconciliation findings (#302)
+
+Drafting a test often means reading the implementation the plan will run against: the handler behind an operation, the validation of a field, the status code a branch returns. When that reading shows a **defect** — behavior the spec requires that the code does not implement, or implements differently — record it. Do not fix it, do not weaken the test to match the code, and do not file it on the component repo.
+
+For each finding, write `/inbox/qa-finding/<plan-file>-<finding_id>.md` in the orchestration repo from [`qa-finding.md`](../../../../shared/templates/qa-finding.md): `correlation_id_feature` (the initiative), `found_by` (this `qa_authoring` feature), a `finding_id` unique within the plan (`rf-1`, `rf-2`, …), `severity`, the `target_repo`, the `spec_ref` of the requirement, the `evidence` locations and the `commit_sha` read, and the `test_id`s of the plan that will fail because of it. Facts only: quote the spec, show the lines. Leave the disposition fields alone; they are the PM's.
+
+- The test that covers the behavior stays as the spec says. A test expected to fail because of a finding names it in `related_test_ids`; the finding, not the test, is what gets fixed.
+- A finding that is a gap in the **spec** (the spec is silent or contradicts itself) is not a finding: escalate `spec_level_blocker` as in the rest of this procedure.
+- One file per defect. Two symptoms of one cause are one finding with two `evidence` lines.
+- The finding files are committed to the orchestration repo (message `chore(qa): findings for <feature_correlation_id>`), and the plan PR lists them in a `## Findings` section: `- <finding_id> [<severity>] <one line> (inbox/qa-finding/<file>)`.
+
+The PM routes each file to a fix feature in the initiative's graph, or records the person's decision to defer or reject it; until then it holds the initiative's close (`specfuse pm inbox`, [`docs/qa-inbox.md`](../../../../docs/qa-inbox.md)). Skipping this step is allowed; reading code and keeping what it showed out of the inbox is not.
+
 ### Step 6 — Validate the draft plan in memory
 
 Before writing, the skill validates the draft plan object against [`test-plan.schema.json`](../../../../shared/schemas/test-plan.schema.json) using `ajv`, Python `jsonschema`, or equivalent. `additionalProperties: false` is on; unknown fields fail.
@@ -221,6 +235,7 @@ Open the PR against the specs repo's `main` branch. Not a draft PR — the plan 
   - **`## Summary`** — one-paragraph prose: what feature is covered, how many tests are in the plan, and the cardinality-override rationale if any.
   - **`## Plan** — path to the written plan file with a brief excerpt or reference to the rendered file.
   - **`## Coverage matrix`** — one line per test: `- <test_id> covers <AC identifier>`.
+  - **`## Findings`** — when Step 5a wrote any: one line per finding file. Omit the section when there are none.
   - **`## How to review`** — what the reviewer should check (schema round-trip, coverage completeness, runtime-port assumption per §Step 5 pre-step).
   - **`Closes <owner>/<repo>#<N>`** — mandatory — references the `qa_authoring` task issue (in whichever repo it lives — typically the same component repo the plan targets). GitHub's `Closes` directive wires the merge-watcher's PR→task pairing; without it, the match is lost. The qa-curation skill's equivalent convention is authoritative on the same-owner cross-repo behavior (qa-curation SKILL §"Step 6" + Phase 3 walkthrough cross-repo evidence F3.12 reclassification).
 
@@ -487,8 +502,9 @@ A plan's `test_id` does not stay confined to this skill's artifact — a downstr
 - It does **not** emit `test_plan_authored` while `specfuse pm qa plan check` reports findings on the plan (step 8).
 - It does **not** run the authored plan. The plan check reads the plan and the spec; it calls nothing. Execution is [`../qa-execution/SKILL.md`](../qa-execution/SKILL.md) (WU 3.3).
 - It does **not** file regressions. Regression handling is [`../qa-regression/SKILL.md`](../qa-regression/SKILL.md) (WU 3.4).
+- It does **not** file a reconciliation finding on the component repo, mint a fix feature, or set a finding's disposition. It writes the inbox file (Step 5a); the PM routes it.
 - It does **not** curate the suite. Curation is [`../qa-curation/SKILL.md`](../qa-curation/SKILL.md) (WU 3.5).
-- It does **not** write to any path other than `/product/test-plans/<plan-file>.md` (product specs repo) and `/events/<root_correlation_id>.jsonl` (orchestration repo). Writes elsewhere belong to other roles; see [`../../CLAUDE.md`](../../CLAUDE.md) §"Output artifacts and where they go".
+- It does **not** write to any path other than `/product/test-plans/<plan-file>.md` (product specs repo), `/events/<root_correlation_id>.jsonl` and `/inbox/qa-finding/` (orchestration repo). Writes elsewhere belong to other roles; see [`../../CLAUDE.md`](../../CLAUDE.md) §"Output artifacts and where they go".
 - It does **not** flip labels or state on any task other than its own `qa_authoring` task. See [`../../CLAUDE.md`](../../CLAUDE.md) §"Cross-task regression semantics" — the invariant applies here even though regressions are out of scope for this skill.
 - It does **not** guess. Every escalation point in the procedure is `spec_level_blocker` — the spec or scope information is insufficient, and the human (or specs agent) must resolve it before authoring continues.
 - It does **not** query the Specfuse generator or any Arazzo tooling. Phase 4 and Phase 5 introduce those integrations; v1 is a stub.

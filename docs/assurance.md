@@ -102,3 +102,11 @@ nothing covering it, a waiver is malformed or a tier is unknown.
   a graph entry.
 - `task-decomposition` Step 4c, `plan-review` §"Assurance", `agents/pm/CLAUDE.md` §"Role-specific
   verification".
+
+## A registration made after the fact
+
+An initiative registered after its work was done (a catch-up of work delivered outside
+dispatch, a retroactive registration) records its `assurance` block like any other: the `tier`,
+and what is already `delivered` with a `ref`. What it still owes, typically the run of a test
+plan authored during the catch-up, then shows in `specfuse pm assurance` and holds the close,
+instead of living in the registry's prose where nothing can see it (#302).

@@ -148,6 +148,16 @@ def run(state_root: Path, initiative: str, *, to: str, trigger: str, summary: st
                 "; ".join(str(i.get("what", "")) for i in open_items) +
                 "): `done` removes next_step and would drop them; record each answer with "
                 "`specfuse pm answer` first (#297)", 1)
+        from specfuse.orchestrator import qa_inbox
+
+        graph = fm.get("feature_graph") or fm.get("task_graph") or []
+        unrouted = qa_inbox.open_items(state_root, initiative,
+                                       {str(e.get("id")) for e in graph if isinstance(e, dict)})
+        if unrouted:
+            raise TransitionError(
+                f"{len(unrouted)} QA inbox artifact(s) have no disposition: " + qa_inbox.describe(unrouted)
+                + "; route each to a fix feature, or record the person's deferral or rejection "
+                "(docs/qa-inbox.md, #302)", 1)
 
     given = None
     if summary or owner or owner_repo or blocking_on:
