@@ -267,6 +267,12 @@ def is_done(feat: Feature) -> bool:
             or regen.done(feat.regen_status))
 
 
+def is_drained(feat: Feature) -> bool:
+    """Nothing left to run for the initiative's close (#297): done, or abandoned. Not used for
+    dependencies: an abandoned feature delivered nothing a dependent could build on."""
+    return is_done(feat) or feat.state_label == "state:abandoned"
+
+
 def evaluate_regens(init: Initiative, run: blockers.Gh | None = None) -> None:
     """Read the pull request of every regen entry that names one (#228) and print where each
     regeneration stands. A failure is reported against the regen entry, naming the features
@@ -1120,6 +1126,17 @@ def assurance_owed(init: Initiative) -> list[dict]:
     return assurance.unmet(fm, policy, done)
 
 
+def needs_human_open(init: Initiative) -> list[dict]:
+    """The `next_step.needs_human` items still owed by a person (#297); answered ones have moved
+    out of the list. `next_step` is removed at `done`, so closing over one would drop it."""
+    if init.registry_path is None or not init.registry_path.is_file():
+        return []
+    step = parse_frontmatter(init.registry_path).get("next_step")
+    if not isinstance(step, dict):
+        return []
+    return [i for i in step.get("needs_human") or [] if isinstance(i, dict)]
+
+
 def progress_initiative(init: Initiative, dry_run: bool, version: str) -> None:
     print("  initiative:")
     cur = current_initiative_state(init)
@@ -1128,11 +1145,20 @@ def progress_initiative(init: Initiative, dry_run: bool, version: str) -> None:
               f"event log last feature_state_changed.to_state={cur!r}; trusting the log. "
               f"Reconcile the registry frontmatter (not auto-rewritten — may be intentional).")
     has_issues = any(f.issue_number for f in init.features.values())
-    all_done = bool(init.features) and all(is_done(f) for f in init.features.values())
+    all_done = bool(init.features) and all(is_drained(f) for f in init.features.values())
+    none_delivered = all_done and not any(is_done(f) for f in init.features.values())
     if cur == "generating" and has_issues:
         # issues are open across component repos => first round dispatched
         transition_initiative(init, "generating", "in_progress",
                               "first_round_issues_opened", dry_run, version)
+    elif cur == "in_progress" and none_delivered:
+        print("    every feature is abandoned — nothing was delivered; abandoning the initiative "
+              "is the human's call (`specfuse pm transition --to abandoned`), not a close")
+    elif cur == "in_progress" and all_done and (owed_by_person := needs_human_open(init)):
+        # A person still owes an answer; closing would remove next_step and drop it (#297).
+        print(f"    every feature is drained, but {len(owed_by_person)} item(s) owed by a person "
+              "are open — initiative stays in_progress until each is answered "
+              "(`specfuse pm answer`): " + "; ".join(str(i.get("what", "")) for i in owed_by_person))
     elif cur == "in_progress" and all_done and (held := decisions_under_review(init)):
         # The human questioned a decision and is owed an answer before the initiative closes.
         print(f"    every feature is done, but {held} decision(s) are under review — "
@@ -1146,8 +1172,8 @@ def progress_initiative(init: Initiative, dry_run: bool, version: str) -> None:
         transition_initiative(init, "in_progress", "done",
                               "all_features_done", dry_run, version)
     else:
-        done_n = sum(1 for f in init.features.values() if is_done(f))
-        print(f"    state={cur}; {done_n}/{len(init.features)} features done — no transition")
+        done_n = sum(1 for f in init.features.values() if is_drained(f))
+        print(f"    state={cur}; {done_n}/{len(init.features)} features done or abandoned — no transition")
 
 
 def refresh_feature_table(init: Initiative, dry_run: bool) -> None:
