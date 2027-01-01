@@ -66,7 +66,7 @@ checked and the event is never forgotten (#272):
 ```
 specfuse pm transition --initiative INIT-2026-0040 --to STATE --trigger TEXT
                        [--summary TEXT --owner OWNER [--owner-repo OWNER/REPO] [--blocking-on TEXT]]
-                       [--hold-until YYYY-MM-DD]
+                       [--hold-until YYYY-MM-DD] [--drop-owed]
                        [--state-root PATH] [--no-commit] [--dry-run]
 ```
 
@@ -81,7 +81,12 @@ specfuse pm transition --initiative INIT-2026-0040 --to STATE --trigger TEXT
    blocked) gets the one given with `--summary` and `--owner`, else that state's default (the
    same defaults the poller writes; each names the canonical command for the next move). A
    state that has none (drafting, validating, done, abandoned) has it removed, and giving one is
-   refused. The history lists (answered needs, cleared blockers, authorizations) are kept.
+   refused. The history lists (answered needs, cleared blockers, authorizations) are kept, and so
+   is what the old step still owes: its open `needs_human` items and its `blocked_by` entries
+   (#315), except the item the state being left added for itself (`plan-approval` when leaving
+   `plan_review`, `resolve-blocker` when leaving `blocked`), which leaving it satisfies. The
+   output says what was kept. `--drop-owed` drops them instead; a state with no `next_step`
+   (abandoned, done) refuses to drop them without it.
 3. **The event.** `feature_state_changed` with `from_state`, `to_state`, `trigger` and the
    `next_step` snapshot, validated, appended to `events/<INIT>.jsonl`.
 4. **The roadmap.** The initiative's next-step block in `roadmap.md` is projected when the file
