@@ -66,6 +66,7 @@ checked and the event is never forgotten (#272):
 ```
 specfuse pm transition --initiative INIT-2026-0040 --to STATE --trigger TEXT
                        [--summary TEXT --owner OWNER [--owner-repo OWNER/REPO] [--blocking-on TEXT]]
+                       [--hold-until YYYY-MM-DD]
                        [--state-root PATH] [--no-commit] [--dry-run]
 ```
 
@@ -90,6 +91,29 @@ specfuse pm transition --initiative INIT-2026-0040 --to STATE --trigger TEXT
 The registry is validated before the event is written; on any failure nothing is written.
 Exit codes: 0 done (or would be); 1 a check or the commit failed; 2 usage error (an edge that
 does not exist, a next_step the target state cannot have, no registry).
+
+### Parking an initiative (#304)
+
+The poller recomputes dependencies (`pending → ready`) and dispatches features only while the
+initiative is `generating` or `in_progress`. In any other state it prints `held: initiative is
+<state>` with what it is blocking on, and moves no feature. To park an initiative on purpose,
+waiting for a date or for a person's go:
+
+```
+specfuse pm transition --initiative INIT-2026-0040 --to blocked --trigger parked \
+    --summary "Parked until the partner is ready" --owner human \
+    --blocking-on "partner go" [--hold-until 2027-02-01]
+```
+
+`--hold-until` records `next_step.hold_until`. Once that date has passed, the poller adds one
+`needs_human` item (`hold-date`) asking whether to resume; it never unblocks by itself, because
+`blocked → in_progress` is the person's transition. To resume:
+`specfuse pm transition --initiative INIT-2026-0040 --to in_progress --trigger hold_lifted`.
+Both changes are `feature_state_changed` events.
+
+`next_step.blocked_by` (external blockers) does not hold recomputation or dispatch: it says what
+the *step* waits for, and features that do not depend on it go on. When the whole initiative
+must wait, park it.
 
 ## Downstream goal and status panels
 

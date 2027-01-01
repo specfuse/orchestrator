@@ -28,10 +28,13 @@ only ever go to Unreleased.
 
 ### Added
 
+- `specfuse pm transition --to blocked --hold-until YYYY-MM-DD` parks an initiative until a date: `next_step.hold_until` (additive, in the registry and the `feature_state_changed` snapshot). Once it has passed the poller asks the person once (`needs_human` `hold-date`) whether to resume; it never unblocks by itself. See `docs/pm-update.md` §"Parking an initiative" (#304)
+
 - QA findings are routed before an initiative closes. `qa-authoring` (v1.4) Step 5a writes a defect found by reading the implementation against the spec to `/inbox/qa-finding/<plan-file>-<finding_id>.md` (new template `qa-finding.md`) instead of a component-repo issue. The new PM skill `qa-inbox-routing` routes it, and every `/inbox/qa-regression/` artifact, to a fix feature in the initiative's graph or to the person's recorded deferral or rejection, written in the artifact's front matter (`disposition`, `feature`, `answer_ref`). An artifact with none holds `in_progress → done`: the poller waits and `specfuse pm transition --to done` refuses. `specfuse pm inbox [--initiative] [--json]` lists them (exit 1 while one is open). Existing regression artifacts count from the upgrade: run `specfuse pm inbox` after it. `docs/assurance.md` says a registration made after the fact records its tier like any other. See `docs/qa-inbox.md`. QA agent 1.9.0, PM agent 1.25.0 (#302)
 
 ### Fixed
 
+- The poller no longer recomputes dependencies or dispatches features for an initiative that is not `generating` or `in_progress`: a parked (`blocked`) or not yet approved initiative got `pending → ready` flips, `task_ready` events and dispatches. It now prints `held: initiative is <state>` and what it is blocking on. External blockers (`next_step.blocked_by`) still hold only the step, as documented (#304)
 - The poller (and `specfuse runner`'s regen check) counts a feature with no issue label as done when the initiative's event log records its completion, and as abandoned when the log's last label is `state:abandoned`; a label, when there is one, always wins, and a recorded completion is final. A catch-up package, a specs or QA feature, or an initiative whose issues were never written can now close by the poller, and satisfies its dependents. The pass shows each state's source (`state:done (event log)`) and how many drained features came from the log (#300)
 
 ## [0.18.2] - 2027-01-01

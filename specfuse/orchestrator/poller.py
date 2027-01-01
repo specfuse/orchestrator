@@ -1065,33 +1065,62 @@ def report_features(init: Initiative) -> None:
         print(f"    {fid} {state:16} deps={deps:12} {loc}")
 
 
-def run_pass(init: Initiative, backend: DispatchBackend, dry_run: bool) -> None:
-    hydrate_from_github(init)
-    hydrate_from_events(init)
-    version = pm_version()
+ACTIVE_STATES = ("generating", "in_progress")
+HOLD_DATE_ID = "hold-date"
 
-    # Report current state
-    report_features(init)
 
-    # 0. Label history: record state:* changes made elsewhere since the last pass (#155).
-    print("  label history:")
-    n = reconcile_label_history(init, version, dry_run)
-    if not n:
-        print("    (no unrecorded label changes)")
+def _registry_step(init: Initiative) -> dict:
+    if init.registry_path is None or not init.registry_path.is_file():
+        return {}
+    step = parse_frontmatter(init.registry_path).get("next_step")
+    return step if isinstance(step, dict) else {}
 
-    # 0b. Regeneration entries (#228): is each regen branch green, is its pull request merged.
-    evaluate_regens(init)
 
-    # 0c. QA closure (#254): an all-pass qa_execution in review, when the operator opted in.
-    if any(f.ftype == "qa_execution" and f.state_label == "state:in-review"
-           for f in init.features.values()):
-        print("  qa closure:")
-        closed = qa_close.close_passed(init, read_event_log(init), paths.state_root(), dry_run,
-                                       version, flip=flip_state_label, close_issue=close_issue,
-                                       emit=emit_event, skeleton=event_skeleton)
-        if not closed:
-            print("    (none closed)")
+def check_hold_date(init: Initiative, dry_run: bool, today: str | None = None) -> bool:
+    """A parked initiative whose `next_step.hold_until` has passed (#304): ask the person once
+    whether to resume. Never unblocks: `blocked -> in_progress` is the human's transition."""
+    path = init.registry_path
+    if path is None or not path.is_file():
+        return False
+    fm = parse_frontmatter(path)
+    raw = (fm.get("next_step") or {}).get("hold_until")
+    if not raw:
+        return False
+    until = str(raw)
+    if until > (today or _today_iso()):
+        print(f"    hold until {until}")
+        return False
+    step = history_view(fm)
+    if any(str(i.get("id", "")).startswith(HOLD_DATE_ID) for i in step.get("needs_human") or []
+           if isinstance(i, dict)):
+        print(f"    hold date {until} has passed; the person has been asked")
+        return False
+    new = dict(fm["next_step"])
+    notice = {
+        "id": _free_id(step, HOLD_DATE_ID),
+        "what": _clip(f"The hold of {init.correlation_id} (until {until}) has passed: resume it "
+                      f"(`specfuse pm transition --initiative {init.correlation_id} --to in_progress "
+                      "--trigger hold_lifted`) or park it again with a new date", _WHAT_MAX),
+        "level": "call",
+        "since": _now_utc_iso(),
+    }
+    new["needs_human"] = list(new.get("needs_human") or []) + [notice]
+    if dry_run:
+        print(f"    [dry-run] hold date {until} has passed; would ask the person whether to resume")
+        return True
+    try:
+        write_next_step(path, new)
+    except Exception as exc:  # noqa: BLE001 — restored by write_next_step; the pass goes on
+        print(f"    [warn] hold-date notice not written, registry left unchanged: {exc}")
+        return False
+    _project_next_step_to_roadmap(init.correlation_id, new)
+    print(f"    notice: the hold date {until} has passed; asked the person whether to resume "
+          f"(needs_human `{notice['id']}`)")
+    return True
 
+
+def recompute_and_dispatch(init: Initiative, backend: DispatchBackend, dry_run: bool,
+                           version: str) -> None:
     # 1. Dependency recomputation (single-writer pending -> ready)
     print("  recompute:")
     for fid, feat in sorted(init.features.items()):
@@ -1134,6 +1163,46 @@ def run_pass(init: Initiative, backend: DispatchBackend, dry_run: bool) -> None:
         backend.dispatch(init, feat, dry_run)
     if not any_ready:
         print("    (no features in state:ready)")
+
+
+def run_pass(init: Initiative, backend: DispatchBackend, dry_run: bool) -> None:
+    hydrate_from_github(init)
+    hydrate_from_events(init)
+    version = pm_version()
+
+    # Report current state
+    report_features(init)
+
+    # 0. Label history: record state:* changes made elsewhere since the last pass (#155).
+    print("  label history:")
+    n = reconcile_label_history(init, version, dry_run)
+    if not n:
+        print("    (no unrecorded label changes)")
+
+    # 0b. Regeneration entries (#228): is each regen branch green, is its pull request merged.
+    evaluate_regens(init)
+
+    # 0c. QA closure (#254): an all-pass qa_execution in review, when the operator opted in.
+    if any(f.ftype == "qa_execution" and f.state_label == "state:in-review"
+           for f in init.features.values()):
+        print("  qa closure:")
+        closed = qa_close.close_passed(init, read_event_log(init), paths.state_root(), dry_run,
+                                       version, flip=flip_state_label, close_issue=close_issue,
+                                       emit=emit_event, skeleton=event_skeleton)
+        if not closed:
+            print("    (none closed)")
+
+    # 1-2. Recompute and dispatch, only while the initiative is moving (#304): a parked
+    #      (`blocked`) or not yet approved initiative gets no pending -> ready and no dispatch.
+    cur = current_initiative_state(init)
+    if cur in ACTIVE_STATES:
+        recompute_and_dispatch(init, backend, dry_run, version)
+    else:
+        step = _registry_step(init)
+        why = f" — blocking on: {step['blocking_on']}" if step.get("blocking_on") else ""
+        print(f"  held: initiative is {cur}; no dependency recomputation and no dispatch{why}")
+        if cur == "blocked":
+            check_hold_date(init, dry_run)
 
     # 3. Initiative-level state progression (PM-owned; architecture §6.3).
     progress_initiative(init, dry_run, version)
