@@ -30,9 +30,19 @@ A deferral or a rejection is always the person's, cited by the recorded answer; 
 writes one they did not give. The artifact's body is never edited, and a routed artifact is
 kept.
 
+## Resolved regressions (#313)
+
+A regression the QA agent has already resolved needs no disposition. When the initiative's
+event log holds a `qa_regression_resolved` for the artifact's implementation feature and test
+(`regressed_implementation_task_correlation_id`, `test_id`), and no `qa_regression_filed` for
+them after it, `specfuse pm inbox` lists the artifact `resolved`, with the resolving commit
+(`resolving_commit_sha` in `--json`), and it does not hold the close. A failure after the
+resolution (a later `qa_regression_filed`) opens it again, whatever disposition the file holds:
+it has to be routed again. The event log is the record; no disposition value mirrors it.
+
 ## The hold
 
-An artifact with no disposition, or with one that does not hold (a `feature` not in the graph,
+An artifact that is not resolved and has no disposition, or has one that does not hold (a `feature` not in the graph,
 a deferral without an `answer_ref`, an unknown value, no readable front matter), is **open**.
 While an initiative has an open artifact:
 

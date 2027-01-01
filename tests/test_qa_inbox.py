@@ -175,3 +175,67 @@ def test_the_finding_template_ships():
     for field in ("correlation_id_feature", "found_by", "finding_id", "severity", "target_repo",
                   "spec_ref", "evidence", "disposition"):
         assert field in text
+
+
+# --------------------------------------------------------------------------- #
+# #313: a regression the QA agent already resolved does not hold the close
+# --------------------------------------------------------------------------- #
+
+REG_FILE = "inbox/qa-regression/INIT-2026-0040-F02-widgets.md"
+
+
+def _ev(etype, ts, payload):
+    ev = poller.event_skeleton(f"{INIT}/F02", etype, "qa", "1.10.0", payload)
+    ev["timestamp"] = ts
+    return ev
+
+
+def _filed(ts):
+    return _ev("qa_regression_filed", ts, {
+        "implementation_task_correlation_id": f"{INIT}/F01", "test_id": "widgets-create-rejects-empty",
+        "failing_qa_execution_event_ts": ts, "failing_commit_sha": "a" * 40,
+        "regression_inbox_file": REG_FILE})
+
+
+def _resolved(ts, filed_ts):
+    return _ev("qa_regression_resolved", ts, {
+        "implementation_task_correlation_id": f"{INIT}/F01", "test_id": "widgets-create-rejects-empty",
+        "filed_event_ts": filed_ts, "resolving_qa_execution_event_ts": ts, "resolving_commit_sha": "d" * 40})
+
+
+def _events(root, *events):
+    (root / "events" / f"{INIT}.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+
+
+def test_a_resolved_regression_is_listed_resolved_and_does_not_hold(root, capsys):
+    _regression(root)
+    _events(root, _filed("2026-12-20T10:00:00Z"), _resolved("2026-12-22T10:00:00Z", "2026-12-20T10:00:00Z"))
+    assert _open(root) == []
+    [item] = qa_inbox.items(root, INIT)
+    assert item["status"] == "resolved" and item["resolving_commit_sha"] == "d" * 40
+    assert cli.main(["inbox", "--initiative", INIT, "--json", "--state-root", str(root)]) == 0
+    assert json.loads(capsys.readouterr().out)[0]["resolving_commit_sha"] == "d" * 40
+
+
+def test_a_failure_after_the_resolution_reopens_it(root):
+    _regression(root, disposition="disposition: feature\nfeature: F01\n")
+    _events(root, _filed("2026-12-20T10:00:00Z"), _resolved("2026-12-22T10:00:00Z", "2026-12-20T10:00:00Z"),
+            _filed("2026-12-24T10:00:00Z"))
+    [item] = _open(root)
+    assert item["status"] == "open" and "failed again" in item["reason"]
+
+
+def test_a_resolution_matched_by_pair_when_the_filing_names_no_file(root):
+    _regression(root)
+    filed = _filed("2026-12-20T10:00:00Z")
+    filed["payload"]["regression_inbox_file"] = "inbox/qa-regression/elsewhere.md"
+    _events(root, filed, _resolved("2026-12-22T10:00:00Z", "2026-12-20T10:00:00Z"))
+    assert _open(root) == []
+
+
+def test_a_resolution_of_another_test_does_not_count(root):
+    _regression(root)
+    other = _resolved("2026-12-22T10:00:00Z", "2026-12-20T10:00:00Z")
+    other["payload"]["test_id"] = "another-test"
+    _events(root, _filed("2026-12-20T10:00:00Z"), other)
+    assert [i["status"] for i in _open(root)] == ["open"]

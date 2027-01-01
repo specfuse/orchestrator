@@ -1,6 +1,6 @@
-# PM agent — qa-inbox-routing skill (v1.0)
+# PM agent — qa-inbox-routing skill (v1.1)
 
-<!-- Changelog: v1.0 (#302) — first version: how the PM routes the QA agent's inbox artifacts (a regression from a failed run, a finding from authoring) into the initiative's graph, or records the person's decision to defer or reject one. -->
+<!-- Changelog: v1.1 (#313) — a regression already resolved in the event log is listed `resolved` and needs no routing; a failure after its resolution opens it again. v1.0 (#302) — first version: how the PM routes the QA agent's inbox artifacts (a regression from a failed run, a finding from authoring) into the initiative's graph, or records the person's decision to defer or reject one. -->
 
 ## Purpose
 
@@ -21,7 +21,7 @@ This skill turns each one into a fix feature in the initiative's `feature_graph`
 
 ### Step 1 — List what is open
 
-`specfuse pm inbox --initiative <INIT>`. Each line is an artifact with its status: `open` (no disposition), `malformed` (a disposition that does not hold: a `feature` not in the graph, a deferral without the person's answer) or `routed`. Work the `open` and `malformed` ones.
+`specfuse pm inbox --initiative <INIT>`. Each line is an artifact with its status: `open` (no disposition), `malformed` (a disposition that does not hold: a `feature` not in the graph, a deferral without the person's answer) or `routed`. `resolved` means the QA agent already recorded the regression's resolution (`qa_regression_resolved`, no later filing): leave it. Work the `open` and `malformed` ones; an `open` regression that "failed again after its resolution" is routed again, even if its file holds an old disposition.
 
 ### Step 2 — Check each artifact
 
