@@ -140,6 +140,14 @@ def run(state_root: Path, initiative: str, *, to: str, trigger: str, summary: st
                 "the initiative still owes " + ", ".join(f"`{r['item']}` ({r['status']})" for r in held)
                 + ": deliver each (a done feature that `delivers` it, or `assurance.delivered` with a ref) "
                 "or record the deciding person's waiver (docs/assurance.md)", 1)
+        step = fm.get("next_step") if isinstance(fm.get("next_step"), dict) else {}
+        open_items = [i for i in step.get("needs_human") or [] if isinstance(i, dict)]
+        if open_items:
+            raise TransitionError(
+                f"{len(open_items)} item(s) owed by a person are open (" +
+                "; ".join(str(i.get("what", "")) for i in open_items) +
+                "): `done` removes next_step and would drop them; record each answer with "
+                "`specfuse pm answer` first (#297)", 1)
 
     given = None
     if summary or owner or owner_repo or blocking_on:

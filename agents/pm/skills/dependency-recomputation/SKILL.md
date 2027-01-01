@@ -1,4 +1,6 @@
-# PM agent — dependency recomputation skill (v1.2)
+# PM agent — dependency recomputation skill (v1.3)
+
+> v1.3 (#297): the initiative's close is the poller's, not "a future PM flow": after this walk, on the same pass, it moves the initiative `in_progress → done` once every feature is done or abandoned (at least one done), no `next_step.needs_human` item is open, no decision is under review and no assurance item is owed.
 
 > v1.2 (#270): initiative-first wording. The walk is over the initiative's `feature_graph` (features `FNN`) and the feature issues (`[INIT-YYYY-NNNN/FNN]`, carrying the pick label `specfuse:feature` or `specfuse:qa-feature`); the poller automates it on every pass. The legacy `FEAT` / `task_graph` case is stated once, under "Legacy feature registries".
 
@@ -23,7 +25,7 @@ Out of scope (belongs elsewhere):
 - The no-dep-at-creation `pending → ready` flip — [`../issue-drafting/SKILL.md`](../issue-drafting/SKILL.md) owns it, with `trigger: "no_dep_creation"`.
 - Every other state transition — `ready → in_progress` (component/QA), `in_progress → in_review` (component/QA), `in_review → done` (merge watcher; the human on a feature with no PR to watch, per [`state-vocabulary.md`](../../../../shared/rules/state-vocabulary.md) §"Closing a feature with no PR to watch"), `plan_review → generating` (human), any `blocked_* → ready` unblock (human). Architecture §6.3; [`/shared/rules/state-vocabulary.md`](../../../../shared/rules/state-vocabulary.md).
 - Detection of the triggering `task_completed` event. The polling loop / commit hook / CLI that invokes the skill is external; this skill is a function, not a daemon. See §"Trigger — external invocation" below.
-- Emitting `feature_state_changed` or closing the initiative on the last feature's `done`. That belongs to a future PM flow invoked separately when the feature graph is drained.
+- Emitting `feature_state_changed` or closing the initiative on the last feature's `done`. The poller does that after this walk, on the same pass (`progress_initiative`): `in_progress → done` once every feature is `done` or `abandoned` with at least one `done`, and nothing holds it (an open `next_step.needs_human` item, a decision under review, an owed assurance item). An initiative whose every feature was abandoned is left for the human to abandon. By hand, `specfuse pm transition --to done` applies the same holds.
 
 ### The poller runs this procedure
 
@@ -495,7 +497,7 @@ The live-read of F02's label in 6a is the single guard that made this safe. No e
 - It does **not** own the no-dep `pending → ready` flip at creation. That lives in [`../issue-drafting/SKILL.md`](../issue-drafting/SKILL.md) with `trigger: "no_dep_creation"`.
 - It does **not** detect `task_completed` events. The polling loop / hook / CLI that invokes the skill is external.
 - It does **not** modify the feature graph. The frontmatter is read-only during recomputation.
-- It does **not** modify initiative state. `in_progress → done` is the merge watcher's (on the last feature) followed by a separate PM flow that closes the initiative; neither lives in this skill.
+- It does **not** modify initiative state. The merge watcher closes the last feature; the poller then closes the initiative (see §"Out of scope" above). Neither lives in this skill.
 - It does **not** reshape dependency edges. Post-hoc edits to the graph during `in_progress` are re-plan events, not recomputation events; this skill detects them as malformation and escalates.
 - It does **not** batch flips across multiple initiatives. One invocation = one initiative = one triggering `task_completed`.
 - It does **not** deduplicate events via the event log. The live-read on GitHub is authoritative; the log is descriptive.
