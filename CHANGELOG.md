@@ -26,6 +26,8 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+## [0.19.0] - 2027-01-01
+
 ### Added
 
 - `specfuse pm transition --to blocked --hold-until YYYY-MM-DD` parks an initiative until a date: `next_step.hold_until` (additive, in the registry and the `feature_state_changed` snapshot). Once it has passed the poller asks the person once (`needs_human` `hold-date`) whether to resume; it never unblocks by itself. See `docs/pm-update.md` §"Parking an initiative" (#304)
