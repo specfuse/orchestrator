@@ -112,7 +112,7 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
 
 def run(state_root: Path, initiative: str, *, to: str, trigger: str, summary: str | None = None,
         owner: str | None = None, owner_repo: str | None = None, blocking_on: str | None = None,
-        commit: bool = True, dry_run: bool = False, out=None) -> int:
+        commit: bool = True, dry_run: bool = False, out=None, hold_until: str | None = None) -> int:
     out = out or sys.stdout
     rel_registry = f"features/{initiative}.md"
     registry = state_root / rel_registry
@@ -173,6 +173,12 @@ def run(state_root: Path, initiative: str, *, to: str, trigger: str, summary: st
         given = {"summary": summary, "owner": owner, "owner_repo": owner_repo, "blocking_on": blocking_on}
     old_step = fm.get("next_step") if isinstance(fm.get("next_step"), dict) else None
     step = _next_step(to, old_step, given)
+    if hold_until:
+        if to != "blocked":
+            raise TransitionError("--hold-until parks an initiative: only with --to blocked (#304)", 2)
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", hold_until):
+            raise TransitionError(f"--hold-until {hold_until!r}: not a date (YYYY-MM-DD)", 2)
+        step = {**step, "hold_until": hold_until}
 
     payload = {"from_state": frm, "to_state": to, "trigger": trigger.strip()}
     if step is not None:
@@ -247,6 +253,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--owner", help="next_step.owner (with --summary)")
     ap.add_argument("--owner-repo", metavar="OWNER/REPO", help="next_step.owner_repo, for component-loop and qa-agent")
     ap.add_argument("--blocking-on", metavar="TEXT", help="next_step.blocking_on")
+    ap.add_argument("--hold-until", metavar="YYYY-MM-DD",
+                    help="with --to blocked: the date the person wants to be asked whether to resume (#304)")
     ap.add_argument("--state-root", metavar="PATH", help="orchestration repo (default: discovered)")
     ap.add_argument("--no-commit", action="store_true", help="write the files, do not commit")
     ap.add_argument("--dry-run", action="store_true", help="print what would change; write nothing")
@@ -258,7 +266,7 @@ def main(argv: list[str] | None = None) -> int:
         state_root = paths.state_root(args.state_root)
         return run(state_root, args.initiative, to=args.to, trigger=args.trigger, summary=args.summary,
                    owner=args.owner, owner_repo=args.owner_repo, blocking_on=args.blocking_on,
-                   commit=not args.no_commit, dry_run=args.dry_run)
+                   commit=not args.no_commit, dry_run=args.dry_run, hold_until=args.hold_until)
     except RuntimeError as exc:
         sys.stderr.write(f"error: {exc}\n")
         return 2
