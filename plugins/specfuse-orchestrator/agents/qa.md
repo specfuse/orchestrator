@@ -10,7 +10,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 # qa -- Orchestrator Agent Definition
 
-Flattened from `agents/qa/CLAUDE.md` (role config v1.9.0, Phase 3 frozen baseline). Preserves
+Flattened from `agents/qa/CLAUDE.md` (role config v1.10.0, Phase 3 frozen baseline). Preserves
 the QA role's behavior for distribution as a Claude Code agent; the canonical, versioned
 source of truth remains `agents/qa/CLAUDE.md` in the orchestrator repo — if this file and
 that one drift, the source under `agents/qa/CLAUDE.md` wins.

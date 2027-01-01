@@ -173,6 +173,22 @@ def label_from_events(events: list[dict], cid: str) -> dict | None:
     return best
 
 
+def blocked_from_events(events: list[dict], cid: str) -> dict | None:
+    """`{reason, at, detail}` of the feature's last `task_blocked`, while no later labelled
+    event has moved it on (#303): "tried, blocked by the environment" is told from "never
+    tried" by this."""
+    last: dict | None = None
+    for ev in sorted((e for e in events if e.get("correlation_id") == cid),
+                     key=lambda e: str(e.get("timestamp", ""))):
+        if ev.get("event_type") == "task_blocked":
+            payload = ev.get("payload") or {}
+            last = {"reason": payload.get("reason"), "at": ev.get("timestamp"),
+                    "detail": payload.get("detail")}
+        elif _event_label(ev):
+            last = None
+    return last
+
+
 def issue_from_events(events: list[dict], cid: str) -> str | None:
     """`owner/repo#N` of the feature's issue, from the latest event that names it."""
     issue = None
@@ -379,6 +395,8 @@ def initiative_view(path: Path, state_root: Path, repos_root: Path, *,
             "depends_on": list(entry.get("depends_on") or []),
             "issue": issue,
             "label": label,
+            "blocked": blocked_from_events(events, cid)
+            if label and str(label.get("state", "")).startswith("state:blocked") else None,
             "close": close,
             "close_review": {"reasons": reasons,
                              "gaps": feature_gaps(repos_root, entry.get("assigned_repo", ""), init_id,
@@ -521,6 +539,11 @@ def render_text(status: dict) -> str:
             where = f"  @ {loc['worktree']}" + ("" if loc["exists"] else " (gone)") if loc else ""
             amended = f"  brief amended by {', '.join(f['amended_by'])}" if f.get("amended_by") else ""
             lines.append(f"  {f['id']} {f['type'] or '?':16} {label:20} deps={deps:10}{where}{amended}")
+            if f.get("blocked"):
+                b = f["blocked"]
+                what = "the environment" if b.get("reason") == "environment" else (b.get("reason") or "?")
+                detail = f": {b['detail']}" if b.get("detail") else ""
+                lines.append(f"      blocked by {what} (last attempt {b.get('at')}){detail}")
             if f.get("regen"):
                 held = "".join(f"; blocked by {ref}" for ref in f["regen"]["blocked_by"])
                 lines.append(f"      regen {regen.describe(f['id'], f['regen']).split(' ', 1)[1]}{held}")

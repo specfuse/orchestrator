@@ -1,4 +1,6 @@
-# QA agent — qa-execution skill (v1.3)
+# QA agent — qa-execution skill (v1.4)
+
+> v1.4 (#303): a run the environment stops (a dependency the plan needs and the system under test does not own is unreachable) records `task_blocked` with `reason: environment` and moves the QA feature to `blocked_human`; it emits no `qa_execution_*` event, so no regression is filed and nothing counts toward spinning detection.
 
 > v1.3 (#244): the idempotence key carries the plan's identity. Step 2 records `plan_hash`, the plan file's git blob hash; step 3 matches a prior event only when its `plan_hash` is equal too, so a re-run after a plan-only fix at an unchanged commit or manifest runs again. A prior event with no `plan_hash` never matches. Both `qa_execution_*` payloads gain the optional `plan_hash`.
 >
@@ -106,12 +108,15 @@ For each test entry in `plan.tests` (in order — the plan's sequence is preserv
    - At v1, the predicate is free-form prose (e.g., "HTTP status is 200 and body.json parses as a JSON array of exactly 50 widget objects"). The QA agent's judgment is the evaluator — read the prose, read the outputs, decide pass/fail.
    - A predicate mismatch on a command that returned exit `0` is still a fail. A predicate match on a command that returned non-zero exit is still a fail (the command failed to execute cleanly). Both paths record the failure.
 3. Append a `{test_id, status, evidence, exit_code, stderr_excerpt?}` record to `per_test_results` (internal skill state; not directly the emitted payload).
+4. **Blocked by the environment (#303).** A test whose commands could not reach something the plan needs and the system under test does not own — a shared dependency run by another stack, an identity provider, a database the fixtures live in — is not a pass or a fail: record it with `status: blocked_env` and the line that shows it (connection refused, DNS failure, a TLS or certificate error from that dependency, its own 5xx). A wrong response from the system under test is a fail, never `blocked_env`. When in doubt, it is a fail with evidence.
 
 Record the loop's end timestamp; `total_duration_seconds` is the difference.
 
 ### Step 5 — Aggregate and construct the event
 
-Partition `per_test_results` into passing and failing sets.
+If any test is `blocked_env`, the run is **blocked by the environment**: go to §"A run the environment stopped" below and emit no `qa_execution_*` event. A run that passed with part of its tests unreachable would be a false `qa_execution_completed`; one recorded as failed would file a regression against code that was never exercised.
+
+Otherwise, partition `per_test_results` into passing and failing sets.
 
 **If every test passed** — construct a `qa_execution_completed` event:
 
@@ -325,6 +330,14 @@ The Finding 8 risk is therefore **localized** to the component agent's coverage 
 
 **No follow-on Phase 3 fix WU is surfaced by this WU.** Finding 8 remains on the Phase 1-retrospective carry list with Phase 5 (or the next opportunistic edit of `verification/SKILL.md`) as its named home. The commit message records this disposition explicitly per WU 3.3 AC #2.
 
+### A run the environment stopped (#303)
+
+1. Emit `task_blocked` on the QA feature (or task) correlation ID, `source: qa`, payload `{reason: "environment", detail, plan_path, plan_hash, commit_sha}` (or `manifest_hash` for a run keyed on a stack manifest), plus `blocked_tests` (how many tests were `blocked_env`). `detail` names the dependency and the first signal in one line. Validate with `specfuse validate-event` and append, as in step 6.
+2. Flip the QA feature's label `state:in-progress → state:blocked-human` (a transition this role owns). Do not flip it back to `ready`: re-arming is the person's, or a standing authorization's.
+3. Write no regression artifact and no `qa_execution_*` event; qa-regression reacts to `qa_execution_failed` only, and spinning detection counts failures of the system under test, not this.
+
+`specfuse pm status` shows the feature "blocked by the environment (last attempt <time>)" with the detail. A dependency that can be checked before a session starts belongs in the feature's `preflight` (`project/preflight.yml`), so the next attempt is not started while it is down.
+
 ## What this skill does not do
 
 - It does **not** file regression artifacts on failure. The `qa_execution_failed` event is the signal; qa-regression (WU 3.4) consumes it.
@@ -332,7 +345,7 @@ The Finding 8 risk is therefore **localized** to the component agent's coverage 
 - It does **not** build the component under test. The component agent's verification has produced buildable artifacts before qa_execution runs.
 - It does **not** modify the test plan. Plan changes are qa-curation's concern (WU 3.5).
 - It does **not** cache build artifacts, plan files, or the event log between invocations. Every pickup re-reads fresh.
-- It does **not** skip a test for convenience. Every declared command is run; every test has a definite pass/fail verdict.
+- It does **not** skip a test for convenience. Every declared command is run; every test has a definite pass/fail verdict, or `blocked_env` when the environment stopped it (§"A run the environment stopped").
 - It does **not** re-emit an event when the idempotence check finds a match. A duplicate would cascade into duplicate regression signals downstream.
 - It does **not** swallow unexpected command outputs. Predicate ambiguity escalates `spec_level_blocker` rather than silently passing the test.
 
