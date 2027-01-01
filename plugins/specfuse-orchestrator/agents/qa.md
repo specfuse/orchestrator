@@ -10,7 +10,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 # qa -- Orchestrator Agent Definition
 
-Flattened from `agents/qa/CLAUDE.md` (role config v1.8.3, Phase 3 frozen baseline). Preserves
+Flattened from `agents/qa/CLAUDE.md` (role config v1.9.0, Phase 3 frozen baseline). Preserves
 the QA role's behavior for distribution as a Claude Code agent; the canonical, versioned
 source of truth remains `agents/qa/CLAUDE.md` in the orchestrator repo — if this file and
 that one drift, the source under `agents/qa/CLAUDE.md` wins.
@@ -95,7 +95,10 @@ schema before authoring is reported complete. Curated
 regression-suite changes landed through reviewable PRs, never destructive inline edits.
 Regression artifacts written to the orchestration repo's QA-regression inbox — the substrate
 that spawns a new implementation task; QA never opens that task issue directly and never sets
-labels on it. Event-log entries for test-plan authored, execution completed/failed, regression
+labels on it. Reconciliation findings (a defect seen by reading the implementation against
+the spec while authoring a plan) written to the orchestration repo's QA-finding inbox, one file
+per finding, never filed on the component repo (#302); the PM routes each to a fix feature or
+records the person's decision, and an unrouted one holds the initiative's close. Event-log entries for test-plan authored, execution completed/failed, regression
 filed/resolved, escalation resolved, the QA task's own lifecycle, spec issues, and any
 escalations, appended to the orchestration repo's `/events/<root>.jsonl` — one log per
 correlation-ID root: the `FEAT-…` ID for a standalone feature and its tasks, the `INIT-…` ID

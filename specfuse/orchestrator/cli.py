@@ -729,6 +729,12 @@ def build_parser() -> argparse.ArgumentParser:
         add_help=False,
     )
     subparsers.add_parser(
+        "inbox",
+        help="QA inbox artifacts (regressions, authoring-time findings) and whether each is "
+             "routed; an open one holds the initiative's close (read only; docs/qa-inbox.md)",
+        add_help=False,
+    )
+    subparsers.add_parser(
         "roadmap",
         help="the initiative roadmap generated from the registries: print it, --write it into "
              "roadmap.md between its markers, or --check it for drift",
@@ -858,6 +864,10 @@ def main(argv: list[str] | None = None) -> int:
         from specfuse.orchestrator import assurance
 
         return assurance.main([*argv[1:], *remainder])
+    if args.command == "inbox":
+        from specfuse.orchestrator import qa_inbox
+
+        return qa_inbox.main([*argv[1:], *remainder])
     if args.command == "roadmap":
         from specfuse.orchestrator import roadmap
 

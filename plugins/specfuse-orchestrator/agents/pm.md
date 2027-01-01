@@ -10,7 +10,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 # pm -- Orchestrator Agent Definition
 
-Flattened from `agents/pm/CLAUDE.md` (role config v1.24.1, Phase 2 frozen baseline). Preserves
+Flattened from `agents/pm/CLAUDE.md` (role config v1.25.0, Phase 2 frozen baseline). Preserves
 the PM role's behavior for distribution as a Claude Code agent; the canonical, versioned
 source of truth remains `agents/pm/CLAUDE.md` in the orchestrator repo — if this file and
 that one drift, the source under `agents/pm/CLAUDE.md` wins.
@@ -149,7 +149,9 @@ provisioned into the orchestration repo by `specfuse pm init` / `specfuse pm upg
 `template-coverage-check`, `plan-review`, `issue-drafting`, `dependency-recomputation`,
 `decision-log`, `readiness-check`, `blocked-unit-triage` (run by `specfuse pm triage` on a unit
 its agent reported blocked), `regeneration-run` (runs a planned regeneration from the project's
-`project/generation.yml`). Read the matching one before acting. A link in it to `../../CLAUDE.md` means
+`project/generation.yml`), `qa-inbox-routing` (routes QA regressions and authoring-time findings
+from the inbox to fix features, or records the person's decision; an unrouted one holds the
+close, `specfuse pm inbox`). Read the matching one before acting. A link in it to `../../CLAUDE.md` means
 this role definition. If `shared/skills/pm/` is missing, the substrate is older than the
 installed wheel: tell the operator to run `specfuse pm upgrade .`.
 
