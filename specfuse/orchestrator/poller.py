@@ -102,6 +102,7 @@ NEXT_STEP_DEFAULTS = {
         "owner": "human",
         "blocking_on": "human approval of plan",
         "needs_human": [{
+            "id": "plan-approval",
             "what": "Review and approve the initiative plan",
             "do": "specfuse pm transition --initiative <INIT> --to generating --trigger plan_approved",
             "level": "stops",
@@ -120,6 +121,7 @@ NEXT_STEP_DEFAULTS = {
         "owner": "human",
         "blocking_on": "open inbox file (see most recent human_escalation event payload)",
         "needs_human": [{
+            "id": "resolve-blocker",
             "what": "Resolve the open human-escalation inbox file blocking this initiative",
             "do": "specfuse pm transition --initiative <INIT> --to in_progress --trigger blocker_resolved"
                   " (after resolving the inbox file)",
@@ -573,6 +575,26 @@ def carry_history(old_step: dict | None, new_step: dict) -> dict:
     return out
 
 
+def with_free_ids(step: dict, frontmatter: dict | None) -> dict:
+    """*step* with every owed `needs_human` item given an id no answered item holds (#305).
+
+    A default id (`plan-approval`, `resolve-blocker`) already answered once, in `next_step` or in
+    the root `history`, gets the next free suffix (`plan-approval-2`); an item with no id gets
+    `nh-N`, so `specfuse pm answer --id` can always name it."""
+    if not step.get("needs_human"):
+        return step
+    taken = {item.get("id") for item in (history_view(frontmatter or {}).get("needs_human_answered")
+                                         or []) if isinstance(item, dict)}
+    taken |= {item.get("id") for item in step.get("needs_human_answered") or [] if isinstance(item, dict)}
+    items = []
+    for item in step["needs_human"]:
+        base = item.get("id") or "nh-1"
+        new_id = _free_id({"needs_human_answered": [{"id": t} for t in taken if t]}, base)
+        taken.add(new_id)
+        items.append({**item, "id": new_id})
+    return {**step, "needs_human": items}
+
+
 # Roadmap section markers.
 def ROADMAP_HEADING_RE(cid):
     return re.compile(rf"^## {re.escape(cid)}\b.*$", re.MULTILINE)
@@ -670,7 +692,8 @@ def transition_initiative(init: Initiative, frm: str, to: str, trigger: str,
     # The answered-needs and cleared-blocker histories survive the rewrite (#206, #212).
     next_step = _default_next_step(to) if to in STATES_REQUIRING_NEXT_STEP else None
     if next_step is not None and init.registry_path is not None and init.registry_path.is_file():
-        next_step = carry_history(parse_frontmatter(init.registry_path).get("next_step"), next_step)
+        fm = parse_frontmatter(init.registry_path)
+        next_step = with_free_ids(carry_history(fm.get("next_step"), next_step), fm)
     update_registry_state(init, frm, to, dry_run, next_step)
     payload = {"from_state": frm, "to_state": to, "trigger": trigger}
     if next_step is not None:

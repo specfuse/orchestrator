@@ -173,6 +173,8 @@ def run(state_root: Path, initiative: str, *, to: str, trigger: str, summary: st
         given = {"summary": summary, "owner": owner, "owner_repo": owner_repo, "blocking_on": blocking_on}
     old_step = fm.get("next_step") if isinstance(fm.get("next_step"), dict) else None
     step = _next_step(to, old_step, given)
+    if step is not None:
+        step = poller.with_free_ids(step, fm)
     if hold_until:
         if to != "blocked":
             raise TransitionError("--hold-until parks an initiative: only with --to blocked (#304)", 2)
