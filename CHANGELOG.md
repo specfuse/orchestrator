@@ -26,6 +26,10 @@ only ever go to Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- `specfuse pm inbox` and the close hold read the event log for a regression: an artifact whose regression has a `qa_regression_resolved` (and no later `qa_regression_filed`) is listed `resolved`, with its resolving commit (`resolving_commit_sha` in `--json`), and no longer holds its initiative's close. A failure after the resolution opens it again. `qa-inbox-routing` v1.1, PM agent 1.25.1 (#313)
+
 ## [0.19.0] - 2027-01-01
 
 ### Added

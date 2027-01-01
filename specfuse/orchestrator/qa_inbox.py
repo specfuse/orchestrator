@@ -18,6 +18,11 @@ matter:
     disposition: deferred       # the person decided it waits (or `rejected`: not a defect)
     answer_ref: INIT-2026-0040#needs_human/nh-3   # their recorded answer (`specfuse pm answer`)
 
+A regression the QA agent has already resolved (a `qa_regression_resolved` event for its
+implementation feature and test, with no `qa_regression_filed` after it) is **resolved** and
+needs no disposition; a failure after that resolution opens it again (#313). The event log is
+the record: no disposition value mirrors it.
+
 An artifact with no disposition, or a malformed one, is **open**. An open artifact holds the
 initiative's `in_progress -> done`: the poller waits and `specfuse pm transition --to done`
 refuses. A `feature` disposition needs nothing more here, because the fix feature, being in
@@ -42,6 +47,7 @@ from specfuse.orchestrator import answer, ids, paths
 
 KINDS = ("qa-finding", "qa-regression")
 DISPOSITIONS = ("feature", "deferred", "rejected")
+SETTLED = ("routed", "resolved")  # statuses that do not hold the close
 _INIT = re.compile(r"INIT-\d{4}-\d{4}")
 _FRONTMATTER = re.compile(r"\A\s*(?:<!--.*?-->\s*)?---\n(.*?\n)---", re.DOTALL)
 
@@ -72,6 +78,33 @@ def _graph_ids(root: Path, initiative: str) -> set[str]:
     return {str(e.get("id")) for e in graph if isinstance(e, dict)}
 
 
+def _regression_state(fm: dict | None, rel: str, events: list[dict]) -> dict | None:
+    """What the event log says about a regression artifact (#313): `{"status": "resolved",
+    "at", "commit"}`, `{"status": "reopened", "at"}` (filed again after its resolution), or None
+    when no resolution is recorded."""
+    fm = fm or {}
+    impl, test = fm.get("regressed_implementation_task_correlation_id"), fm.get("test_id")
+
+    def pair(payload: dict) -> bool:
+        return bool(impl and test) and payload.get("implementation_task_correlation_id") == impl \
+            and payload.get("test_id") == test
+
+    filed = [ev for ev in events if ev.get("event_type") == "qa_regression_filed"
+             and (pair(ev.get("payload") or {})
+                  or (ev.get("payload") or {}).get("regression_inbox_file", "").lstrip("/") == rel)]
+    resolved = [ev for ev in events if ev.get("event_type") == "qa_regression_resolved"
+                and pair(ev.get("payload") or {})]
+    if not resolved:
+        return None
+    last = max(resolved, key=lambda ev: str(ev.get("timestamp", "")))
+    later = [ev for ev in filed if str(ev.get("timestamp", "")) > str(last.get("timestamp", ""))]
+    if later:
+        return {"status": "reopened", "at": max(str(ev.get("timestamp")) for ev in later),
+                "resolved_at": last.get("timestamp")}
+    return {"status": "resolved", "at": last.get("timestamp"),
+            "commit": (last.get("payload") or {}).get("resolving_commit_sha")}
+
+
 def _judge(fm: dict | None, graph: set[str]) -> tuple[str, str]:
     """(status, reason): `routed`, `open` or `malformed`."""
     if fm is None:
@@ -98,8 +131,11 @@ def _judge(fm: dict | None, graph: set[str]) -> tuple[str, str]:
 
 def items(root: Path, initiative: str | None = None, graph_ids: set[str] | None = None) -> list[dict]:
     """Every QA inbox artifact (of *initiative* when given) with its status."""
+    from specfuse.orchestrator import status  # reads the event log; imported lazily
+
     out = []
     graphs: dict[str, set[str]] = {}
+    logs: dict[str, list[dict]] = {}
     for kind in KINDS:
         folder = root / "inbox" / kind
         if not folder.is_dir():
@@ -114,22 +150,36 @@ def items(root: Path, initiative: str | None = None, graph_ids: set[str] | None 
             if init and init not in graphs:
                 graphs[init] = graph_ids if (graph_ids is not None and init == initiative) \
                     else _graph_ids(root, init)
-            status, reason = _judge(fm, graphs.get(init, set()))
+            rel = path.relative_to(root).as_posix()
+            state, reason = _judge(fm, graphs.get(init, set()))
+            extra: dict = {}
+            if kind == "qa-regression" and init:
+                if init not in logs:
+                    logs[init] = status.read_events(root, init)
+                seen = _regression_state(fm, rel, logs[init])
+                if seen and seen["status"] == "resolved":
+                    state, reason = "resolved", f"resolved by the QA agent at {seen['at']}"
+                    extra = {"resolved_at": seen["at"], "resolving_commit_sha": seen["commit"]}
+                elif seen:
+                    state = "open"
+                    reason = (f"failed again at {seen['at']} after its resolution at "
+                              f"{seen['resolved_at']}: route it again")
             out.append({
-                "file": path.relative_to(root).as_posix(),
+                "file": rel,
                 "kind": kind,
                 "initiative": init,
                 "id": str((fm or {}).get("finding_id") or (fm or {}).get("test_id") or path.stem),
                 "severity": (fm or {}).get("severity"),
-                "status": status,
+                "status": state,
                 "reason": reason,
+                **extra,
             })
     return out
 
 
 def open_items(root: Path, initiative: str, graph_ids: set[str] | None = None) -> list[dict]:
     """The artifacts of *initiative* that hold its close: no disposition, or a malformed one."""
-    return [i for i in items(root, initiative, graph_ids) if i["status"] != "routed"]
+    return [i for i in items(root, initiative, graph_ids) if i["status"] not in SETTLED]
 
 
 def describe(held: list[dict]) -> str:
@@ -162,7 +212,7 @@ def main(argv: list[str] | None = None) -> int:
         for i in found:
             sev = f" [{i['severity']}]" if i["severity"] else ""
             print(f"{i['status']:9} {i['kind']:13} {i['id']}{sev} — {i['reason']} ({i['file']})")
-    return 1 if any(i["status"] != "routed" for i in found) else 0
+    return 1 if any(i["status"] not in SETTLED for i in found) else 0
 
 
 if __name__ == "__main__":
