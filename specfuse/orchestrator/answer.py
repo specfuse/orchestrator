@@ -161,7 +161,11 @@ def select(step: dict, *, item_id: str | None = None, what: str | None = None) -
 def _listing(needs: list[dict]) -> str:
     if not needs:
         return " (nothing is owed)"
-    return "; owed: " + "; ".join(f"[{i.get('id') or 'no id'}] {i.get('what')}" for i in needs)
+    text = "; owed: " + "; ".join(f"[{i.get('id') or 'no id'}] {i.get('what')}" for i in needs)
+    if any(not i.get("id") for i in needs):
+        text += (" — give each item an `id` (`id: nh-1`, unique on the step) in the registry's "
+                 "next_step.needs_human, then answer with --id (#305)")
+    return text
 
 
 def answered_step(step: dict, index: int, *, text: str, via: str, at: str) -> tuple[dict, dict]:

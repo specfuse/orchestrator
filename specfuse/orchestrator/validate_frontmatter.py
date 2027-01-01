@@ -352,6 +352,13 @@ def needs_human_findings(frontmatter: dict, source: str) -> list[str]:
             "need not parse summary/blocking_on (will become an error in a later release)"
         )
     for i, item in enumerate(needs):
+        if isinstance(item, dict) and not item.get("id") and not item.get("answer"):
+            warnings.append(
+                f"{source}: next_step.needs_human[{i}] has no `id` — add one (for example "
+                f"`id: nh-{i + 1}`, unique across needs_human and needs_human_answered) so "
+                "`specfuse pm answer --id` can name it and its answer keeps a stable reference (#305)"
+            )
+    for i, item in enumerate(needs):
         if isinstance(item, dict) and item.get("answer"):
             warnings.append(
                 f"{source}: next_step.needs_human[{i}] carries an answer but is still listed as "

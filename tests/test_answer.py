@@ -113,7 +113,9 @@ ANSWER = {"text": "yes", "at": "2026-12-20T00:00:00Z", "via": "chat"}
 
 
 def test_existing_registry_validates_unchanged(repo):
-    assert validate_frontmatter.check(_registry(repo)) == ([], [])
+    errors, warnings = validate_frontmatter.check(_registry(repo))
+    assert errors == []
+    assert all("has no `id`" in w for w in warnings), "only the id warning (#305)"
 
 
 @pytest.mark.parametrize("extra", [

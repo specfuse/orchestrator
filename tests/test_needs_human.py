@@ -67,7 +67,7 @@ def _write(tmp_path: Path, next_step: str) -> Path:
 def test_needs_human_validates(tmp_path):
     errors, warnings = validate_frontmatter.check(_write(tmp_path, _next_step()))
     assert errors == []
-    assert warnings == []
+    assert all("has no `id`" in w for w in warnings), "an id-less owed item only warns (#305)"
 
 
 def test_do_is_optional(tmp_path):
